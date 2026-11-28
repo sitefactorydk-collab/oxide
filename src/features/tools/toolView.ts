@@ -74,7 +74,7 @@ export function replySegments(content: ContentBlock[]): ReplySegment[] {
             approval: null,
             result: r?.content ?? null,
             isError: r?.isError ?? false,
-            durationMs: null,
+            durationMs: r?.durationMs ?? null,
             provider: false,
           },
         });
@@ -519,6 +519,10 @@ export interface UsageRow {
   errors: number;
   /** The first call, to scroll to. */
   toolUseId: string;
+  /** How long the calls took together; `null` when none was timed (older chats). */
+  durationMs: number | null;
+  /** Each timed call's label and time, oldest first. */
+  timings: Array<{ label: string; durationMs: number }>;
 }
 
 export function usageRows(usage: ToolUsage[]): UsageRow[] {
@@ -570,9 +574,15 @@ export function usageRows(usage: ToolUsage[]): UsageRow[] {
       count: 0,
       errors: 0,
       toolUseId: u.toolUseId,
+      durationMs: null,
+      timings: [],
     };
     row.count += 1;
     if (u.isError) row.errors += 1;
+    if (typeof u.durationMs === "number") {
+      row.durationMs = (row.durationMs ?? 0) + u.durationMs;
+      row.timings.push({ label: u.label ?? u.tool, durationMs: u.durationMs });
+    }
     const detail =
       u.kind === "webFetch" && u.label
         ? hostOf(u.label)

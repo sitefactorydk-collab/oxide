@@ -900,6 +900,7 @@ mod tests {
             tool_use_id: id.into(),
             content: vec![ContentBlock::text("out")],
             is_error: false,
+            duration_ms: None,
         }
     }
 

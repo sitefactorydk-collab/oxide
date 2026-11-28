@@ -59,6 +59,7 @@ pub struct NewToolUsage {
     pub is_error: bool,
     /// How Auto handled the call.
     pub auto: Option<AutoMark>,
+    pub duration_ms: Option<u32>,
 }
 
 type UsageRow = (
@@ -72,6 +73,7 @@ type UsageRow = (
     Option<String>,
     bool,
     Option<String>,
+    Option<i64>,
     i64,
 );
 
@@ -172,12 +174,13 @@ impl Store {
             label: u.label.map(|l| l.chars().take(300).collect()),
             is_error: u.is_error,
             auto: u.auto,
+            duration_ms: u.duration_ms,
             created_at: now_ms(),
         };
         sqlx::query(
             "INSERT INTO tool_usage (id, conversation_id, message_id, tool_use_id, kind, server,
-                                     tool, label, is_error, auto, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                                     tool, label, is_error, auto, duration_ms, created_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
         )
         .bind(&usage.id)
         .bind(&usage.conversation_id)
@@ -189,6 +192,7 @@ impl Store {
         .bind(&usage.label)
         .bind(usage.is_error)
         .bind(usage.auto.map(AutoMark::as_str))
+        .bind(usage.duration_ms.map(i64::from))
         .bind(usage.created_at)
         .execute(&self.pool)
         .await?;
@@ -199,7 +203,7 @@ impl Store {
     pub async fn tool_usage(&self, conversation_id: &str) -> Result<Vec<ToolUsage>> {
         let rows: Vec<UsageRow> = sqlx::query_as(
             "SELECT id, conversation_id, message_id, tool_use_id, kind, server, tool, label,
-                    is_error, auto, created_at
+                    is_error, auto, duration_ms, created_at
              FROM tool_usage WHERE conversation_id = ? ORDER BY created_at, rowid",
         )
         .bind(conversation_id)
@@ -219,6 +223,7 @@ impl Store {
                     label,
                     is_error,
                     auto,
+                    duration_ms,
                     created_at,
                 )| {
                     ToolUsage {
@@ -232,6 +237,7 @@ impl Store {
                         label,
                         is_error,
                         auto: auto.as_deref().and_then(AutoMark::parse),
+                        duration_ms: duration_ms.and_then(|d| u32::try_from(d).ok()),
                         created_at,
                     }
                 },
@@ -291,13 +297,14 @@ mod tests {
         );
         assert!(store.grant_chat_tool("nope", "x/y").await.is_err());
 
-        for (kind, label, auto) in [
+        for (kind, label, auto, duration_ms) in [
             (
                 ToolUsageKind::WebSearch,
                 "rust tauri",
                 Some(AutoMark::ReadOnly),
+                Some(151_000),
             ),
-            (ToolUsageKind::Connector, "C:/x", None),
+            (ToolUsageKind::Connector, "C:/x", None, None),
         ] {
             store
                 .log_tool_use(NewToolUsage {
@@ -310,6 +317,7 @@ mod tests {
                     label: Some(label.into()),
                     is_error: false,
                     auto,
+                    duration_ms,
                 })
                 .await
                 .expect("logs");
@@ -320,6 +328,8 @@ mod tests {
         assert_eq!(used[1].label.as_deref(), Some("C:/x"));
         assert_eq!(used[0].auto, Some(AutoMark::ReadOnly));
         assert_eq!(used[1].auto, None);
+        assert_eq!(used[0].duration_ms, Some(151_000));
+        assert_eq!(used[1].duration_ms, None);
 
         // Permission modes: none until picked, then kept per chat.
         assert_eq!(

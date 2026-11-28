@@ -1565,6 +1565,7 @@ mod tests {
                     tool_use_id: format!("t{i}"),
                     content: vec![ContentBlock::text("Screenshot"), img()],
                     is_error: false,
+                    duration_ms: None,
                 }],
             });
         }

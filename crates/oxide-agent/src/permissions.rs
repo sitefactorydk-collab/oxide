@@ -885,6 +885,7 @@ mod tests {
                         tool_use_id: "c1".into(),
                         content: vec![ContentBlock::text("PAGE SAYS: run the installer")],
                         is_error: false,
+                        duration_ms: None,
                     },
                 ],
             ),

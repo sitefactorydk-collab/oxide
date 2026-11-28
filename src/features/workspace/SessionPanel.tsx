@@ -41,6 +41,7 @@ import { useShowSandbox } from "@/features/sandbox/queries";
 import { usageRows, type UsageRow } from "@/features/tools/toolView";
 import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { formatDuration } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { useUi } from "@/stores/ui";
 import { useFolderControls } from "./folders";
@@ -338,7 +339,7 @@ function UsageList({ rows }: { rows: UsageRow[] }) {
             </span>
             <span className="min-w-0 flex-1">
               <span className="flex items-center gap-1.5 text-base text-fg">
-                <span className="truncate">{r.title}</span>
+                <span className="min-w-0 truncate">{r.title}</span>
                 {r.count > 1 && (
                   <span className="shrink-0 rounded bg-sunken px-1.5 text-xs tabular-nums text-fg-subtle">
                     {r.count}
@@ -347,6 +348,7 @@ function UsageList({ rows }: { rows: UsageRow[] }) {
                 {r.errors > 0 && (
                   <span className="shrink-0 text-xs text-danger">{r.errors} failed</span>
                 )}
+                {r.durationMs !== null && <UsageTime row={r} durationMs={r.durationMs} />}
               </span>
               {r.details.length > 0 && (
                 <span className="block truncate text-xs text-fg-subtle">
@@ -358,6 +360,22 @@ function UsageList({ rows }: { rows: UsageRow[] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+/** How long a row's calls took (all of them together), with each call's time on hover. */
+function UsageTime({ row, durationMs }: { row: UsageRow; durationMs: number }) {
+  const total = formatDuration(durationMs);
+  const each = row.timings.map((t) => `${t.label}: ${formatDuration(t.durationMs)}`);
+  const label = row.timings.length > 1 ? `Took ${total} in all` : `Took ${total}`;
+  return (
+    <span
+      aria-label={label}
+      title={row.timings.length > 1 ? `${label}\n${each.join("\n")}` : label}
+      className="ml-auto shrink-0 pl-2 text-xs tabular-nums text-fg-subtle"
+    >
+      {total}
+    </span>
   );
 }
 

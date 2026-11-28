@@ -24,6 +24,23 @@ export function formatRelative(ts: number, now: number = Date.now()): string {
   return new Date(ts).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 }
 
+/**
+ * How long something took: "< 0.1 s", "0.4 s", "12 s", "2 min 31 s", "1 h 0 min 5 s".
+ * Under 10 seconds keeps a tenth of a second.
+ */
+export function formatDuration(ms: number): string {
+  const safe = Math.max(0, ms);
+  if (safe < 50) return "< 0.1 s";
+  if (safe < 10_000) return `${(Math.round(safe / 100) / 10).toFixed(1)} s`;
+  const total = Math.round(safe / 1000);
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = total % 60;
+  if (h > 0) return `${h} h ${m} min ${s} s`;
+  if (m > 0) return `${m} min ${s} s`;
+  return `${s} s`;
+}
+
 export function formatBytes(n: number): string {
   if (n < 1024) return `${n} B`;
   if (n < 1024 * 1024) return `${(n / 1024).toFixed(0)} KB`;

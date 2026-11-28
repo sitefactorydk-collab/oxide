@@ -181,6 +181,37 @@ describe("progress", () => {
     expect(used).toHaveTextContent("Commandsgit status");
   });
 
+  it("shows how long the calls in Used in this session took", async () => {
+    renderApp("/chat/c2", { ui: { rightPanelOpen: true } });
+    await screen.findByText(/warm neutral palette/);
+    const base = {
+      conversationId: "c2",
+      messageId: "m6",
+      isError: false,
+      createdAt: 1,
+      kind: "generation" as const,
+      server: null,
+      tool: "generate_image",
+    };
+    act(() =>
+      logToolUse([
+        { ...base, id: "u1", toolUseId: "t1", label: "a fox", durationMs: 151_000 },
+        { ...base, id: "u2", toolUseId: "t2", label: "a cat", durationMs: 3_454_000 },
+        { ...base, id: "u3", toolUseId: "t3", kind: "shell", tool: "run_command", label: "ls" },
+      ]),
+    );
+    emitStream("c2", { type: "toolResult", id: "x", content: [], isError: false, durationMs: 0 });
+    const used = await screen.findByRole("list", { name: "Used in this session" });
+    await waitFor(() => expect(within(used).getAllByRole("listitem")).toHaveLength(2));
+    // Both images together: 2 min 31 s + 57 min 34 s; each one's time on hover.
+    const total = within(used).getByLabelText("Took 1 h 0 min 5 s in all");
+    expect(total).toHaveTextContent("1 h 0 min 5 s");
+    expect(total.getAttribute("title")).toContain("a fox: 2 min 31 s");
+    expect(total.getAttribute("title")).toContain("a cat: 57 min 34 s");
+    // Calls without a time (older chats) show none.
+    expect(within(used).queryAllByLabelText(/^Took/)).toHaveLength(1);
+  });
+
   it("shows tools allowed for the chat and takes them back", async () => {
     renderApp("/chat/c2", { ui: { rightPanelOpen: true } });
     await screen.findByText(/warm neutral palette/);

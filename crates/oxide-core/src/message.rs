@@ -129,6 +129,9 @@ pub enum ContentBlock {
         tool_use_id: String,
         content: Vec<ContentBlock>,
         is_error: bool,
+        /// How long the call took (`None` in replies saved before Oxide kept it).
+        #[serde(default)]
+        duration_ms: Option<u32>,
     },
     /// A tool the provider ran itself during the reply (Anthropic's web search).
     #[serde(rename_all = "camelCase")]
@@ -241,6 +244,7 @@ mod tests {
                 tool_use_id: "t".into(),
                 content: vec![ContentBlock::text("tool output")],
                 is_error: false,
+                duration_ms: None,
             },
         ];
         assert_eq!(plain_text(&content), "Visible answer\n\ntool output");

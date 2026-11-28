@@ -286,7 +286,7 @@ describe("tool helpers", () => {
         server: null,
         tool: "web_fetch",
       },
-      { type: "toolResult", toolUseId: "t1", content: [], isError: true },
+      { type: "toolResult", toolUseId: "t1", content: [], isError: true, durationMs: 151_000 },
       { type: "text", text: "Done." },
     ]);
     expect(segs.map((s) => s.kind)).toEqual(["thinking", "text", "tool", "tool", "text"]);
@@ -299,6 +299,9 @@ describe("tool helpers", () => {
     });
     expect(callHeadline(fetch.call)).toEqual({ action: "Read", detail: "o.example" });
     expect(fetch.call.status).toBe("error");
+    // Saved results keep how long the call took (provider tools don't have it).
+    expect(fetch.call.durationMs).toBe(151_000);
+    expect(search.call.durationMs).toBeNull();
   });
 
   it("labels project knowledge searches", () => {

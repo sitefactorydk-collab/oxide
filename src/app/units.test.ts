@@ -3,7 +3,7 @@ import { matchShortcut } from "@/app/shortcuts";
 import { resolveTheme } from "@/app/useThemeSync";
 import { detectPlatform } from "@/lib/platform";
 import { initials } from "@/lib/profile";
-import { formatRelative, greetingFor } from "@/lib/time";
+import { formatDuration, formatRelative, greetingFor } from "@/lib/time";
 import { clampSidebarWidth, SIDEBAR_DEFAULT, SIDEBAR_MAX, SIDEBAR_MIN } from "@/stores/ui";
 
 const key = (k: string, mods: Partial<KeyboardEvent> = {}) => ({
@@ -79,6 +79,16 @@ describe("helpers", () => {
     expect(formatRelative(now - 5 * 60_000, now)).toBe("5 min ago");
     expect(formatRelative(now - 3 * 3_600_000, now)).toBe("3 hours ago");
     expect(formatRelative(now - 30 * 3_600_000, now)).toBe("Yesterday");
+  });
+
+  it("formats how long something took in hours, minutes and seconds", () => {
+    expect(formatDuration(400)).toBe("0.4 s");
+    expect(formatDuration(4_240)).toBe("4.2 s");
+    expect(formatDuration(42_400)).toBe("42 s");
+    expect(formatDuration(151_000)).toBe("2 min 31 s");
+    expect(formatDuration(3_605_000)).toBe("1 h 0 min 5 s");
+    expect(formatDuration(40)).toBe("< 0.1 s");
+    expect(formatDuration(-5)).toBe("< 0.1 s");
   });
 
   it("builds avatar initials", () => {

@@ -137,7 +137,7 @@ describe("generation tools in a reply", () => {
           server: null,
           tool: "generate_video",
         },
-        { type: "toolResult", toolUseId: "v1", content, isError: false },
+        { type: "toolResult", toolUseId: "v1", content, isError: false, durationMs: 61000 },
         { type: "text", text: "Here is your video." },
       ]);
     });
@@ -145,6 +145,8 @@ describe("generation tools in a reply", () => {
       "article",
     ) as HTMLElement;
     expect(within(reply).getByRole("button", { name: /Made a video/ })).toBeInTheDocument();
+    // The saved call keeps how long it took.
+    expect(within(reply).getByTitle("Took 1 min 1 s")).toHaveTextContent("1 min 1 s");
     const player = await within(reply).findByLabelText("generated-video.mp4");
     expect(player.tagName).toBe("VIDEO");
     expect(player).toHaveAttribute("src", "blob:fake");

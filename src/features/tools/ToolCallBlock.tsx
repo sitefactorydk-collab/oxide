@@ -40,6 +40,7 @@ import { useMcpUi } from "@/features/mcp/store";
 import { usePythonInstalling } from "@/features/python/queries";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { formatDuration } from "@/lib/time";
 import { AutoMarkBadge } from "@/features/permissions/AutoMarkBadge";
 import { EditDiff } from "./EditDiff";
 import { fileEditsOf } from "./editBlocks";
@@ -147,9 +148,13 @@ export function StatusBadge({ call }: { call: ToolCallView }) {
         </span>
       );
     case "done":
+      // Quick calls stay uncluttered; the details panel lists every call's time.
       return call.durationMs !== null && call.durationMs >= 1000 ? (
-        <span className="shrink-0 text-sm tabular-nums text-fg-subtle">
-          {(call.durationMs / 1000).toFixed(1)}s
+        <span
+          className="shrink-0 text-sm tabular-nums text-fg-subtle"
+          title={`Took ${formatDuration(call.durationMs)}`}
+        >
+          {formatDuration(call.durationMs)}
         </span>
       ) : null;
   }

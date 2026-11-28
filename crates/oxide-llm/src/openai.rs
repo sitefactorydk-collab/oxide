@@ -404,6 +404,7 @@ async fn user_messages(
                 tool_use_id,
                 content,
                 is_error,
+                ..
             } => {
                 let mut text = oxide_core::message::plain_text(content);
                 if *is_error {
@@ -914,6 +915,7 @@ mod tests {
                             tool_use_id: "c1".into(),
                             content: vec![ContentBlock::text("42")],
                             is_error: false,
+                            duration_ms: None,
                         },
                         ContentBlock::Document {
                             media_type: "text/plain".into(),

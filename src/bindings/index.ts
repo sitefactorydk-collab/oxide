@@ -3167,7 +3167,7 @@ export type ContentBlock = { type: "text"; text: string } | { type: "image"; med
  * `server` (the MCP server; `None` for Oxide's built-in tools) and `tool` (the tool's own
  * name) are filled in by the tool loop, so the UI can label the call.
  */
-{ type: "toolUse"; id: string; name: string; inputJson: string; server?: string | null; tool?: string | null } | { type: "toolResult"; toolUseId: string; content: ContentBlock[]; isError: boolean } | 
+{ type: "toolUse"; id: string; name: string; inputJson: string; server?: string | null; tool?: string | null } | { type: "toolResult"; toolUseId: string; content: ContentBlock[]; isError: boolean; durationMs?: number | null } | 
 /**
  * A tool the provider ran itself during the reply (Anthropic's web search).
  */
@@ -5108,7 +5108,12 @@ label: string | null; isError: boolean;
 /**
  * How Auto handled it (`None`: Manual, or a call Auto doesn't mark).
  */
-auto?: AutoMark | null; createdAt: number }
+auto?: AutoMark | null; 
+/**
+ * How long the call took (`None` for calls logged before Oxide kept it, and for tools
+ * the provider ran).
+ */
+durationMs?: number | null; createdAt: number }
 /**
  * What kind of thing a chat used (the "Used in this chat" list).
  */

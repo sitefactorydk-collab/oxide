@@ -524,6 +524,7 @@ async fn convert_blocks(
                 tool_use_id,
                 content,
                 is_error,
+                ..
             } => {
                 let inner = Box::pin(convert_blocks(content, req, toolset)).await?;
                 let mut result = json!({
@@ -1084,11 +1085,13 @@ mod tests {
                     tool_use_id: "toolu_a".into(),
                     content: vec![ContentBlock::text("OK")],
                     is_error: false,
+                    duration_ms: None,
                 },
                 ContentBlock::ToolResult {
                     tool_use_id: "toolu_c".into(),
                     content: vec![ContentBlock::text("found")],
                     is_error: false,
+                    duration_ms: None,
                 },
             ],
         });

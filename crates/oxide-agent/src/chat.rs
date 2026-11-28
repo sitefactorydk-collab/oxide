@@ -2054,6 +2054,7 @@ impl ChatService {
             name,
             label,
             is_error,
+            None,
         )
         .await;
     }
@@ -2069,6 +2070,7 @@ impl ChatService {
         tool: String,
         label: Option<String>,
         is_error: bool,
+        duration_ms: Option<u32>,
     ) {
         let auto = lock(&self.auto_marks).remove(tool_use_id);
         let r = self
@@ -2083,6 +2085,7 @@ impl ChatService {
                 label,
                 is_error,
                 auto,
+                duration_ms,
             })
             .await;
         if let Err(e) = r {
@@ -3270,6 +3273,7 @@ impl ChatService {
                     _ => usage_label(entry.tool(), input),
                 },
                 out.is_error,
+                call_duration(out),
             )
             .await;
         }
@@ -4006,10 +4010,12 @@ impl ReplyBuilder {
 
     fn push_result(&mut self, id: &str, out: ToolOutput) {
         self.end_thinking();
+        let duration_ms = call_duration(&out);
         self.blocks.push(ContentBlock::ToolResult {
             tool_use_id: id.to_owned(),
             content: out.content,
             is_error: out.is_error,
+            duration_ms,
         });
     }
 
@@ -4054,6 +4060,11 @@ impl ReplyBuilder {
             })
             .collect()
     }
+}
+
+/// How long a call ran, when it ran at all (a refused or never-started call has 0).
+fn call_duration(out: &ToolOutput) -> Option<u32> {
+    (out.duration_ms > 0).then_some(out.duration_ms)
 }
 
 #[cfg(test)]
@@ -5309,6 +5320,7 @@ pub(crate) mod tests {
                     tool_use_id,
                     content,
                     is_error,
+                    ..
                 } if tool_use_id == id => Some((text_blocks(content), *is_error)),
                 _ => None,
             })
@@ -8389,8 +8401,24 @@ class Agent:
                     && content.iter().any(|c| matches!(c, ContentBlock::Image { .. }))
         )));
         let used = f.store.tool_usage(&f.chat.id).await.expect("usage");
-        assert!(used.iter().any(|u| u.kind == ToolUsageKind::Generation
-            && u.label.as_deref() == Some("a red fox in snow")));
+        let image = used
+            .iter()
+            .find(|u| {
+                u.kind == ToolUsageKind::Generation
+                    && u.label.as_deref() == Some("a red fox in snow")
+            })
+            .expect("logged");
+        // How long it took is kept with the result and in the log, for the UI.
+        let took = m.content.iter().find_map(|b| match b {
+            ContentBlock::ToolResult {
+                tool_use_id,
+                duration_ms,
+                ..
+            } if tool_use_id == "g1" => Some(*duration_ms),
+            _ => None,
+        });
+        assert!(image.duration_ms.is_some(), "{image:?}");
+        assert_eq!(took, Some(image.duration_ms));
         assert!(seen.lock().await[0].starts_with("POST /v1/images/generations"));
     }
 

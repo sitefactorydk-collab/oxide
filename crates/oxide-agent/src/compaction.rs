@@ -207,6 +207,7 @@ pub fn clear_results(messages: &mut [ChatMessage], turns: usize) -> u32 {
                 tool_use_id,
                 content,
                 is_error,
+                ..
             } = b
             {
                 let chars: usize = content
@@ -636,6 +637,7 @@ mod tests {
             tool_use_id: id.into(),
             content: vec![ContentBlock::text(text)],
             is_error: false,
+            duration_ms: None,
         }
     }
 

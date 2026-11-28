@@ -118,6 +118,10 @@ pub struct ToolUsage {
     /// How Auto handled it (`None`: Manual, or a call Auto doesn't mark).
     #[serde(default)]
     pub auto: Option<crate::AutoMark>,
+    /// How long the call took (`None` for calls logged before Oxide kept it, and for tools
+    /// the provider ran).
+    #[serde(default)]
+    pub duration_ms: Option<u32>,
     pub created_at: Timestamp,
 }
 
