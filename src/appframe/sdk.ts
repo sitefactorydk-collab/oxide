@@ -357,8 +357,15 @@ export const ai = {
     size?: string;
     quality?: string;
     transparent?: boolean;
-    /** Images to edit or build on. */
+    /**
+     * Images to edit or build on: the first is changed, the others are references
+     * ("image 2", …); up to 10.
+     */
     references?: FileInput[];
+    /** For an edit: about resolution × resolution pixels, keeping image 1's shape (256–2048). */
+    resolution?: number;
+    /** Repeat a seed to get the same result again. */
+    seed?: number;
     signal?: AbortSignal;
   }): Promise<GeneratedFile[]> {
     const references = o.references ? await Promise.all(o.references.map(encode)) : undefined;
@@ -371,6 +378,8 @@ export const ai = {
         quality: o.quality,
         transparent: o.transparent,
         references,
+        resolution: o.resolution,
+        seed: o.seed,
       },
       { signal: o.signal },
     );

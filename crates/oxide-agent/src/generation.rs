@@ -25,8 +25,8 @@ use crate::tools::{Builtin, ToolEntry, ToolKind, ToolOutput};
 
 /// Most images one call makes.
 pub const MAX_IMAGES_PER_CALL: u32 = 4;
-/// Most reference images one call sends.
-pub const MAX_REFERENCES: usize = 4;
+/// Most images one edit sends (the image changed plus references).
+pub const MAX_REFERENCES: usize = gen_api::MAX_EDIT_IMAGES;
 
 fn kind_name(kind: GenerationKind) -> &'static str {
     match kind {
@@ -285,6 +285,12 @@ impl Generation {
             quality: str_arg(input, "quality"),
             background: transparent.then(|| "transparent".to_owned()),
             references,
+            resolution: input
+                .get("resolution")
+                .and_then(Value::as_u64)
+                .map(|r| u32::try_from(r).unwrap_or(u32::MAX))
+                .map(|r| r.clamp(gen_api::IMAGE_RESOLUTION.0, gen_api::IMAGE_RESOLUTION.1)),
+            seed: input.get("seed").and_then(Value::as_i64),
         };
         let edited = !req.references.is_empty();
         let images = match gen_api::generate_images(endpoint, &req).await {
@@ -525,7 +531,14 @@ pub fn tool_entry(kind: GenerationKind, settings: &GenerationSettings) -> ToolEn
                  picture, illustration, logo, photo or other image. The images are shown to the \
                  user in the chat. Each call costs money: make one image unless asked for more. \
                  To change images that are already in the chat (the user's attachments or images \
-                 you made before), set use_attached_images."
+                 you made before), set use_attached_images: the images of the newest message \
+                 that has any are sent in order, image 1 is the one changed and the others are \
+                 references. For an edit, say exactly what changes and what stays (\"replace the \
+                 bread with croissants, keep everything else identical\"), refer to several \
+                 images as \"image 1\", \"image 2\", and describe the end result in detail for \
+                 big changes of light or weather. Small, concrete changes work best; for more \
+                 changes, edit the previous result step by step. An edit can take a few \
+                 minutes."
             ),
             json!({
                 "type": "object",
@@ -556,6 +569,16 @@ pub fn tool_entry(kind: GenerationKind, settings: &GenerationSettings) -> ToolEn
                     "use_attached_images": {
                         "type": "boolean",
                         "description": "Edit or build on the most recent images in this chat instead of starting from nothing."
+                    },
+                    "resolution": {
+                        "type": "integer",
+                        "minimum": gen_api::IMAGE_RESOLUTION.0,
+                        "maximum": gen_api::IMAGE_RESOLUTION.1,
+                        "description": "For an edit: the output's pixel budget, about resolution × resolution, keeping image 1's shape (default 1024; 2048 for large, detailed output). Leave out unless the user asks for a size."
+                    },
+                    "seed": {
+                        "type": "integer",
+                        "description": "Repeat a seed to get the same result again. Usually leave out."
                     }
                 },
                 "required": ["prompt"],
@@ -1074,6 +1097,57 @@ pub(crate) mod tests {
         assert_eq!(body["timesignature"], 6);
         assert_eq!(body["language"], "da");
         assert!(heads[2].starts_with("POST /v1/videos "));
+    }
+
+    #[tokio::test]
+    async fn an_edit_sends_its_images_resolution_and_seed() {
+        use base64::Engine;
+        let png = base64::engine::general_purpose::STANDARD
+            .decode(PNG_1X1)
+            .expect("png");
+        let (g, _dir) = fixture().await;
+        let (base, seen) = serve(vec![(
+            "200 OK",
+            "application/json",
+            format!(r#"{{"data":[{{"b64_json":"{PNG_1X1}"}}]}}"#).into_bytes(),
+        )])
+        .await;
+        let s = GenerationSettings {
+            image: custom(&base, "qwen-image-edit"),
+            ..GenerationSettings::default()
+        };
+        let img = |n: &str| InputImage {
+            name: n.into(),
+            media_type: "image/png".into(),
+            bytes: png.clone(),
+        };
+        let out = g
+            .run(
+                GenerationKind::Image,
+                &json!({
+                    "prompt": "put the dog from image 2 on the sofa in image 1",
+                    "use_attached_images": true,
+                    "resolution": 5000,
+                    "seed": 42
+                }),
+                &s,
+                vec![img("reference-1.png"), img("reference-2.png")],
+                &|_: ToolProgress| {},
+            )
+            .await;
+        assert!(!out.is_error, "{out:?}");
+        let ContentBlock::Text { text } = &out.content[0] else {
+            panic!("a text block: {out:?}");
+        };
+        assert!(text.starts_with("Edited 1 image"), "{text}");
+        let sent = seen.lock().await.clone();
+        assert_eq!(sent.len(), 1);
+        let req = &sent[0];
+        assert!(req.starts_with("POST /v1/images/edits"), "{req}");
+        assert!(req.contains("name=\"image\"; filename=\"reference-1.png\""));
+        assert!(req.contains("name=\"image\"; filename=\"reference-2.png\""));
+        assert!(req.contains("name=\"resolution\"\r\n\r\n2048\r\n"));
+        assert!(req.contains("name=\"seed\"\r\n\r\n42\r\n"));
     }
 
     #[tokio::test]

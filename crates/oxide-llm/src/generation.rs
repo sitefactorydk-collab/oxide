@@ -78,7 +78,35 @@ pub struct ImageRequest {
     pub quality: Option<String>,
     /// `transparent`, `opaque`, `auto`.
     pub background: Option<String>,
+    /// Images to edit: the first is changed, the others are references (`image 2`, …).
     pub references: Vec<InputImage>,
+    /// An edit's pixel budget (about `resolution × resolution`, keeping image 1's aspect
+    /// ratio; the comfy-bridge server takes 256–2048).
+    pub resolution: Option<u32>,
+    pub seed: Option<i64>,
+}
+
+/// Smallest and largest edit resolution.
+pub const IMAGE_RESOLUTION: (u32, u32) = (256, 2048);
+/// Most images one edit sends.
+pub const MAX_EDIT_IMAGES: usize = 10;
+
+/// The multipart field for an edit's images: OpenAI's own API takes several as `image[]`;
+/// other servers (comfy-bridge) take `image`, repeated.
+fn edit_image_field(base_url: &str, count: usize) -> &'static str {
+    let host = base_url
+        .split("://")
+        .nth(1)
+        .unwrap_or(base_url)
+        .split(['/', ':'])
+        .next()
+        .unwrap_or("")
+        .to_ascii_lowercase();
+    if count > 1 && host == "api.openai.com" {
+        "image[]"
+    } else {
+        "image"
+    }
 }
 
 /// A speech request.
@@ -351,13 +379,16 @@ pub async fn generate_images(
                 form.text(k, v);
             }
         }
-        // One image goes as `image`; several as `image[]` (OpenAI's GPT image models).
-        let field = if req.references.len() == 1 {
-            "image"
-        } else {
-            "image[]"
-        };
-        for img in req.references.iter().take(16) {
+        if let Some(r) = req.resolution {
+            let r = r.clamp(IMAGE_RESOLUTION.0, IMAGE_RESOLUTION.1);
+            form.text("resolution", &r.to_string());
+        }
+        if let Some(seed) = req.seed {
+            form.text("seed", &seed.to_string());
+        }
+        let images = &req.references[..req.references.len().min(MAX_EDIT_IMAGES)];
+        let field = edit_image_field(&endpoint.base_url, images.len());
+        for img in images {
             form.file(field, &img.name, &img.media_type, &img.bytes);
         }
         let (ct, body) = form.finish();
@@ -370,6 +401,9 @@ pub async fn generate_images(
         optional(&mut body, "size", req.size.as_deref());
         optional(&mut body, "quality", req.quality.as_deref());
         optional(&mut body, "background", req.background.as_deref());
+        if let Some(seed) = req.seed {
+            body.insert("seed".into(), json!(seed));
+        }
         http.json(&Value::Object(body))
     };
     let res = send(endpoint, http).await?;
@@ -1029,6 +1063,8 @@ mod tests {
             .await
             .expect("edit");
         req.references.push(img("b.png"));
+        req.resolution = Some(4000);
+        req.seed = Some(7);
         generate_images(&endpoint(&server.base), &req)
             .await
             .expect("edit");
@@ -1049,11 +1085,21 @@ mod tests {
                 .body
                 .contains("name=\"image\"; filename=\"a.png\"\r\nContent-Type: image/png")
         );
-        assert!(
-            sent[1]
-                .body
-                .contains("name=\"image[]\"; filename=\"b.png\"")
-        );
+        assert!(!sent[0].body.contains("name=\"resolution\""));
+        // Other servers than OpenAI's take several images as `image`, repeated.
+        assert!(sent[1].body.contains("name=\"image\"; filename=\"a.png\""));
+        assert!(sent[1].body.contains("name=\"image\"; filename=\"b.png\""));
+        assert!(!sent[1].body.contains("image[]"));
+        assert!(sent[1].body.contains("name=\"resolution\"\r\n\r\n2048\r\n"));
+        assert!(sent[1].body.contains("name=\"seed\"\r\n\r\n7\r\n"));
+    }
+
+    #[test]
+    fn openai_takes_several_edit_images_as_an_array() {
+        assert_eq!(edit_image_field("https://api.openai.com/v1", 2), "image[]");
+        assert_eq!(edit_image_field("https://api.openai.com/v1", 1), "image");
+        assert_eq!(edit_image_field("http://192.168.1.20:8188/v1", 3), "image");
+        assert_eq!(edit_image_field("http://localhost:8000/v1", 2), "image");
     }
 
     #[tokio::test]

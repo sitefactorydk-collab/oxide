@@ -158,8 +158,15 @@ export declare const ai: {
     size?: string;
     quality?: string;
     transparent?: boolean;
-    /** Images to edit or build on. */
+    /**
+     * Images to edit or build on: the first is changed, the others are references
+     * ("image 2", …); up to 10.
+     */
     references?: FileInput[];
+    /** For an edit: about resolution × resolution pixels, keeping image 1's shape (256–2048). */
+    resolution?: number;
+    /** Repeat a seed to get the same result again. */
+    seed?: number;
     signal?: AbortSignal;
   }): Promise<GeneratedFile[]>;
   /** Generates a video with the app's video model (this can take many minutes). */

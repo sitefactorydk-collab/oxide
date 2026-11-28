@@ -886,6 +886,7 @@ impl AppRuntime {
             GenerationKind::Image => json!({
                 "prompt": p.get("prompt"), "n": p.get("n"), "size": p.get("size"),
                 "quality": p.get("quality"), "transparent_background": p.get("transparent"),
+                "resolution": p.get("resolution"), "seed": p.get("seed"),
             }),
             GenerationKind::Video => json!({
                 "prompt": p.get("prompt"), "seconds": p.get("seconds"), "size": p.get("size"),
