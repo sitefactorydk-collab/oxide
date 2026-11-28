@@ -425,17 +425,39 @@ impl Generation {
                 "generate_music needs a \"style\": comma-separated genre and mood tags.",
             );
         };
-        let duration = input
-            .get("duration_seconds")
-            .and_then(Value::as_f64)
-            .filter(|d| d.is_finite() && *d > 0.0)
-            .map(|d| d.round().clamp(5.0, 240.0) as u32);
+        let number = |keys: &[&str]| {
+            keys.iter()
+                .find_map(|k| input.get(*k))
+                .and_then(|v| v.as_f64().or_else(|| v.as_str()?.trim().parse().ok()))
+                .filter(|n| n.is_finite() && *n > 0.0)
+        };
+        let (shortest, longest) = gen_api::MUSIC_SECONDS;
+        let duration = number(&["duration_seconds", "duration"])
+            .map(|d| d.round().clamp(f64::from(shortest), f64::from(longest)) as u32);
+        let (slowest, fastest) = gen_api::MUSIC_BPM;
+        let bpm = number(&["bpm"])
+            .map(|b| b.round().clamp(f64::from(slowest), f64::from(fastest)) as u32);
+        // "3/4", "6/8" or 3: the beats per bar.
+        let time_signature = ["time_signature", "timesignature"]
+            .iter()
+            .find_map(|k| input.get(*k))
+            .and_then(|v| match v {
+                Value::Number(n) => n.as_u64(),
+                Value::String(s) => s.trim().split('/').next()?.trim().parse().ok(),
+                _ => None,
+            })
+            .and_then(|n| u8::try_from(n).ok())
+            .filter(|n| gen_api::MUSIC_TIME_SIGNATURES.contains(n));
         let req = MusicRequest {
             model: model.to_owned(),
             prompt,
             lyrics: str_arg(input, "lyrics"),
             duration,
             seed: input.get("seed").and_then(Value::as_i64),
+            bpm,
+            key: str_arg(input, "key").or_else(|| str_arg(input, "keyscale")),
+            time_signature,
+            language: str_arg(input, "language"),
         };
         // The answer comes in one piece, possibly after a queue: say what is happening.
         progress(ToolProgress {
@@ -579,14 +601,16 @@ pub fn tool_entry(kind: GenerationKind, settings: &GenerationSettings) -> ToolEn
                  the user asks for a song, a jingle, a melody, background music or a soundtrack. \
                  The user gets an audio player. It takes from a few seconds to several minutes \
                  (the server may be busy). Write the style as comma-separated tags, and for a \
-                 song write the lyrics yourself unless the user gave them."
+                 song write the lyrics yourself unless the user gave them. Tempo, key, time \
+                 signature and the lyrics' language are fields of their own; set them when the \
+                 user asks or the song calls for it, otherwise leave them out."
             ),
             json!({
                 "type": "object",
                 "properties": {
                     "style": {
                         "type": "string",
-                        "description": "Comma-separated style tags: genre, mood, instruments, vocal type, tempo. E.g. \"danish indie folk, acoustic guitar, warm male vocals, 90 bpm\"."
+                        "description": "Comma-separated style tags: genre, mood, instruments, vocal type. E.g. \"danish indie folk, acoustic guitar, warm male vocals\". Tempo, key and time signature go in their own fields."
                     },
                     "lyrics": {
                         "type": "string",
@@ -595,8 +619,27 @@ pub fn tool_entry(kind: GenerationKind, settings: &GenerationSettings) -> ToolEn
                     "duration_seconds": {
                         "type": "integer",
                         "minimum": 5,
-                        "maximum": 240,
-                        "description": "Length in seconds (default 30). Fit it to the lyrics."
+                        "maximum": 600,
+                        "description": "Length in seconds, up to 600 (default 30). Fit it to the lyrics: a full song with verses and choruses is usually 150–240."
+                    },
+                    "bpm": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 300,
+                        "description": "Tempo in beats per minute, e.g. 72 for a ballad, 120 for pop, 174 for drum and bass."
+                    },
+                    "key": {
+                        "type": "string",
+                        "description": "Key and scale, e.g. \"E minor\", \"F# major\", \"Bb minor\"."
+                    },
+                    "time_signature": {
+                        "type": "integer",
+                        "enum": [2, 3, 4, 6],
+                        "description": "Beats per bar: 4 for most songs (4/4), 3 for a waltz (3/4), 6 for 6/8, 2 for a march (2/4)."
+                    },
+                    "language": {
+                        "type": "string",
+                        "description": "The language of the lyrics as an ISO 639-1 code, e.g. \"da\" for Danish, \"en\" for English. Leave out for an instrumental."
                     },
                     "seed": {
                         "type": "integer",
@@ -684,7 +727,8 @@ pub(crate) mod tests {
 
     pub(crate) const PNG_1X1: &str = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 
-    /// Serves canned (status, content type, body) replies in order; records request heads.
+    /// Serves canned (status, content type, body) replies in order; records each request's head,
+    /// then a blank line and its body.
     pub(crate) async fn serve(
         replies: Vec<(&'static str, &'static str, Vec<u8>)>,
     ) -> (String, Arc<tokio::sync::Mutex<Vec<String>>>) {
@@ -723,7 +767,9 @@ pub(crate) mod tests {
                             }
                             buf.extend_from_slice(&chunk[..n]);
                         }
-                        log.lock().await.push(head);
+                        let end = buf.len().min(p + 4 + len);
+                        let body = String::from_utf8_lossy(&buf[p + 4..end]);
+                        log.lock().await.push(format!("{head}\r\n\r\n{body}"));
                         break;
                     }
                 }
@@ -967,7 +1013,8 @@ pub(crate) mod tests {
         let out = g
             .run(
                 GenerationKind::Music,
-                &json!({"style": "lo-fi, piano", "lyrics": "[verse]\nHello", "duration_seconds": 20}),
+                &json!({"style": "lo-fi, piano", "lyrics": "[verse]\nHej", "duration_seconds": 480,
+                        "bpm": 84, "key": "E minor", "time_signature": "6/8", "language": "da"}),
                 &s,
                 Vec::new(),
                 &progress,
@@ -1018,6 +1065,14 @@ pub(crate) mod tests {
         let heads = seen.lock().await.clone();
         assert!(heads[0].starts_with("POST /v1/images/generations"));
         assert!(heads[1].starts_with("POST /v1/music/generations"));
+        // The new bridge options reach the server; "6/8" became 6 beats per bar.
+        let (_, body) = heads[1].split_once("\r\n\r\n").expect("a body");
+        let body: Value = serde_json::from_str(body).expect("json");
+        assert_eq!(body["duration"], 480);
+        assert_eq!(body["bpm"], 84);
+        assert_eq!(body["keyscale"], "E minor");
+        assert_eq!(body["timesignature"], 6);
+        assert_eq!(body["language"], "da");
         assert!(heads[2].starts_with("POST /v1/videos "));
     }
 

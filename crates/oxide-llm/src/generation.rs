@@ -116,10 +116,25 @@ pub struct MusicRequest {
     pub prompt: String,
     /// Lyrics with `[verse]`, `[chorus]`, `[bridge]` markers; `None` for an instrumental.
     pub lyrics: Option<String>,
-    /// Length in seconds (the comfy-bridge server takes 5–240).
+    /// Length in seconds (the comfy-bridge server takes 5–600).
     pub duration: Option<u32>,
     pub seed: Option<i64>,
+    /// Tempo in beats per minute.
+    pub bpm: Option<u32>,
+    /// Key and scale, e.g. `E minor`, `F# major` (sent as `keyscale`).
+    pub key: Option<String>,
+    /// Beats per bar: 2, 3, 4 or 6 (sent as `timesignature`).
+    pub time_signature: Option<u8>,
+    /// The lyrics' language as an ISO 639-1 code, e.g. `da`.
+    pub language: Option<String>,
 }
+
+/// Shortest and longest music the server makes, in seconds.
+pub const MUSIC_SECONDS: (u32, u32) = (5, 600);
+/// The tempo range sent on, in beats per minute.
+pub const MUSIC_BPM: (u32, u32) = (30, 300);
+/// The time signatures (beats per bar) the server knows.
+pub const MUSIC_TIME_SIGNATURES: [u8; 4] = [2, 3, 4, 6];
 
 /// How long a synchronous generation (an image, music, or a video on `/videos/generations`) may
 /// take: a local GPU runs one job at a time, and a video alone takes about 11 minutes.
@@ -557,8 +572,35 @@ pub async fn generate_music(
     body.insert("prompt".into(), json!(req.prompt.trim()));
     optional(&mut body, "lyrics", req.lyrics.as_deref());
     if let Some(d) = req.duration {
-        body.insert("duration".into(), json!(d.clamp(5, 240)));
+        body.insert(
+            "duration".into(),
+            json!(d.clamp(MUSIC_SECONDS.0, MUSIC_SECONDS.1)),
+        );
     }
+    if let Some(bpm) = req.bpm {
+        body.insert("bpm".into(), json!(bpm.clamp(MUSIC_BPM.0, MUSIC_BPM.1)));
+    }
+    let key = req
+        .key
+        .as_deref()
+        .map(|k| k.split_whitespace().collect::<Vec<_>>().join(" "))
+        .filter(|k| !k.is_empty() && k.chars().count() <= 32);
+    optional(&mut body, "keyscale", key.as_deref());
+    // Anything else isn't a time signature the server knows: leave it to the server's default.
+    if let Some(ts) = req
+        .time_signature
+        .filter(|t| MUSIC_TIME_SIGNATURES.contains(t))
+    {
+        body.insert("timesignature".into(), json!(ts));
+    }
+    let language = req
+        .language
+        .as_deref()
+        .map(|l| l.trim().to_ascii_lowercase())
+        .filter(|l| {
+            (2..=8).contains(&l.len()) && l.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+        });
+    optional(&mut body, "language", language.as_deref());
     if let Some(seed) = req.seed {
         body.insert("seed".into(), json!(seed));
     }
@@ -1327,8 +1369,12 @@ mod tests {
             model: "ace-step".into(),
             prompt: "danish indie folk, acoustic guitar".into(),
             lyrics: Some("[verse]\nWinter lights".into()),
-            duration: Some(400),
+            duration: Some(900),
             seed: Some(7),
+            bpm: Some(92),
+            key: Some("  E   minor ".into()),
+            time_signature: Some(3),
+            language: Some("DA".into()),
         };
         let out = generate_music(&e, &req).await.expect("base64");
         assert_eq!(out.bytes, mp3);
@@ -1353,8 +1399,13 @@ mod tests {
         let body: Value = serde_json::from_str(&sent[0].body).expect("json");
         assert_eq!(body["model"], "ace-step");
         assert_eq!(body["lyrics"], "[verse]\nWinter lights");
-        assert_eq!(body["duration"], 240);
+        // Up to ten minutes now.
+        assert_eq!(body["duration"], 600);
         assert_eq!(body["seed"], 7);
+        assert_eq!(body["bpm"], 92);
+        assert_eq!(body["keyscale"], "E minor");
+        assert_eq!(body["timesignature"], 3);
+        assert_eq!(body["language"], "da");
         assert!(body.get("response_format").is_none());
         assert!(
             !files.requests().await[0]

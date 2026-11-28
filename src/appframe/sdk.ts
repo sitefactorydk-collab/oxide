@@ -402,14 +402,32 @@ export const ai = {
     style: string;
     /** Song lyrics (`[verse]`, `[chorus]`); leave out for an instrumental. */
     lyrics?: string;
+    /** Length in seconds, 5–600 (default 30). */
     durationSeconds?: number;
     seed?: number;
+    /** Tempo in beats per minute (30–300). */
+    bpm?: number;
+    /** Key and scale, e.g. `"E minor"`, `"F# major"`. */
+    key?: string;
+    /** Beats per bar: 4 (4/4), 3 (3/4), 6 (6/8) or 2 (2/4). */
+    timeSignature?: 2 | 3 | 4 | 6;
+    /** The lyrics' language as an ISO 639-1 code, e.g. `"da"`. */
+    language?: string;
     onProgress?: (p: ProgressInfo) => void;
     signal?: AbortSignal;
   }): Promise<GeneratedFile> {
     const r = await call<{ files: Array<{ name: string; mediaType: string; blob: Blob }> }>(
       "media.music",
-      { style: o.style, lyrics: o.lyrics, durationSeconds: o.durationSeconds, seed: o.seed },
+      {
+        style: o.style,
+        lyrics: o.lyrics,
+        durationSeconds: o.durationSeconds,
+        seed: o.seed,
+        bpm: o.bpm,
+        key: o.key,
+        timeSignature: o.timeSignature,
+        language: o.language,
+      },
       { signal: o.signal, onEvent: progress(o.onProgress) },
     );
     return single(generated(r.files));

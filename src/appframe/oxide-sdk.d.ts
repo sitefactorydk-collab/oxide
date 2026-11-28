@@ -178,8 +178,17 @@ export declare const ai: {
     style: string;
     /** Song lyrics (`[verse]`, `[chorus]`); leave out for an instrumental. */
     lyrics?: string;
+    /** Length in seconds, 5–600 (default 30). */
     durationSeconds?: number;
     seed?: number;
+    /** Tempo in beats per minute (30–300). */
+    bpm?: number;
+    /** Key and scale, e.g. `"E minor"`, `"F# major"`. */
+    key?: string;
+    /** Beats per bar: 4 (4/4), 3 (3/4), 6 (6/8) or 2 (2/4). */
+    timeSignature?: 2 | 3 | 4 | 6;
+    /** The lyrics' language as an ISO 639-1 code, e.g. `"da"`. */
+    language?: string;
     onProgress?: (p: ProgressInfo) => void;
     signal?: AbortSignal;
   }): Promise<GeneratedFile>;

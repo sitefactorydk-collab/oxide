@@ -893,6 +893,8 @@ impl AppRuntime {
             GenerationKind::Music => json!({
                 "style": p.get("style").or_else(|| p.get("prompt")), "lyrics": p.get("lyrics"),
                 "duration_seconds": p.get("durationSeconds"), "seed": p.get("seed"),
+                "bpm": p.get("bpm"), "key": p.get("key"),
+                "time_signature": p.get("timeSignature"), "language": p.get("language"),
             }),
         };
         let progress = move |pr: ToolProgress| {
