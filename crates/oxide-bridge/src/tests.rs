@@ -52,6 +52,7 @@ async fn fixture() -> Fixture {
             enabled: true,
             port,
             ask: true,
+            close_tabs: true,
         })
         .await;
     assert_eq!(bridge.port(), Some(port), "{:?}", bridge.status().error);
@@ -366,7 +367,7 @@ async fn tools_are_called_and_answered() {
         f.bridge.call("chat-2", "find", json!({"query": "b"})),
     );
     assert!(a.is_ok() && b.is_ok());
-    f.bridge.release("chat-1").await;
+    f.bridge.release("chat-1", true).await;
     assert_eq!(f.bridge.status().sessions, vec!["chat-2".to_owned()]);
     ext.abort();
 }
@@ -404,11 +405,13 @@ async fn release_stop_and_errors_reach_both_sides() {
     }
     assert_eq!(*lock(&f.sink.stopped), vec!["chat-9".to_owned()]);
     assert!(f.bridge.status().sessions.is_empty());
-    // Releasing a stopped chat reaches the extension (so a new reply may use Chrome).
-    f.bridge.release("chat-9").await;
+    // Releasing a stopped chat reaches the extension (so a new reply may use Chrome), and
+    // its tabs stay open so the user can see where it was.
+    f.bridge.release("chat-9", true).await;
     let v = c.recv().await.expect("release");
     assert_eq!(v["method"], json!("session/release"));
     assert_eq!(v["params"]["session"], json!("chat-9"));
+    assert_eq!(v["params"]["closeTabs"], json!(false), "not after Stop");
     // Release reaches the extension.
     let bridge = f.bridge.clone();
     let call = tokio::spawn(async move { bridge.call("chat-3", "tabs_list", json!({})).await });
@@ -416,10 +419,37 @@ async fn release_stop_and_errors_reach_both_sides() {
     c.send(&json!({"jsonrpc": "2.0", "id": req["id"], "result": text_result("tabs")}))
         .await;
     call.await.expect("joins").expect("ok");
-    f.bridge.release("chat-3").await;
+    f.bridge.release("chat-3", true).await;
     let v = c.recv().await.expect("release");
     assert_eq!(v["method"], json!("session/release"));
     assert_eq!(v["params"]["session"], json!("chat-3"));
+    assert_eq!(
+        v["params"]["closeTabs"],
+        json!(true),
+        "a finished reply closes its tabs"
+    );
+    // Stopped in Oxide (close_tabs false), or the setting off: the tabs stay.
+    for off_in_settings in [false, true] {
+        if off_in_settings {
+            f.bridge
+                .configure(&ChromeSettings {
+                    enabled: true,
+                    port: f.bridge.port().expect("listening"),
+                    ask: true,
+                    close_tabs: false,
+                })
+                .await;
+        }
+        let bridge = f.bridge.clone();
+        let call = tokio::spawn(async move { bridge.call("chat-3", "tabs_list", json!({})).await });
+        let req = c.recv().await.expect("call");
+        c.send(&json!({"jsonrpc": "2.0", "id": req["id"], "result": text_result("tabs")}))
+            .await;
+        call.await.expect("joins").expect("ok");
+        f.bridge.release("chat-3", off_in_settings).await;
+        let v = c.recv().await.expect("release");
+        assert_eq!(v["params"]["closeTabs"], json!(false), "{off_in_settings}");
+    }
     // Disconnecting during a call fails it.
     let bridge = f.bridge.clone();
     let call = tokio::spawn(async move { bridge.call("chat-3", "click", json!({})).await });
@@ -466,6 +496,7 @@ async fn settings_start_move_and_stop_the_listener() {
             enabled: true,
             port: port2,
             ask: true,
+            close_tabs: true,
         })
         .await;
     assert_eq!(f.bridge.port(), Some(port2));
@@ -477,6 +508,7 @@ async fn settings_start_move_and_stop_the_listener() {
             enabled: false,
             port: port2,
             ask: true,
+            close_tabs: true,
         })
         .await;
     assert_eq!(f.bridge.port(), None);
@@ -489,6 +521,7 @@ async fn settings_start_move_and_stop_the_listener() {
             enabled: true,
             port: port3,
             ask: true,
+            close_tabs: true,
         })
         .await;
     let st = f.bridge.status();

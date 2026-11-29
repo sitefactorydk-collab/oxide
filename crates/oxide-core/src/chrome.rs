@@ -78,6 +78,9 @@ pub struct ChromeSettings {
     /// Acting in Chrome (opening, clicking, typing, closing tabs) asks first. Off by default:
     /// pairing is the permission (the extension can still ask per site, from its popup).
     pub ask: bool,
+    /// When a reply ends, the tabs Oxide opened for the chat close (the user's own tabs never
+    /// do). Not after Stop, so the user can see where the model was. On by default.
+    pub close_tabs: bool,
 }
 
 impl Default for ChromeSettings {
@@ -86,6 +89,7 @@ impl Default for ChromeSettings {
             enabled: false,
             port: DEFAULT_CHROME_PORT,
             ask: false,
+            close_tabs: true,
         }
     }
 }
@@ -175,6 +179,10 @@ mod tests {
         assert_eq!(s.port, DEFAULT_CHROME_PORT);
         let back: ChromeSettings = serde_json::from_value(json!({"enabled": true})).expect("json");
         assert!(back.enabled && !back.ask && back.port == DEFAULT_CHROME_PORT);
+        assert!(
+            back.close_tabs,
+            "settings saved before close_tabs close tabs"
+        );
     }
 
     #[test]

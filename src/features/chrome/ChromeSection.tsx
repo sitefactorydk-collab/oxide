@@ -60,6 +60,15 @@ export function ChromeSection() {
           onChange={(ask) => set({ ask })}
         />
       </section>
+      <section aria-label="Tabs" className="flex flex-col gap-4 border-t border-line pt-5">
+        <h3 className="text-md font-semibold text-fg">Tabs</h3>
+        <Toggle
+          label="Close the tabs Oxide opened when a reply ends"
+          hint="Your own tabs are never closed. After you press Stop, the tabs stay open so you can see where Oxide was. Off: models close their tabs themselves."
+          checked={chrome.closeTabs}
+          onChange={(closeTabs) => set({ closeTabs })}
+        />
+      </section>
     </div>
   );
 }

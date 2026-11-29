@@ -224,6 +224,8 @@ pub struct PromptContext<'a> {
     pub browser: bool,
     /// The user's Chrome through Oxide's extension (a paired Chrome is connected).
     pub chrome: bool,
+    /// Oxide closes the tabs the model opened in Chrome when the reply ends.
+    pub chrome_closes_tabs: bool,
     /// The `computer` tool is on (Settings → Computer use).
     pub computer: Option<ComputerPrompt>,
     /// The `save_skill` tool is on.
@@ -462,8 +464,14 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              respect it and don't try again unless they ask. Never type passwords, payment \
              details or other sensitive data (the extension refuses those fields), and don't \
              buy, post, send, delete or sign up for anything unless the user asked for exactly \
-             that. Close tabs you opened with chrome__tabs_close when you're done with them.",
+             that.",
         );
+        s.push_str(if ctx.chrome_closes_tabs {
+            " The tabs you opened close by themselves when your reply ends (the user's own \
+             tabs stay), so don't spend calls closing them."
+        } else {
+            " Close tabs you opened with chrome__tabs_close when you're done with them."
+        });
     }
     if ctx.web_search || ctx.web_fetch || ctx.browser || ctx.chrome {
         s.push_str(
@@ -1114,6 +1122,22 @@ mod tests {
         assert!(p.contains("don't load them"));
         assert!(p.find("<always_on_skills>") < p.find("<project_instructions>"));
         assert!(!system_prompt(&PromptContext::default()).contains("always_on_skills"));
+    }
+
+    #[test]
+    fn chrome_tabs_close_by_themselves_or_by_the_model() {
+        let auto = system_prompt(&PromptContext {
+            chrome: true,
+            chrome_closes_tabs: true,
+            ..PromptContext::default()
+        });
+        assert!(auto.contains("close by themselves"), "{auto}");
+        assert!(!auto.contains("with chrome__tabs_close"), "{auto}");
+        let manual = system_prompt(&PromptContext {
+            chrome: true,
+            ..PromptContext::default()
+        });
+        assert!(manual.contains("Close tabs you opened with chrome__tabs_close"));
     }
 
     #[test]

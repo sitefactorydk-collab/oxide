@@ -481,14 +481,17 @@ impl Bridge {
         Ok(result)
     }
 
-    /// The chat is done with Chrome for now: the extension takes its banner down. Calls
-    /// after this start a new session.
-    pub async fn release(&self, session: &str) {
-        let (was, tx) = {
+    /// The chat is done with Chrome for now: the extension takes its banner down and, with
+    /// `close_tabs` and Settings → Chrome's "Close the tabs Oxide opened" on, closes the tabs
+    /// it opened for the chat (never the user's own; never after Stop was pressed in Chrome).
+    /// Calls after this start a new session.
+    pub async fn release(&self, session: &str, close_tabs: bool) {
+        let (was, close, tx) = {
             let mut st = lock(&self.inner.state);
             let was = st.sessions.remove(session);
             let stopped = st.stopped.remove(session);
-            (was || stopped, st.conns.last().map(|c| c.tx.clone()))
+            let close = close_tabs && st.settings.close_tabs && !stopped;
+            (was || stopped, close, st.conns.last().map(|c| c.tx.clone()))
         };
         if !was {
             return;
@@ -497,7 +500,7 @@ impl Bridge {
             let m = json!({
                 "jsonrpc": "2.0",
                 "method": "session/release",
-                "params": { "session": session },
+                "params": { "session": session, "closeTabs": close },
             })
             .to_string();
             let _ = tx.send(Outgoing::Notify(m)).await;

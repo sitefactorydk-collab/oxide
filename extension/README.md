@@ -88,7 +88,7 @@ first message (within 10 seconds). Messages are JSON-RPC 2.0:
 | → Oxide | `ping` every 20 s → `"pong"` (keeps the service worker awake) |
 | → Oxide | `session/stopped {session}` (notification: Stop was pressed) |
 | ← Oxide | `tools/call {session, name, arguments}` → `{content: [{type: "text" \| "image", …}], isError}` |
-| ← Oxide | `session/release {session}` (notification: the chat's reply ended; banners come down) |
+| ← Oxide | `session/release {session, closeTabs}` (notification: the chat's reply ended; banners come down; with `closeTabs` the tabs Oxide opened for the chat close) |
 
 Errors: `-32001` unknown pairing (the extension forgets its token), `-32002` no code waiting,
 `-32003` wrong code, `-32004` protocol mismatch. Close codes: `4001` unauthorized, `4002`

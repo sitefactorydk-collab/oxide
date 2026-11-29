@@ -2922,7 +2922,12 @@ port: number;
  * Acting in Chrome (opening, clicking, typing, closing tabs) asks first. Off by default:
  * pairing is the permission (the extension can still ask per site, from its popup).
  */
-ask: boolean }
+ask: boolean; 
+/**
+ * When a reply ends, the tabs Oxide opened for the chat close (the user's own tabs never
+ * do). Not after Stop, so the user can see where the model was. On by default.
+ */
+closeTabs: boolean }
 /**
  * The Chrome link as Settings shows it.
  */

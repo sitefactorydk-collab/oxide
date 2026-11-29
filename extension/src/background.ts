@@ -4,7 +4,7 @@
 // Protocol (JSON-RPC 2.0, see README.md):
 //   → pair {code, name, version, protocol} / hello {browserId, token, name, version, protocol}
 //   ← tools/call {session, name, arguments} → {content: [...], isError}
-//   ← session/release {session}
+//   ← session/release {session, closeTabs}
 //   → ping (every 20 s; keeps this worker awake), session/stopped {session}
 
 import {
@@ -330,7 +330,7 @@ async function onMessage(sock: WebSocket, text: string) {
       );
       send(sock, { jsonrpc: "2.0", id: msg.id, result });
     } else if (msg.method === "session/release") {
-      await endSession(String(p.session ?? ""), true);
+      await endSession(String(p.session ?? ""), true, p.closeTabs === true);
     } else if (msg.id !== undefined) {
       send(sock, {
         jsonrpc: "2.0",
@@ -369,15 +369,30 @@ async function setBanner(tabId: number, on: boolean) {
   }
 }
 
-/** The chat stops working in Chrome: banners come down. `release`: Oxide ended it. */
-async function endSession(sid: string, release: boolean) {
+/**
+ * The chat stops working in Chrome: banners come down. `release`: Oxide ended it.
+ * `closeTabs`: the reply is done, so the tabs Oxide opened for it close (never the user's own).
+ */
+async function endSession(sid: string, release: boolean, closeTabs = false) {
   const s = sessions[sid];
   if (!s) return;
   // Before any await: a call that follows the release must already see it.
   s.active = false;
   if (release) s.stopped = false;
+  const opened = closeTabs ? [...s.tabs] : [];
+  if (closeTabs) {
+    if (s.tabId !== null && s.tabs.includes(s.tabId)) s.tabId = null;
+    s.tabs = [];
+  }
   const tabs = new Set([...(s.tabId !== null ? [s.tabId] : []), ...s.tabs]);
   for (const t of tabs) await setBanner(t, false);
+  for (const t of opened) {
+    try {
+      await chrome.tabs.remove(t);
+    } catch {
+      // Already closed.
+    }
+  }
   await saveSessions();
   await syncConsoleRecorder();
   void updateBadge();

@@ -448,7 +448,7 @@ impl ChatService {
             && let Ok(rt) = tokio::runtime::Handle::try_current()
         {
             let id = conversation_id.to_owned();
-            rt.spawn(async move { c.release(&id).await });
+            rt.spawn(async move { c.release(&id, true).await });
         }
         // Its browser.
         if let Some(b) = self.tools.browser().cloned()
@@ -698,9 +698,10 @@ impl ChatService {
             }
         };
         // The reply is over: its tabs in Chrome lose their banners (and a Stop pressed there
-        // no longer blocks the next reply).
+        // no longer blocks the next reply), and the tabs it opened close unless the user
+        // stopped it (so they can see where it was) or turned that off.
         if let Some(c) = self.tools.chrome() {
-            c.release(&cid).await;
+            c.release(&cid, stop_reason != StopReason::Stopped).await;
         }
         // And stops controlling the computer: held keys come up, the control bar goes.
         if let Some(c) = self.tools.computer() {
@@ -1142,6 +1143,7 @@ impl ChatService {
             sandbox: sandbox_prompt,
             browser: browser_on,
             chrome: chrome_on,
+            chrome_closes_tabs: settings.chrome.close_tabs,
             computer: computer_prompt,
             save_skill: tool_set
                 .entries
@@ -6395,6 +6397,7 @@ pub(crate) mod tests {
                 enabled: true,
                 port,
                 ask: true,
+                close_tabs: true,
             })
             .await;
         let calls: Arc<Mutex<Vec<(String, String)>>> = Arc::default();

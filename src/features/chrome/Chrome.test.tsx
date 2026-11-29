@@ -58,6 +58,12 @@ describe("Settings → Chrome", () => {
       }),
     );
     await waitFor(() => expect(fakeState().settings.chrome.ask).toBe(true));
+    const close = screen.getByRole("switch", {
+      name: "Close the tabs Oxide opened when a reply ends",
+    });
+    expect(close).toHaveAttribute("aria-checked", "true");
+    fireEvent.click(close);
+    await waitFor(() => expect(fakeState().settings.chrome.closeTabs).toBe(false));
   });
 
   it("is a built-in connector with its own switch", async () => {

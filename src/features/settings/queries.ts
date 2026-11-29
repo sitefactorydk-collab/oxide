@@ -85,7 +85,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     idleMinutes: 15,
     agentModel: null,
   },
-  chrome: { enabled: false, port: 47820, ask: false },
+  chrome: { enabled: false, port: 47820, ask: false, closeTabs: true },
   computer: {
     enabled: false,
     display: null,

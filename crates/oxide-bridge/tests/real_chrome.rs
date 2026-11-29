@@ -179,6 +179,7 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
             enabled: true,
             port,
             ask: true,
+            close_tabs: true,
         })
         .await;
     let code = bridge.start_pairing().code;
@@ -349,14 +350,31 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
     assert_eq!(*stops.0.lock().expect("lock"), vec![s.to_owned()]);
     let r = call(&bridge, s, "read_page", json!({})).await;
     assert!(r.is_error && text(&r).contains("pressed Stop"));
-    bridge.release(s).await;
+    // Releasing after Stop keeps the chat's tabs open (the user wants to see them).
+    bridge.release(s, true).await;
     let r = call(&bridge, s, "read_page", json!({})).await;
     assert!(!r.is_error, "a new reply may use Chrome again");
-    // Releasing takes the banner down.
+    let r = call(&bridge, s, "tabs_list", json!({})).await;
+    assert!(text(&r).contains("Test bakery"), "{}", text(&r));
     assert_eq!(d.ask("banner").await, "1");
-    bridge.release(s).await;
+    // A reply that ends without Stop: the banner comes down and Oxide's tabs close; the
+    // user's own tab (the popup) stays.
+    bridge.release(s, true).await;
     tokio::time::sleep(Duration::from_millis(500)).await;
     assert_eq!(d.ask("banner").await, "0");
+    let r = call(&bridge, s, "tabs_list", json!({})).await;
+    let tabs = text(&r);
+    assert!(
+        tabs.contains("popup.html") && !tabs.contains("Test bakery") && !tabs.contains("/hours"),
+        "{tabs}"
+    );
+    let r = call(&bridge, s, "read_page", json!({})).await;
+    assert!(
+        r.is_error && text(&r).contains("No tab is open"),
+        "{}",
+        text(&r)
+    );
+    bridge.release(s, true).await;
 
     // Unpairing in Oxide reaches the extension.
     let id = bridge.status().paired[0].id.clone();
