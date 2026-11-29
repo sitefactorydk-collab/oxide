@@ -909,6 +909,7 @@ impl ChatService {
                 )
             });
             tool_set.skills.clear();
+            tool_set.always_skills.clear();
             if caps.tools {
                 tool_set
                     .entries
@@ -1099,6 +1100,8 @@ impl ChatService {
             None
         };
         let skills = crate::skills::skills_prompt(&tool_set.skills);
+        let always_skills =
+            Some(tool_set.always_skills.join("\n\n")).filter(|b| !b.trim().is_empty());
         let clock = lock(&self.clock).clone();
         let unattended = lock(&self.unattended).get(&conversation.id).cloned();
         let system = system_prompt(&PromptContext {
@@ -1116,6 +1119,7 @@ impl ChatService {
             knowledge_search,
             memory: memory.as_deref(),
             skills: skills.as_deref(),
+            always_skills: always_skills.as_deref(),
             folders: if tool_set
                 .entries
                 .iter()
@@ -7311,6 +7315,64 @@ class Agent:
             .await;
         assert!(set.find("load_skill").is_none());
         assert!(set.skills.is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_always_included_skill_is_in_the_system_prompt() {
+        let dir = tempfile::tempdir().expect("tmp");
+        let skills = crate::skills::Skills::new(dir.path().to_path_buf());
+        for (name, body) in [
+            ("web-research", "Use Chrome first. End with a Sources list."),
+            ("haiku", "Write three lines."),
+        ] {
+            skills
+                .create(&oxide_core::SkillInput {
+                    name: name.into(),
+                    description: format!("Use for {name}"),
+                    body: body.into(),
+                })
+                .expect("creates");
+        }
+        skills.set_always("web-research", true).expect("always");
+        let f = fixture_full(
+            vec![
+                turn(vec![text("Here's what I found.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            None,
+            Some(skills.clone()),
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+
+        let reqs = f.fake.requests();
+        let system = reqs[0].system.as_deref().expect("system");
+        assert!(
+            system.contains("<always_on_skills>\n<skill name=\"web-research\">\nUse Chrome first."),
+            "{system}"
+        );
+        // Only the other skill waits in the list for load_skill.
+        assert!(system.contains("- haiku: Use for haiku"), "{system}");
+        assert!(!system.contains("- web-research:"), "{system}");
+        assert!(reqs[0].tools.iter().any(|t| t.name == "load_skill"));
+
+        // Turned off again: back in the list, out of the prompt.
+        skills.set_always("web-research", false).expect("off");
+        let set = f
+            .service
+            .tools()
+            .tool_set(
+                &oxide_core::ChatTools::default(),
+                &oxide_core::AppSettings::default(),
+                ProviderKind::LmStudio,
+            )
+            .await;
+        assert!(set.always_skills.is_empty());
+        assert_eq!(set.skills.len(), 2);
     }
 
     fn done_count(r: &Recorder) -> usize {

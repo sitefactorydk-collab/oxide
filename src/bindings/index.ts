@@ -716,6 +716,17 @@ async setSkillEnabled(folder: string, enabled: boolean) : Promise<Result<null, C
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * "Always include": the skill's instructions go into every chat's system prompt.
+ */
+async setSkillAlways(folder: string, always: boolean) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_skill_always", { folder, always }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async removeSkill(folder: string) : Promise<Result<null, CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("remove_skill", { folder }) };
@@ -4713,7 +4724,12 @@ name: string; description: string;
 /**
  * The folder's name inside the skills folder.
  */
-folder: string; path: string; enabled: boolean; license: string | null; 
+folder: string; path: string; enabled: boolean; 
+/**
+ * "Always include": its instructions go into every chat's system prompt instead of
+ * waiting for the model to call `load_skill` (for models that forget to).
+ */
+always: boolean; license: string | null; 
 /**
  * Files besides `SKILL.md`.
  */

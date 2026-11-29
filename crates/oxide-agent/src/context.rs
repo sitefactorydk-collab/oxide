@@ -206,6 +206,8 @@ pub struct PromptContext<'a> {
     pub memory: Option<&'a str>,
     /// The skills the model may load, as `- name: description` lines (`load_skill` is on).
     pub skills: Option<&'a str>,
+    /// Skills the user set to "Always include": their instructions, as `<skill>` blocks.
+    pub always_skills: Option<&'a str>,
     /// Folders the user shared with the chat (the file tools are on).
     pub folders: Vec<String>,
     /// `delete_file` deletes for good instead of moving things into `_to_delete`.
@@ -463,6 +465,14 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              that. Close tabs you opened with chrome__tabs_close when you're done with them.",
         );
     }
+    if ctx.web_search || ctx.web_fetch || ctx.browser || ctx.chrome {
+        s.push_str(
+            "\n\nWhen you look things up and the tools don't give you what you need (errors, \
+             empty or blocked pages, nothing relevant), say so plainly in your answer. Never \
+             present what you remember as if you had found it: label it as from memory and \
+             possibly out of date, and never invent titles, names, dates, figures or sources.",
+        );
+    }
     if let Some(c) = &ctx.computer {
         s.push_str(&format!(
             "\n\nYou can use the user's computer with the computer tool: take a screenshot \
@@ -524,6 +534,14 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              particular kinds of tasks. When a request matches a skill's description, call \
              load_skill with its name before you start and follow what it says (it may point \
              to more files to read). Don't load skills that don't apply."
+        ));
+    }
+    if let Some(blocks) = ctx.always_skills.map(str::trim).filter(|b| !b.is_empty()) {
+        s.push_str(&format!(
+            "\n\n<always_on_skills>\n{blocks}\n</always_on_skills>\nThe user set these skills \
+             to always be included, so their instructions are already here: don't load them \
+             with load_skill (except to read their other files). Whenever a request matches a \
+             skill's purpose, follow its instructions exactly, from the first tool call on."
         ));
     }
     if ctx.save_skill {
@@ -1080,6 +1098,45 @@ mod tests {
             "{p}"
         );
         assert!(!system_prompt(&PromptContext::default()).contains("artifact"));
+    }
+
+    #[test]
+    fn system_prompt_includes_always_on_skills() {
+        let p = system_prompt(&PromptContext {
+            always_skills: Some("<skill name=\"web-research\">\nUse Chrome first.\n</skill>"),
+            project_instructions: Some("Be brief."),
+            ..PromptContext::default()
+        });
+        assert!(
+            p.contains("<always_on_skills>\n<skill name=\"web-research\">\nUse Chrome first."),
+            "{p}"
+        );
+        assert!(p.contains("don't load them"));
+        assert!(p.find("<always_on_skills>") < p.find("<project_instructions>"));
+        assert!(!system_prompt(&PromptContext::default()).contains("always_on_skills"));
+    }
+
+    #[test]
+    fn system_prompt_says_to_admit_failed_lookups() {
+        for ctx in [
+            PromptContext {
+                web_fetch: true,
+                ..PromptContext::default()
+            },
+            PromptContext {
+                browser: true,
+                ..PromptContext::default()
+            },
+            PromptContext {
+                chrome: true,
+                ..PromptContext::default()
+            },
+        ] {
+            let p = system_prompt(&ctx);
+            assert!(p.contains("say so plainly"), "{p}");
+            assert!(p.contains("never invent titles"), "{p}");
+        }
+        assert!(!system_prompt(&PromptContext::default()).contains("say so plainly"));
     }
 
     #[test]

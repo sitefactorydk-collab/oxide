@@ -125,6 +125,12 @@ export function useSetSkillEnabled() {
   );
 }
 
+export function useSetSkillAlways() {
+  return useSkillMutation((v: { folder: string; always: boolean }) =>
+    unwrap(commands.setSkillAlways(v.folder, v.always)),
+  );
+}
+
 export function useRemoveSkill() {
   return useSkillMutation((folder: string) => unwrap(commands.removeSkill(folder)));
 }

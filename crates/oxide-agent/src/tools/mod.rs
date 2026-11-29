@@ -252,6 +252,9 @@ pub struct ToolSet {
     pub server_tools: Vec<Value>,
     /// Skills the model may load (`load_skill` is in the set): name and description.
     pub skills: Vec<(String, String)>,
+    /// Skills set to "Always include": their instructions, one `<skill>` block each. They
+    /// aren't in `skills` (the model already has them).
+    pub always_skills: Vec<String>,
 }
 
 impl ToolSet {
@@ -496,10 +499,18 @@ impl Tools {
                 taken.insert(SAVE_SKILL.into());
             }
             if chat.allows_builtin(LOAD_SKILL) && !usable.is_empty() {
+                if usable.iter().any(|s| s.always) {
+                    let dir = skills.clone();
+                    set.always_skills = tokio::task::spawn_blocking(move || dir.always_blocks())
+                        .await
+                        .unwrap_or_default();
+                }
                 set.skills = usable
                     .into_iter()
+                    .filter(|s| !s.always)
                     .map(|s| (s.name, s.description))
                     .collect();
+                // Still offered for always-on skills' other files.
                 set.entries.push(crate::skills::load_skill_entry());
                 taken.insert(LOAD_SKILL.into());
             }
@@ -665,7 +676,20 @@ impl Tools {
             .map(|n| usize::try_from(n).unwrap_or(web::MAX_FETCH_CHARS))
             .unwrap_or(web::DEFAULT_FETCH_CHARS)
             .clamp(1_000, web::MAX_FETCH_CHARS);
+        if web::is_search_results_page(url) {
+            return ToolOutput::error(web::SEARCH_PAGE_REFUSED);
+        }
         match self.web.fetch(url).await {
+            Ok(Fetched::Text { url, text, .. })
+                if web::blocked_page_reason(&url, &text).is_some() =>
+            {
+                let reason = web::blocked_page_reason(&url, &text).unwrap_or("an empty page");
+                ToolOutput::error(format!(
+                    "{url} answered with {reason} instead of its content, so web_fetch can't \
+                     read it. Don't try to get around it: use another source, or open the page \
+                     with chrome__navigate or browser__navigate if you have them."
+                ))
+            }
             Ok(Fetched::Text {
                 url,
                 title,
@@ -847,7 +871,8 @@ fn builtin_entry(b: Builtin) -> ToolEntry {
         Builtin::WebFetch => (
             "Fetch web page",
             "Fetch a web page or file (HTML, text, JSON, PDF or image) by URL and return its \
-             main content as Markdown. Long pages are cut; pass `start` to read further.",
+             main content as Markdown. Long pages are cut; pass `start` to read further. Not \
+             for searching: Google's and Bing's result pages can't be read this way.",
             json!({
                 "type": "object",
                 "properties": {
@@ -1298,5 +1323,24 @@ pub(crate) mod tests {
             r#"{"type":"web_search_tool_result","content":{"type":"web_search_tool_result_error","error_code":"max_uses_exceeded"}}"#,
         );
         assert!(err && oxide_core::message::plain_text(&blocks).contains("max_uses_exceeded"));
+    }
+
+    #[tokio::test]
+    async fn web_fetch_refuses_search_result_pages() {
+        let tools = Tools::new(None, Arc::new(MemorySecrets::default()), None);
+        let entry = builtin_entry(Builtin::WebFetch);
+        let out = tools
+            .run(
+                &entry,
+                &json!({"url": "https://www.google.com/search?q=games+like+expedition+33"}),
+                "t1",
+                &AppSettings::default(),
+            )
+            .await;
+        assert!(out.is_error);
+        let text = plain(&out);
+        assert!(text.contains("can't be read"), "{text}");
+        assert!(text.contains("html.duckduckgo.com"), "{text}");
+        assert!(entry.description.contains("Not for searching"));
     }
 }

@@ -243,6 +243,17 @@ pub async fn set_skill_enabled(
     skills_blocking(&state, move |s| s.set_enabled(&folder, enabled)).await
 }
 
+/// "Always include": the skill's instructions go into every chat's system prompt.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_skill_always(
+    state: State<'_, AppState>,
+    folder: String,
+    always: bool,
+) -> CmdResult<()> {
+    skills_blocking(&state, move |s| s.set_always(&folder, always)).await
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_skill(state: State<'_, AppState>, folder: String) -> CmdResult<()> {

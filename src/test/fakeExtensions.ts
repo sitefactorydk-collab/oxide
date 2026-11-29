@@ -199,6 +199,7 @@ function skillOf(folder: string, name: string, description: string, files: strin
     folder,
     path: `/data/skills/${folder}`,
     enabled: true,
+    always: false,
     license: null,
     files: files.length,
     problem: null,
@@ -234,6 +235,7 @@ export const fakeExtensionCommands: Pick<
   | "updateSkill"
   | "addSkill"
   | "setSkillEnabled"
+  | "setSkillAlways"
   | "removeSkill"
   | "openSkillsFolder"
 > = {
@@ -363,6 +365,12 @@ export const fakeExtensionCommands: Pick<
     const s = ext.skills.find((x) => x.skill.folder === folder);
     if (!s) return fail("notFound", "skill not found");
     s.skill = { ...s.skill, enabled };
+    return ok(null);
+  },
+  setSkillAlways: (folder, always) => {
+    const s = ext.skills.find((x) => x.skill.folder === folder);
+    if (!s) return fail("notFound", "skill not found");
+    s.skill = { ...s.skill, always };
     return ok(null);
   },
   removeSkill: (folder) => {

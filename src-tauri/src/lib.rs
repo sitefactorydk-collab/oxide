@@ -138,6 +138,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             extensions::update_skill,
             extensions::add_skill,
             extensions::set_skill_enabled,
+            extensions::set_skill_always,
             extensions::remove_skill,
             extensions::open_skills_folder,
             // Tool loop

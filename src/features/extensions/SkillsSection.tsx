@@ -10,6 +10,7 @@ import {
   useAddSkill,
   useCreateSkill,
   useRemoveSkill,
+  useSetSkillAlways,
   useSetSkillEnabled,
   useSkill,
   useSkills,
@@ -100,6 +101,7 @@ export function SkillsSection() {
 
 function SkillRow({ skill }: { skill: Skill }) {
   const setEnabled = useSetSkillEnabled();
+  const setAlways = useSetSkillAlways();
   const remove = useRemoveSkill();
   const [editing, setEditing] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -149,6 +151,23 @@ function SkillRow({ skill }: { skill: Skill }) {
           <FolderOpen className="size-4" />
           Folder
         </button>
+        <div
+          className="ml-2 inline-flex h-8 items-center gap-2 text-sm text-fg-muted"
+          title="Puts this skill's instructions into every chat, so models follow them without loading the skill first. Helps small local models; uses more of the context."
+        >
+          <Switch
+            small
+            label={`Always include ${skill.name}`}
+            checked={skill.always}
+            disabled={setAlways.isPending || !skill.enabled || skill.problem !== null}
+            onChange={(always) =>
+              setAlways
+                .mutateAsync({ folder: skill.folder, always })
+                .catch((e: unknown) => toast(errorMessage(e), "error"))
+            }
+          />
+          <span aria-hidden>Always include</span>
+        </div>
         <button
           type="button"
           onClick={() => setConfirm(true)}

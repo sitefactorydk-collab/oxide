@@ -85,6 +85,7 @@
     "allow-update-skill",
     "allow-add-skill",
     "allow-set-skill-enabled",
+    "allow-set-skill-always",
     "allow-remove-skill",
     "allow-open-skills-folder",
     "allow-answer-tool-approval",

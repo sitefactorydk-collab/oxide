@@ -250,6 +250,8 @@ pub fn skill_md(name: &str, description: &str, license: Option<&str>, body: &str
 #[serde(default)]
 struct State {
     disabled: Vec<String>,
+    /// Folders whose instructions every chat's system prompt includes.
+    always: Vec<String>,
     /// Where each skill came from (folder name → `settings`, `chat`, `folder`, `zip`).
     /// Skills made before Phase 14c have no entry.
     origins: BTreeMap<String, String>,
@@ -330,7 +332,7 @@ impl Skills {
             .map_err(|e| format!("couldn't save the skill settings: {e}"))
     }
 
-    fn read_skill(&self, folder: &str, disabled: &[String]) -> Skill {
+    fn read_skill(&self, folder: &str, state: &State) -> Skill {
         let dir = self.root.join(folder);
         let file = dir.join(SKILL_FILE);
         let meta = std::fs::metadata(&file);
@@ -343,7 +345,8 @@ impl Skills {
             description: String::new(),
             folder: folder.to_owned(),
             path: dir.display().to_string(),
-            enabled: !disabled.iter().any(|d| d == folder),
+            enabled: !state.disabled.iter().any(|d| d == folder),
+            always: state.always.iter().any(|d| d == folder),
             license: None,
             files: u32::try_from(files).unwrap_or(u32::MAX),
             problem: None,
@@ -375,7 +378,7 @@ impl Skills {
 
     /// Every folder in the skills folder, by name.
     pub fn list(&self) -> Vec<Skill> {
-        let disabled = self.state().disabled;
+        let state = self.state();
         let Ok(rd) = std::fs::read_dir(&self.root) else {
             return Vec::new();
         };
@@ -384,7 +387,7 @@ impl Skills {
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| !n.starts_with('.'))
-            .map(|n| self.read_skill(&n, &disabled))
+            .map(|n| self.read_skill(&n, &state))
             .collect();
         out.sort_by_key(|s| s.name.to_lowercase());
         out
@@ -414,7 +417,7 @@ impl Skills {
 
     pub fn detail(&self, folder: &str) -> SkillResult<SkillDetail> {
         let dir = self.folder_of(folder)?;
-        let skill = self.read_skill(folder, &self.state().disabled);
+        let skill = self.read_skill(folder, &self.state());
         let text = std::fs::read_to_string(dir.join(SKILL_FILE)).unwrap_or_default();
         let (_, body) = parse_skill_md(&text);
         Ok(SkillDetail {
@@ -474,7 +477,7 @@ impl Skills {
         )
         .map_err(|e| format!("couldn't write {SKILL_FILE}: {e}"))?;
         self.set_origin(&slug, "settings");
-        Ok(self.read_skill(&slug, &self.state().disabled))
+        Ok(self.read_skill(&slug, &self.state()))
     }
 
     /// Rewrites a skill's `SKILL.md` (its other files stay). The folder keeps its name.
@@ -488,7 +491,7 @@ impl Skills {
             skill_md(&slug, &description, front.license.as_deref(), &input.body),
         )
         .map_err(|e| format!("couldn't write {SKILL_FILE}: {e}"))?;
-        Ok(self.read_skill(folder, &self.state().disabled))
+        Ok(self.read_skill(folder, &self.state()))
     }
 
     pub fn set_enabled(&self, folder: &str, enabled: bool) -> SkillResult<()> {
@@ -501,12 +504,43 @@ impl Skills {
         self.save_state(&state)
     }
 
+    /// Sets "Always include": the skill's instructions go into every chat's system prompt.
+    pub fn set_always(&self, folder: &str, always: bool) -> SkillResult<()> {
+        self.folder_of(folder)?;
+        let mut state = self.state();
+        state.always.retain(|d| d != folder);
+        if always {
+            state.always.push(folder.to_owned());
+        }
+        self.save_state(&state)
+    }
+
+    /// The instructions of the usable skills set to "Always include", as `load_skill`
+    /// returns them (one `<skill>` block each, with its list of files).
+    pub fn always_blocks(&self) -> Vec<String> {
+        self.usable()
+            .into_iter()
+            .filter(|s| s.always)
+            .filter_map(|s| match self.load(&s.folder, None) {
+                Ok(text) => Some(text),
+                Err(e) => {
+                    tracing::warn!("always-on skill {} not included: {e}", s.folder);
+                    None
+                }
+            })
+            .collect()
+    }
+
     pub fn remove(&self, folder: &str) -> SkillResult<()> {
         let dir = self.folder_of(folder)?;
         std::fs::remove_dir_all(&dir).map_err(|e| format!("couldn't remove the skill: {e}"))?;
         let mut state = self.state();
-        if state.disabled.iter().any(|d| d == folder) || state.origins.contains_key(folder) {
+        if state.disabled.iter().any(|d| d == folder)
+            || state.always.iter().any(|d| d == folder)
+            || state.origins.contains_key(folder)
+        {
             state.disabled.retain(|d| d != folder);
+            state.always.retain(|d| d != folder);
             state.origins.remove(folder);
             self.save_state(&state)?;
         }
@@ -586,7 +620,7 @@ impl Skills {
             }
             std::fs::copy(&from, &to).map_err(|e| format!("couldn't copy {rel}: {e}"))?;
         }
-        Ok(self.read_skill(&slug, &self.state().disabled))
+        Ok(self.read_skill(&slug, &self.state()))
     }
 
     /// Unpacks a zipped skill (`.zip` or `.skill`) into the skills folder.
@@ -1050,7 +1084,7 @@ impl Skills {
         if plan.is_new {
             self.set_origin(&plan.folder, "chat");
         }
-        Ok(self.read_skill(&plan.folder, &self.state().disabled))
+        Ok(self.read_skill(&plan.folder, &self.state()))
     }
 }
 
@@ -1455,6 +1489,32 @@ mod tests {
         assert!(skills.load("haiku-writer", None).is_err());
         skills.set_enabled("haiku-writer", true).expect("on");
 
+        // "Always include": the instructions come back as load_skill gives them.
+        assert!(skills.always_blocks().is_empty());
+        assert!(!skills.list().iter().any(|s| s.always));
+        skills.set_always("haiku-writer", true).expect("always");
+        assert!(
+            skills
+                .list()
+                .iter()
+                .any(|s| s.always && s.folder == "haiku-writer")
+        );
+        let blocks = skills.always_blocks();
+        assert_eq!(blocks.len(), 1);
+        assert!(
+            blocks[0].starts_with("<skill name=\"haiku-writer\">"),
+            "{}",
+            blocks[0]
+        );
+        assert!(blocks[0].contains("Write 5-7-5."));
+        skills.set_enabled("haiku-writer", false).expect("off");
+        assert!(
+            skills.always_blocks().is_empty(),
+            "turned-off skills aren't included"
+        );
+        skills.set_enabled("haiku-writer", true).expect("on");
+        assert!(skills.set_always("nope", true).is_err());
+
         let updated = skills
             .update(
                 "haiku-writer",
@@ -1474,6 +1534,10 @@ mod tests {
         );
 
         skills.remove("haiku-writer").expect("removes");
+        assert!(
+            skills.state().always.is_empty(),
+            "removing forgets Always include"
+        );
         assert!(skills.remove("haiku-writer").is_err());
         assert!(skills.folder_of("../skills").is_err());
     }

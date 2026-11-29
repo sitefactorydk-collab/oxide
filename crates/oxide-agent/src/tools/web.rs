@@ -470,6 +470,78 @@ pub fn format_hits(query: &str, hits: &[SearchHit]) -> String {
     s
 }
 
+/// What `web_fetch` says instead of reading a search engine's result page.
+pub const SEARCH_PAGE_REFUSED: &str = "Search engines' result pages (Google, Bing) can't be read \
+     with web_fetch: they need a real browser and come back empty or blocked. Search with \
+     web_search, browser__search or chrome__navigate if you have them. Otherwise read \
+     DuckDuckGo's plain results with web_fetch on \
+     https://html.duckduckgo.com/html/?q=<your query>, then open the best results.";
+
+/// Whether `host` is Google's (`google.com`, `www.google.dk`, `google.co.uk`, …).
+fn is_google_host(host: &str) -> bool {
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    host.strip_prefix("google.")
+        .is_some_and(|tld| !tld.is_empty() && tld.split('.').all(|p| !p.is_empty() && p.len() <= 3))
+}
+
+/// A search engine's result page, which `web_fetch` can't read (Google answers plain HTTP
+/// clients with a "click here" page or a robot check, Bing with a page built by JavaScript).
+pub fn is_search_results_page(url: &str) -> bool {
+    let Ok(u) = Url::parse(url.trim()) else {
+        return false;
+    };
+    let Some(host) = u.host_str().map(str::to_ascii_lowercase) else {
+        return false;
+    };
+    let path = u.path();
+    if is_google_host(&host) {
+        return path == "/search" || path.starts_with("/search/");
+    }
+    let bing = host.strip_prefix("www.").unwrap_or(&host) == "bing.com";
+    bing && (path == "/search" || path.starts_with("/search/"))
+}
+
+/// Why a fetched page isn't the page itself: a robot check, a consent wall or a page that
+/// needs JavaScript. Only short pages are judged, so an article that mentions these words is
+/// still read.
+pub fn blocked_page_reason(final_url: &str, text: &str) -> Option<&'static str> {
+    if let Ok(u) = Url::parse(final_url) {
+        let host = u.host_str().unwrap_or_default().to_ascii_lowercase();
+        if host.starts_with("consent.") && (host.contains("google.") || host.contains("youtube.")) {
+            return Some("a cookie consent page");
+        }
+        if is_google_host(&host) && u.path().starts_with("/sorry") {
+            return Some("a check for robots");
+        }
+    }
+    if text.chars().count() > 3_000 {
+        return None;
+    }
+    let lower = text.to_lowercase();
+    const ROBOT: [&str; 6] = [
+        "unusual traffic from your computer network",
+        "i'm not a robot",
+        "verify you are human",
+        "checking if the site connection is secure",
+        "just a moment...",
+        "captcha",
+    ];
+    const SCRIPT: [&str; 5] = [
+        "enable javascript and cookies to continue",
+        "please enable javascript",
+        "you need to enable javascript",
+        "javascript is disabled",
+        "emsg=sg_rel",
+    ];
+    if ROBOT.iter().any(|m| lower.contains(m)) {
+        return Some("a check for robots");
+    }
+    if SCRIPT.iter().any(|m| lower.contains(m)) {
+        return Some("a page that needs JavaScript");
+    }
+    None
+}
+
 /// A slice of fetched text, starting at character `start`, with a note when there's more.
 pub fn page_slice(text: &str, start: usize, max_chars: usize) -> String {
     let total = text.chars().count();
@@ -679,5 +751,71 @@ mod tests {
         let s = page_slice(text, 2, 3);
         assert!(s.starts_with("cde\n\n[Cut at character 5 of 10."), "{s}");
         assert!(page_slice(text, 50, 3).contains("only 10 characters"));
+    }
+
+    #[test]
+    fn search_engine_result_pages_are_recognised() {
+        for url in [
+            "https://www.google.com/search?q=clair+obscur",
+            "https://google.dk/search?q=x&hl=da",
+            "https://www.google.co.uk/search?q=x",
+            "http://www.bing.com/search?q=x",
+            "https://bing.com/search/?q=x",
+        ] {
+            assert!(is_search_results_page(url), "{url}");
+        }
+        for url in [
+            "https://www.google.com/",
+            "https://developers.google.com/search/docs",
+            "https://blog.google/products/search/",
+            "https://html.duckduckgo.com/html/?q=x",
+            "https://duckduckgo.com/?q=x",
+            "https://example.com/search?q=x",
+            "https://www.google.com.evil.example/search?q=x",
+            "https://notgoogle.com/search?q=x",
+            "not a url",
+        ] {
+            assert!(!is_search_results_page(url), "{url}");
+        }
+    }
+
+    #[test]
+    fn walls_and_script_pages_are_recognised() {
+        // What Google sent the chat in "Games like Expedition 33" (2026-11-29).
+        let google = "Hvis du har problemer med at tilgå Google Søgning, kan du [klikke her]\
+                      (https://www.google.com/search?q=x&emsg=SG_REL&sei=Q4k) eller sende \
+                      [feedback](https://support.google.com/websearch).";
+        assert_eq!(
+            blocked_page_reason("https://www.google.com/search?q=x", google),
+            Some("a page that needs JavaScript")
+        );
+        assert_eq!(
+            blocked_page_reason("https://www.google.com/sorry/index?continue=x", ""),
+            Some("a check for robots")
+        );
+        assert_eq!(
+            blocked_page_reason(
+                "https://consent.google.com/ml?continue=x",
+                "Before you continue"
+            ),
+            Some("a cookie consent page")
+        );
+        assert_eq!(
+            blocked_page_reason("https://shop.example/", "# Just a moment...\n\nChecking"),
+            Some("a check for robots")
+        );
+        assert_eq!(
+            blocked_page_reason("https://news.example/a", "# A real article\n\nSome text."),
+            None
+        );
+        // A long article that mentions captchas is still read.
+        let long = format!(
+            "# Captchas explained\n\n{}",
+            "Words about captcha. ".repeat(300)
+        );
+        assert_eq!(
+            blocked_page_reason("https://news.example/captcha", &long),
+            None
+        );
     }
 }

@@ -134,7 +134,7 @@ describe("Settings → Extensions", () => {
 });
 
 describe("Settings → Skills", () => {
-  it("writes a skill, edits it, switches it off and removes it", async () => {
+  it("writes a skill, edits it, sets Always include, switches it off and removes it", async () => {
     renderApp("/settings/skills");
     expect(await screen.findByText("No skills yet.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "New skill" }));
@@ -164,6 +164,14 @@ describe("Settings → Skills", () => {
     fireEvent.click(within(edit).getByRole("button", { name: "Save" }));
     expect(await screen.findByText("Skill saved.")).toBeInTheDocument();
     expect(fakeExtensionsState().skills[0]?.body).toBe("Three lines. Add a season word.");
+
+    const always = within(list).getByRole("switch", { name: "Always include haiku-writer" });
+    expect(always).toHaveAttribute("aria-checked", "false");
+    fireEvent.click(always);
+    await waitFor(() => expect(fakeExtensionsState().skills[0]?.skill.always).toBe(true));
+    expect(
+      await within(list).findByRole("switch", { name: "Always include haiku-writer" }),
+    ).toHaveAttribute("aria-checked", "true");
 
     fireEvent.click(within(list).getByRole("switch", { name: "Turn haiku-writer off" }));
     await waitFor(() => expect(fakeExtensionsState().skills[0]?.skill.enabled).toBe(false));

@@ -205,6 +205,9 @@ pub struct Skill {
     pub folder: String,
     pub path: String,
     pub enabled: bool,
+    /// "Always include": its instructions go into every chat's system prompt instead of
+    /// waiting for the model to call `load_skill` (for models that forget to).
+    pub always: bool,
     pub license: Option<String>,
     /// Files besides `SKILL.md`.
     pub files: u32,
