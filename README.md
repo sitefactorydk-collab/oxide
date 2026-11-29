@@ -104,7 +104,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 **Tools and connectors**
 - MCP client for local (stdio) and remote (Streamable HTTP, OAuth) servers. It speaks both the 2026 stateless protocol and the older handshake.
 - `oxide_config.json` uses Claude desktop's `mcpServers` format, so entries can be pasted in as they are, or imported from Claude desktop in one click.
-- Desktop extensions (`.mcpb`) and Skills (folders with a `SKILL.md`). Models can create and edit skills, with your approval.
+- Desktop extensions (`.mcpb`) and Skills (folders with a `SKILL.md`). Models can create and edit skills, with your approval. **Always include** puts a skill's instructions into every chat, for models that forget to load it.
 - Built-in web search (Brave, Tavily, SearXNG, or Anthropic's own) and web fetch.
 
 **Agentic work**
