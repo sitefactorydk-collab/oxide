@@ -40,7 +40,7 @@ const MAX_PAGE_CHARS: usize = 400_000;
 /// The capability an SDK method needs: `Some(None)` for none, `None` for no such method.
 pub fn method_capability(method: &str) -> Option<Option<AppCapability>> {
     Some(Some(match method {
-        "text.generate" | "text.edit" => AppCapability::Text,
+        "text.generate" | "text.edit" | "agent.run" => AppCapability::Text,
         "media.image" => AppCapability::Image,
         "media.video" => AppCapability::Video,
         "media.music" => AppCapability::Music,
@@ -54,7 +54,7 @@ pub fn method_capability(method: &str) -> Option<Option<AppCapability>> {
         "folder.list" | "folder.read" | "folder.write" | "folder.mkdir" | "folder.delete"
         | "folder.rename" => AppCapability::Folder,
         "app.info" | "storage.get" | "storage.set" | "storage.delete" | "storage.keys"
-        | "storage.clear" | "folder.get" => return Some(None),
+        | "storage.clear" | "folder.get" | "skills.list" => return Some(None),
         _ => return None,
     }))
 }
@@ -204,7 +204,10 @@ fn cut_off(chars: usize) -> String {
 }
 
 /// Media in an input list: `[{ mediaType, data (base64), name? }]`.
-fn media_inputs(p: &Value, key: &str) -> Result<Vec<(String, String, String)>, AppCallError> {
+pub(super) fn media_inputs(
+    p: &Value,
+    key: &str,
+) -> Result<Vec<(String, String, String)>, AppCallError> {
     let Some(list) = p.get(key) else {
         return Ok(Vec::new());
     };
@@ -279,6 +282,14 @@ impl AppRuntime {
 
     pub fn apps(&self) -> &UtilityApps {
         &self.apps
+    }
+
+    pub(super) fn tools(&self) -> &Tools {
+        &self.tools
+    }
+
+    pub(super) fn registry(&self) -> &ModelRegistry {
+        &self.registry
     }
 
     /// Stops a running call.
@@ -369,6 +380,15 @@ impl AppRuntime {
             _ = rx.wait_for(|c| *c) => Err(AppCallError::new(AppErrorCode::Cancelled, "Stopped.")),
         };
         lock(&self.calls).remove(call_id);
+        // An agent run's Chrome tabs lose their banners, and the tabs it opened close unless
+        // it was stopped (so the user can see where it was) or that is turned off.
+        if method == "agent.run"
+            && let Some(c) = self.tools.chrome()
+        {
+            let stopped = matches!(&out, Err(e) if matches!(e.code, AppErrorCode::Cancelled));
+            c.release(&super::agent::chrome_session(app_id), !stopped)
+                .await;
+        }
         out
     }
 
@@ -396,6 +416,8 @@ impl AppRuntime {
             })),
             "text.generate" => self.text(manifest, prefs, p, events).await,
             "text.edit" => self.text_edit(manifest, prefs, p, events).await,
+            "agent.run" => self.agent(app_id, manifest, prefs, &settings, p, events).await,
+            "skills.list" => super::agent::list_skills(self).await,
             "media.image" => self.media(app_id, manifest, prefs, GenerationKind::Image, p, &settings, events).await,
             "media.video" => self.media(app_id, manifest, prefs, GenerationKind::Video, p, &settings, events).await,
             "media.music" => self.media(app_id, manifest, prefs, GenerationKind::Music, p, &settings, events).await,
@@ -589,7 +611,7 @@ impl AppRuntime {
         }
     }
 
-    async fn browser_llm(&self, model_id: &str) -> Option<oxide_pyenv::BrowserLlm> {
+    pub(super) async fn browser_llm(&self, model_id: &str) -> Option<oxide_pyenv::BrowserLlm> {
         let (provider_id, model) = split_model_id(model_id)?;
         let (config, api_key) = self.registry.endpoint(provider_id).await.ok()?;
         let vision = match (self.registry.find(model_id).await, config.kind) {

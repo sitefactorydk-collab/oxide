@@ -44,7 +44,8 @@ async fn fixture_with(scripts: Vec<Vec<Step>>, mcp: Option<Arc<FakeMcp>>) -> Fix
         mcp.map(|m| m as Arc<dyn crate::tools::McpTools>),
         secrets.clone(),
         None,
-    );
+    )
+    .with_skills(crate::skills::Skills::new(dir.path().join("skills")));
     let apps = UtilityApps::new(dir.path().join("apps"), store.clone(), secrets.clone());
     let runtime = AppRuntime::new(apps.clone(), registry, tools, dir.path().join("app-work"));
     Fixture {
@@ -963,4 +964,209 @@ async fn thinking_false_switches_thinking_off_and_survives_a_server_that_refuses
     // Not asked for: the model's default, as before.
     ask("c", json!({ "prompt": "hi" })).await.expect("default");
     assert_eq!(f.fake.requests()[3].thinking, oxide_llm::Thinking::Default);
+}
+
+// ---- ai.agent (Phase 27) ------------------------------------------------------------------
+
+fn tool_call(id: &str, name: &str, input: &str) -> Vec<Step> {
+    vec![
+        Step::Event(ChatEvent::ToolUseStart {
+            id: id.into(),
+            name: name.into(),
+        }),
+        Step::Event(ChatEvent::ToolUseDelta {
+            id: id.into(),
+            partial_json: input.into(),
+        }),
+        Step::Event(ChatEvent::ToolUseEnd { id: id.into() }),
+        Step::Event(ChatEvent::Stop(oxide_core::StopReason::ToolUse)),
+    ]
+}
+
+/// Installs a skill in the fixture's skills folder.
+fn add_skill(f: &Fixture, name: &str, description: &str, body: &str) {
+    let dir = f._dir.path().join("skills").join(name);
+    std::fs::create_dir_all(&dir).expect("skill folder");
+    std::fs::write(
+        dir.join("SKILL.md"),
+        crate::skills::skill_md(name, description, None, body),
+    )
+    .expect("SKILL.md");
+}
+
+fn texts(blocks: &[oxide_core::ContentBlock]) -> String {
+    let mut out = String::new();
+    for b in blocks {
+        match b {
+            oxide_core::ContentBlock::Text { text } => out.push_str(text),
+            oxide_core::ContentBlock::ToolResult { content, .. } => out.push_str(&texts(content)),
+            _ => {}
+        }
+    }
+    out
+}
+
+#[tokio::test]
+async fn agent_runs_tools_follows_skills_and_answers_with_json() {
+    let mut pages = HashMap::new();
+    pages.insert(
+        "/wall",
+        page(
+            "Great Wall",
+            "<p>The Great Wall of China is not visible to the naked eye from orbit.</p>",
+        ),
+    );
+    let base = site(pages).await;
+    let url = format!("{base}/wall");
+    let f = fixture(vec![
+        tool_call("t1", "web_fetch", &json!({ "url": &url }).to_string()),
+        vec![text("False: it can't be seen from orbit.")],
+        vec![text("{\"verdict\": \"false\"}")],
+    ])
+    .await;
+    add_skill(
+        &f,
+        "web-research",
+        "Research questions on the web.",
+        "Use Chrome first. End with a Sources list.",
+    );
+    let id = own_app(&f, r#"["text","webFetch"]"#).await;
+    allow(&f, &id, &[AppCapability::Text, AppCapability::WebFetch]).await;
+
+    let (events, seen) = recorder();
+    let r = f
+        .runtime
+        .call(
+            &id,
+            "c",
+            "agent.run",
+            json!({
+                "prompt": "Check: the Great Wall is visible from space.",
+                "skills": ["web-research"],
+                "json": { "type": "object", "properties": { "verdict": { "type": "string" } } },
+            }),
+            events,
+        )
+        .await
+        .expect("runs");
+    assert_eq!(r["text"], "False: it can't be seen from orbit.");
+    assert_eq!(r["json"], json!({ "verdict": "false" }));
+    assert_eq!(r["steps"], 2);
+    assert_eq!(r["stoppedAtLimit"], false);
+    assert_eq!(r["sources"], json!([&url]));
+    let calls = r["calls"].as_array().expect("calls");
+    assert_eq!(calls.len(), 1);
+    assert_eq!(calls[0]["tool"], "web_fetch");
+    assert_eq!(calls[0]["isError"], false);
+
+    let reqs = f.fake.requests();
+    assert_eq!(reqs.len(), 3);
+    // The skill's instructions are in the system prompt; only the declared tools are given
+    // (web_search isn't declared), plus load_skill for the skill's files.
+    let sys = reqs[0].system.clone().unwrap_or_default();
+    assert!(sys.contains("<skill name=\"web-research\">"), "{sys}");
+    assert!(sys.contains("Use Chrome first."), "{sys}");
+    let names: Vec<&str> = reqs[0].tools.iter().map(|t| t.name.as_str()).collect();
+    assert_eq!(names, vec!["web_fetch", "load_skill"]);
+    // The page went back to the model as the call's result.
+    let back = reqs[1].messages.last().expect("result message");
+    assert_eq!(back.role, Role::User);
+    assert!(texts(&back.content).contains("not visible to the naked eye"));
+    // The JSON request has no tools and asks for structured output.
+    assert!(reqs[2].tools.is_empty());
+    assert!(reqs[2].json_schema.is_some());
+    assert!(texts(&reqs[2].messages[0].content).contains("can't be seen from orbit"));
+
+    let seen = seen.lock().expect("lock").clone();
+    assert!(seen.iter().any(|e| e["type"] == "step"
+        && e["kind"] == "tool"
+        && e["tool"] == "web_fetch"
+        && e["label"] == json!(&url)));
+    assert!(
+        seen.iter()
+            .any(|e| e["type"] == "step" && e["kind"] == "result" && e["isError"] == false)
+    );
+    assert!(seen.iter().any(|e| e["type"] == "delta"));
+
+    // skills.list needs no capability and lists the usable skills.
+    let list = f
+        .runtime
+        .call(&id, "c", "skills.list", json!({}), quiet())
+        .await
+        .expect("list");
+    assert_eq!(list[0]["name"], "web-research");
+    assert_eq!(list[0]["description"], "Research questions on the web.");
+}
+
+#[tokio::test]
+async fn agent_needs_each_tools_capability_and_an_installed_skill() {
+    let f = fixture(vec![]).await;
+    let id = own_app(&f, r#"["text","webFetch","chrome"]"#).await;
+    allow(&f, &id, &[AppCapability::Text, AppCapability::WebFetch]).await;
+    let run = |params: Value| {
+        let f = &f;
+        let id = id.clone();
+        async move {
+            f.runtime
+                .call(&id, "c", "agent.run", params, quiet())
+                .await
+                .expect_err("refused")
+        }
+    };
+    // Declared but not allowed yet: the host asks.
+    let e = run(json!({ "prompt": "x", "tools": ["chrome"] })).await;
+    assert_eq!(e.code, AppErrorCode::NeedsPermission);
+    assert_eq!(e.capability, Some(AppCapability::Chrome));
+    // Left out: every declared tool, so Chrome is asked for too.
+    let e = run(json!({ "prompt": "x" })).await;
+    assert_eq!(e.capability, Some(AppCapability::Chrome));
+    // Not declared.
+    let e = run(json!({ "prompt": "x", "tools": ["webSearch"] })).await;
+    assert_eq!(e.code, AppErrorCode::Undeclared);
+    assert_eq!(e.capability, Some(AppCapability::WebSearch));
+    // Not a tool.
+    let e = run(json!({ "prompt": "x", "tools": ["teleport"] })).await;
+    assert!(e.message.contains("teleport"), "{}", e.message);
+    // A skill that isn't installed.
+    let e = run(json!({ "prompt": "x", "tools": ["webFetch"], "skills": ["web-research"] })).await;
+    assert!(
+        e.message.contains("no skill called “web-research”"),
+        "{}",
+        e.message
+    );
+    // No prompt.
+    let e = run(json!({ "tools": ["webFetch"] })).await;
+    assert!(e.message.contains("prompt"), "{}", e.message);
+    assert!(f.fake.requests().is_empty());
+}
+
+#[tokio::test]
+async fn agent_answers_with_what_it_has_at_the_step_limit() {
+    let f = fixture(vec![
+        tool_call("t1", "web_fetch", r#"{"url": "http://127.0.0.1:9/none"}"#),
+        vec![text("I couldn't check it.")],
+    ])
+    .await;
+    let id = own_app(&f, r#"["text","webFetch"]"#).await;
+    allow(&f, &id, &[AppCapability::Text, AppCapability::WebFetch]).await;
+    let r = f
+        .runtime
+        .call(
+            &id,
+            "c",
+            "agent.run",
+            json!({ "prompt": "Check it.", "maxSteps": 1 }),
+            quiet(),
+        )
+        .await
+        .expect("runs");
+    assert_eq!(r["stoppedAtLimit"], true);
+    assert_eq!(r["text"], "I couldn't check it.");
+    // The failed fetch is reported, and isn't a source.
+    assert_eq!(r["calls"][0]["isError"], true);
+    assert_eq!(r["sources"], json!([]));
+    let reqs = f.fake.requests();
+    assert_eq!(reqs.len(), 2);
+    let last = reqs[1].messages.last().expect("last");
+    assert!(texts(&last.content).contains("used all your steps"));
 }

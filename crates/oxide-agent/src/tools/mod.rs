@@ -836,7 +836,7 @@ impl ToolOutput {
     }
 }
 
-fn builtin_entry(b: Builtin) -> ToolEntry {
+pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
     let (title, description, schema) = match b {
         Builtin::ProjectSearch => return crate::knowledge::project_search_entry(),
         Builtin::Artifact => return crate::artifacts::artifact_entry(),

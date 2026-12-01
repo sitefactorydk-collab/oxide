@@ -6,6 +6,7 @@
 //! storage are in the database (keyed by app id), never in the folder, so an exported
 //! `.oxideapp` carries only the app's files.
 
+mod agent;
 pub mod builder;
 pub mod builtin;
 pub mod crawl;

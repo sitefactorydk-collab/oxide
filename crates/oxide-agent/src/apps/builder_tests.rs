@@ -149,6 +149,34 @@ async fn a_new_app_is_a_draft_with_a_chat_and_a_start_checkpoint() {
 }
 
 #[tokio::test]
+async fn the_prompt_lists_installed_skills_and_points_to_ai_agent() {
+    let f = fixture().await;
+    let draft = f.builder.open(None, MODEL).await.expect("open");
+    let id = draft.app.manifest.id.clone();
+    let p = f
+        .builder
+        .prompt(
+            &id,
+            &[(
+                "web-research".to_owned(),
+                "Research the web.\n  Cite sources.".to_owned(),
+            )],
+        )
+        .await;
+    assert!(p.contains("## Skills"), "{p}");
+    assert!(
+        p.contains("- web-research: Research the web. Cite sources.\n"),
+        "{p}"
+    );
+    assert!(p.contains("skills: [\"<name>\"]"), "{p}");
+    // The SDK's types the model gets include ai.agent and skills.list.
+    assert!(p.contains("agent<T = unknown>(o: AgentOptions)"), "{p}");
+    assert!(p.contains("export declare const skills"), "{p}");
+    let none = f.builder.prompt(&id, &[]).await;
+    assert!(none.contains("Installed skills: none."), "{none}");
+}
+
+#[tokio::test]
 async fn builder_tools_stay_inside_the_draft() {
     let f = fixture().await;
     let id = f

@@ -1153,7 +1153,19 @@ impl ChatService {
             scheduled_task: unattended.as_ref().map(|u| u.task_name.as_str()),
         });
         let system = match (&app_builder, self.tools.builder()) {
-            (Some(app), Some(b)) => format!("{system}{}", b.prompt(app).await),
+            (Some(app), Some(b)) => {
+                // The installed skills, so apps can use them through `ai.agent` (Phase 27).
+                let skills = match self.tools.skills().cloned() {
+                    Some(dir) => tokio::task::spawn_blocking(move || dir.usable())
+                        .await
+                        .unwrap_or_default()
+                        .into_iter()
+                        .map(|s| (s.name, s.description))
+                        .collect(),
+                    None => Vec::new(),
+                };
+                format!("{system}{}", b.prompt(app, &skills).await)
+            }
             _ => system,
         };
         // Manual or Auto: a scheduled run follows its task; a chat its own pick or the default.

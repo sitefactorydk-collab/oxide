@@ -1157,8 +1157,9 @@ impl AppBuilder {
         }
     }
 
-    /// The system prompt's builder part: what the app is, the conventions and the SDK.
-    pub async fn prompt(&self, id: &str) -> String {
+    /// The system prompt's builder part: what the app is, the conventions, the SDK and the
+    /// installed skills (name, description) the app can use through `ai.agent`.
+    pub async fn prompt(&self, id: &str, skills: &[(String, String)]) -> String {
         let files = self.apps().draft_files(id).await.unwrap_or_default();
         let manifest = files
             .iter()
@@ -1169,6 +1170,7 @@ impl AppBuilder {
             .iter()
             .map(|(p, b)| format!("- {p} ({} bytes)\n", b.len()))
             .collect();
+        let skills = skills_section(skills);
         format!(
             "\n\n# Building a Utility App\n\
              You are Oxide's app builder. In this chat you build and change one Utility App \
@@ -1198,6 +1200,12 @@ impl AppBuilder {
              - `folder` works in one folder on the computer that the user picks \
                (`folder.choose()`, or the app's Settings): `folder.get`, `list`, `readText`, \
                `readBytes`, `write`, `mkdir`, `delete`, `rename`, with relative `/` paths.\n\
+             - `ai.text` and `ai.json` are one model call without tools. For work that needs \
+               the model to look things up and decide what to do next (research, fact \
+               checking, browsing), use `ai.agent`: it runs an agent loop in Oxide with the \
+               app's model and the tools named in `tools` (`webSearch`, `webFetch`, \
+               `browser`, `chrome`; each must be declared), streams its steps (`onStep`) and \
+               returns the answer, the sources it read and, with `schema`, JSON.\n\
              - Catch `OxideError` from SDK calls and show its message in the app.\n\
              - Downloads: `files.save(name, blob)`. Copying: `app.copy(text)`.\n\
              - The browser's own APIs all work without a package: `<canvas>` with \
@@ -1219,6 +1227,7 @@ impl AppBuilder {
                (app_update_manifest) when you first build it. Icons: {icons}, or one \
                emoji.\n\
              - Don't explain the code at length; the user can read it in Code.\n\n\
+             {skills}\
              ## This app now\n\
              Manifest (oxide-app.json):\n```json\n{manifest}\n```\nFiles:\n{list}\n\
              ## The `oxide` SDK (import {{ ai, web, files, … }} from \"oxide\")\n\
@@ -1226,6 +1235,39 @@ impl AppBuilder {
             icons = APP_ICON_NAMES.join(", ")
         )
     }
+}
+
+/// The builder prompt's part about skills (Phase 27): which are installed, and that an app
+/// uses one only through `ai.agent`.
+fn skills_section(skills: &[(String, String)]) -> String {
+    let mut s = String::from(
+        "## Skills\n\
+         Skills are instructions (installed in Oxide's Settings → Skills) for a model that \
+         uses tools. An app uses a skill only through `ai.agent({ prompt, skills: [\"<name>\"], \
+         tools: [...] })`: the skill's instructions go to the agent's model, and it follows \
+         them with the tools. When the user asks the app to use a skill:\n\
+         - Call `ai.agent` with that skill's name in `skills`, and give it the tools the skill \
+           needs (read its description; a research skill usually needs `chrome`, `browser`, \
+           `webSearch` and `webFetch`). Declare each of those capabilities and `text`.\n\
+         - Never rebuild a skill yourself from `web` or `browser` calls, and never say the app \
+           uses a skill when it doesn't call `ai.agent` with it.\n\
+         - Show the agent's steps (`onStep`) while it works, and its `sources` with the \
+           result.\n\
+         - If the skill isn't in the list below, tell the user it isn't installed (or is turned \
+           off) instead of guessing; `skills.list()` lets the app check at run time.\n",
+    );
+    if skills.is_empty() {
+        s.push_str("Installed skills: none.\n\n");
+    } else {
+        s.push_str("Installed skills:\n");
+        for (name, description) in skills {
+            let d: String = description.split_whitespace().collect::<Vec<_>>().join(" ");
+            let d: String = d.chars().take(300).collect();
+            s.push_str(&format!("- {name}: {d}\n"));
+        }
+        s.push('\n');
+    }
+    s
 }
 
 /// What a Preview report tells the model.

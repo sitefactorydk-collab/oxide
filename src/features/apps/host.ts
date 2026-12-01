@@ -91,7 +91,8 @@ export function createAppHost(appId: string, ask: Ask, instance: string): AppHos
       const path = await unwrap(commands.saveAppOutput(p.name ?? "download", p.data ?? ""));
       return { path };
     }
-    for (let attempt = 0; attempt < 3; attempt++) {
+    // Up to 6: ai.agent may need several tools' capabilities, each asked once.
+    for (let attempt = 0; attempt < 6; attempt++) {
       const r = await commands.appCall(appId, backendId(id), method, JSON.stringify(params ?? {}));
       if (r.status === "ok") {
         const value: unknown = JSON.parse(r.data);

@@ -592,6 +592,22 @@ Requested by the user on 2026-11-23, after asking how the plugin creator apps ch
 
 *Done 2026-11-25* (see PROGRESS.md; `8ecb103`, every manual check passed). Deviations: a “trimmed” matching level (kept from the old artifact matcher); `old == new` is an error; the builder's checkpoints show changed files with +/− line counts (full diffs are in the builder chat's tool lines); `save_skill` keeps whole files (its card already shows a diff); `ai.edit` also takes `context`, `mode: "rewrite"` and `onStage`.
 
+### Phase 27 — Skills and agent runs in Utility Apps
+Requested by the user on 2026-12-01, after building "Veritas Fact Checker" in the app builder and asking it to "make use of the web-research skill": the builder couldn't, because apps have no way to use skills. The SDK's `ai.text`/`ai.json` is one model call without tools, and the builder never sees the installed skills (its chats drop them), so it quietly used `browser.call("browser_task")` and called that the skill.
+
+**Tasks:**
+- **`ai.agent` in the SDK** (`agent.run` in `apps/runtime.rs`, the loop in `apps/agent.rs`): `ai.agent({ prompt, system?, skills?, tools?, schema?, maxSteps?, images?, onStep?, onText?, signal })` runs a small agent loop in the backend with the app's chat model: the named skills' instructions go into the system prompt (as `load_skill` returns them, so a skill's other files can still be read with `load_skill`), and the model gets the tools the app may use: `webSearch` (`web_search`), `webFetch` (`web_fetch`), `browser` (`browser__*`) and `chrome` (`chrome__*`), the same tools and names as in a chat, so a skill written for chats works unchanged. `tools` left out: every one of these the manifest declares.
+  - Needs `text` plus each tool's own capability: an undeclared one fails with `undeclared`, one not yet allowed asks (`needsPermission`, the host asks once per capability; up to 6 asks per call). No new capability.
+  - A skill that isn't installed or is turned off fails with a clear message (Settings → Skills).
+  - Up to `maxSteps` model turns (default 20, at most 50); stop cancels the run and the tool in flight. Chrome tabs the run opened close at the end (as in chats, when the setting is on). The browser agent runs with the app's model.
+  - `schema`: after the tools, one more request without tools asks for the final answer as JSON (structured output, parsed like `ai.json`, one retry without structured output).
+  - Result: `{ text, json?, model, steps, calls: [{ tool, label, isError, durationMs }], sources: [urls], truncated, stoppedAtLimit }`. Events: `onStep({ kind: "tool" | "result", tool, label, isError? })`, `onText` for the final answer.
+- **`skills.list()`** in the SDK (no capability): the installed skills that can be used (`name`, `description`, `always`), so an app can say when one is missing.
+- **App builder prompt:** lists the installed, usable skills (name and description) and says: when the user asks the app to use a skill, call `ai.agent({ skills: [...] })` and declare the tools the skill needs; never rebuild a skill from `web`/`browser` calls or say a skill is used when it isn't; tell the user when a skill they name isn't installed.
+- **Tests:** Rust (`agent.run` against the fake provider: a tool call and its result go back to the model, skills in the system prompt, an unknown skill, an undeclared/unallowed tool, the step limit, JSON at the end, `skills.list`); the builder prompt lists skills; Vitest (the SDK's `ai.agent` events and result, the host asking for a second capability).
+
+**Exit:** on Windows, in the app builder, "make the app use the web-research skill when verifying claims" on Veritas makes it call `ai.agent` with `skills: ["web-research"]`; checking "The Great Wall of China is visible from space" runs Chrome (or the browser / web search, as the skill says), shows the steps live, and returns a verdict with its sources; the Chrome tabs it opened close afterwards.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

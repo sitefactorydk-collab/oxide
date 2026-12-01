@@ -236,6 +236,68 @@ export interface EditResult {
   model: string | null;
 }
 
+/** A tool `ai.agent` can give its model (each needs its own capability in the manifest). */
+export type AgentTool = "webSearch" | "webFetch" | "browser" | "chrome";
+
+/** One step of an agent run: a tool call starting (`tool`) or finished (`result`). */
+export interface AgentStep {
+  kind: "tool" | "result";
+  /** The tool's name as the model calls it (`web_search`, `chrome__navigate`, …). */
+  tool: string;
+  /** What the call is about: the query, URL, goal, … */
+  label: string | null;
+  isError?: boolean;
+  durationMs?: number;
+}
+
+export interface AgentOptions {
+  /** The task. */
+  prompt: string;
+  /** Extra instructions for the agent's model. */
+  system?: string;
+  /**
+   * Skills (by name, from Settings → Skills) whose instructions the agent follows, e.g.
+   * `["web-research"]`. A skill that isn't installed or is turned off fails the call.
+   */
+  skills?: string[];
+  /** The tools the agent may use. Left out: every one of them the manifest declares. */
+  tools?: AgentTool[];
+  /** A JSON Schema: the final answer is also returned as JSON matching it (`json`). */
+  schema?: object;
+  /** Most model turns (default 20, at most 50). At the limit the agent answers with what it has. */
+  maxSteps?: number;
+  /** Output tokens per turn (default 8192). */
+  maxTokens?: number;
+  /** Let reasoning models think (off by default where it can be switched off). */
+  thinking?: boolean;
+  /** Images the agent sees with the task. */
+  images?: FileInput[];
+  /** Hears each tool call as it starts and ends. */
+  onStep?: (step: AgentStep) => void;
+  /** Streams the model's text: each new piece and the text of this turn so far. */
+  onText?: (delta: string, text: string) => void;
+  signal?: AbortSignal;
+}
+
+export interface AgentResult<T = unknown> {
+  /** The agent's final answer. */
+  text: string;
+  /** The answer as JSON (only with `schema`). */
+  json?: T;
+  /** The chat model that ran (`<provider>/<model>`). */
+  model: string;
+  /** Model turns taken. */
+  steps: number;
+  /** Every tool call, in order. */
+  calls: Array<{ tool: string; label: string | null; isError: boolean; durationMs: number }>;
+  /** The pages it read or opened (URLs), in order. */
+  sources: string[];
+  /** The final answer stopped at the output limit. */
+  truncated: boolean;
+  /** The agent ran out of steps and answered with what it had. */
+  stoppedAtLimit: boolean;
+}
+
 export interface JsonOptions extends Omit<TextOptions, "onText"> {
   /** A JSON Schema the answer must match. */
   schema?: object;
@@ -442,6 +504,67 @@ export const ai = {
     return single(generated(r.files));
   },
 
+  /**
+   * Runs an agent: the app's model with tools (web search, page fetching, the browser agent,
+   * the paired Chrome) and, optionally, skills from Settings → Skills, until it has an answer.
+   * Use it for research, fact checking and anything where the model must look things up and
+   * decide what to do next; `text` and `json` are a single call without tools.
+   *
+   * ```ts
+   * const r = await ai.agent({
+   *   prompt: `Check this claim: ${claim}`,
+   *   skills: ["web-research"],
+   *   tools: ["chrome", "browser", "webSearch", "webFetch"],
+   *   schema: { type: "object", properties: { verdict: { type: "string" } } },
+   *   onStep: (s) => console.log(s.kind, s.tool, s.label),
+   * });
+   * ```
+   */
+  async agent<T = unknown>(o: AgentOptions): Promise<AgentResult<T>> {
+    let turn = "";
+    return call<AgentResult<T>>(
+      "agent.run",
+      {
+        prompt: o.prompt,
+        system: o.system,
+        skills: o.skills,
+        tools: o.tools,
+        json: o.schema,
+        maxSteps: o.maxSteps,
+        maxTokens: o.maxTokens,
+        thinking: o.thinking,
+        images: o.images ? await Promise.all(o.images.map(encode)) : undefined,
+      },
+      {
+        signal: o.signal,
+        onEvent: (e) => {
+          const ev = e as {
+            type?: string;
+            text?: string;
+            kind?: "tool" | "result";
+            tool?: string;
+            label?: string | null;
+            isError?: boolean;
+            durationMs?: number;
+          };
+          if (ev.type === "turn") turn = "";
+          else if (ev.type === "delta" && typeof ev.text === "string") {
+            turn += ev.text;
+            o.onText?.(ev.text, turn);
+          } else if (ev.type === "step" && ev.kind && ev.tool) {
+            o.onStep?.({
+              kind: ev.kind,
+              tool: ev.tool,
+              label: ev.label ?? null,
+              isError: ev.isError,
+              durationMs: ev.durationMs,
+            });
+          }
+        },
+      },
+    );
+  },
+
   /** The chat model text calls use now. */
   info(): Promise<{ textModel: string | null }> {
     return call("app.info", {});
@@ -576,6 +699,22 @@ export const chrome = {
   },
   call(tool: string, args: Record<string, unknown> = {}): Promise<ToolResult> {
     return call("chrome.call", { tool, arguments: args });
+  },
+};
+
+// ---------------------------------------------------------------- skills
+
+export interface SkillInfo {
+  name: string;
+  description: string;
+  /** Set to “Always include” in chats. */
+  always: boolean;
+}
+
+/** The skills in Settings → Skills that `ai.agent` can use (turned-off ones aren't listed). */
+export const skills = {
+  list(): Promise<SkillInfo[]> {
+    return call("skills.list", {});
   },
 };
 
