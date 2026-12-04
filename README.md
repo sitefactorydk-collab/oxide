@@ -27,6 +27,7 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 - text generation with streaming, images and PDFs as input, and JSON output that follows a schema;
 - image, video and music generation;
 - web search, reading web pages as Markdown, and crawling a site (respecting `robots.txt`);
+- an agent that researches on its own with the app's model: it searches, opens and reads pages in your Chrome or with the browser agent, follows the Skills you name (such as a web-research skill), reports each step live, and returns its answer (as JSON if asked) with the pages it actually read;
 - MCP connector tools;
 - picking, dropping, zipping and saving files, and reading and writing in one folder you pick for the app;
 - storage that belongs to the app.
@@ -60,6 +61,7 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 - **Self-checks.** The model can check the preview for errors and take screenshots of it to fix its own mistakes. **Fix with AI** sends an error back to it.
 - **Checkpoints.** Every model turn and every save is a checkpoint you can restore.
 - **Drafts.** An app stays a draft until **Save to Utility Apps**.
+- **Skills.** The builder knows your installed Skills: ask it to make an app use one, and the app runs it through the agent.
 
 **Share.**
 - Clone any app (built-in ones too) to change it.
