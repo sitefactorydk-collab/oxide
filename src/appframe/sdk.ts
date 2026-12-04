@@ -268,7 +268,11 @@ export interface AgentOptions {
   maxSteps?: number;
   /** Output tokens per turn (default 8192). */
   maxTokens?: number;
-  /** Let reasoning models think (off by default where it can be switched off). */
+  /**
+   * `false` asks the model not to think before each turn: much faster with local reasoning
+   * models (a server that refuses the switch uses its default). `true` lets it think. Left
+   * out: off where the model can switch it off, else the model's default.
+   */
   thinking?: boolean;
   /** Images the agent sees with the task. */
   images?: FileInput[];
@@ -279,6 +283,10 @@ export interface AgentOptions {
   signal?: AbortSignal;
 }
 
+/**
+ * What `ai.agent` returns. With a `schema`, the structured answer is `json`, not the result
+ * itself: read `result.json?.field`, never `result.field`.
+ */
 export interface AgentResult<T = unknown> {
   /** The agent's final answer. */
   text: string;
@@ -296,6 +304,11 @@ export interface AgentResult<T = unknown> {
   truncated: boolean;
   /** The agent ran out of steps and answered with what it had. */
   stoppedAtLimit: boolean;
+  /**
+   * Some lookup worked (a search, a page read or opened; not just reading the skill or
+   * opening a tab). `false`: the answer comes from the model's own knowledge.
+   */
+  lookedUp: boolean;
 }
 
 export interface JsonOptions extends Omit<TextOptions, "onText"> {

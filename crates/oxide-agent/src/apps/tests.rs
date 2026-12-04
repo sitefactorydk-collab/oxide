@@ -1170,3 +1170,66 @@ async fn agent_answers_with_what_it_has_at_the_step_limit() {
     let last = reqs[1].messages.last().expect("last");
     assert!(texts(&last.content).contains("used all your steps"));
 }
+
+#[tokio::test]
+async fn agent_is_nudged_once_to_look_things_up_and_can_switch_thinking_off() {
+    let mut pages = HashMap::new();
+    pages.insert(
+        "/wall",
+        page("Great Wall", "<p>Not visible to the naked eye.</p>"),
+    );
+    let base = site(pages).await;
+    let url = format!("{base}/wall");
+    let f = fixture(vec![
+        vec![text("From memory: false.")],
+        tool_call("t1", "web_fetch", &json!({ "url": &url }).to_string()),
+        vec![text("False, per the page.")],
+        // A second run that never looks anything up.
+        vec![text("I think it's false.")],
+        vec![text("Still false.")],
+        vec![text("{\"verdict\": \"unverified\"}")],
+    ])
+    .await;
+    let id = own_app(&f, r#"["text","webFetch"]"#).await;
+    allow(&f, &id, &[AppCapability::Text, AppCapability::WebFetch]).await;
+    let r = f
+        .runtime
+        .call(
+            &id,
+            "c",
+            "agent.run",
+            json!({ "prompt": "Check it.", "thinking": false }),
+            quiet(),
+        )
+        .await
+        .expect("runs");
+    assert_eq!(r["text"], "False, per the page.");
+    assert_eq!(r["steps"], 3);
+    assert_eq!(r["lookedUp"], true);
+    let reqs = f.fake.requests();
+    // `thinking: false` switches thinking off on the local server.
+    assert_eq!(reqs[0].thinking, oxide_llm::Thinking::Off);
+    let nudge = reqs[1].messages.last().expect("nudge");
+    assert_eq!(nudge.role, Role::User);
+    assert!(texts(&nudge.content).contains("haven't looked anything up"));
+
+    // Nudged once only; the JSON step is told nothing was looked up.
+    let r = f
+        .runtime
+        .call(
+            &id,
+            "c",
+            "agent.run",
+            json!({ "prompt": "Check it.", "json": true }),
+            quiet(),
+        )
+        .await
+        .expect("runs");
+    assert_eq!(r["text"], "Still false.");
+    assert_eq!(r["lookedUp"], false);
+    assert_eq!(r["json"], json!({ "verdict": "unverified" }));
+    let reqs = f.fake.requests();
+    let ask = texts(&reqs[5].messages[0].content);
+    assert!(ask.contains("Nothing was looked up"), "{ask}");
+    assert!(reqs[5].tools.is_empty());
+}

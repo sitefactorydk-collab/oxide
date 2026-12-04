@@ -169,6 +169,7 @@ async fn the_prompt_lists_installed_skills_and_points_to_ai_agent() {
         "{p}"
     );
     assert!(p.contains("skills: [\"<name>\"]"), "{p}");
+    assert!(p.contains("the answer is `result.json`"), "{p}");
     // The SDK's types the model gets include ai.agent and skills.list.
     assert!(p.contains("agent<T = unknown>(o: AgentOptions)"), "{p}");
     assert!(p.contains("export declare const skills"), "{p}");

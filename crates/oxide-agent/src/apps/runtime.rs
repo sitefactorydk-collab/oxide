@@ -176,7 +176,13 @@ impl RequestStats {
         ]
     }
 
-    fn log(&self, model: &str, structured: bool, thinking_off: bool, stop: Option<StopReason>) {
+    pub(super) fn log(
+        &self,
+        model: &str,
+        structured: bool,
+        thinking_off: bool,
+        stop: Option<StopReason>,
+    ) {
         let fields = self.summary(std::time::Instant::now());
         let line = fields
             .iter()

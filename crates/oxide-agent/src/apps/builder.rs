@@ -1253,6 +1253,10 @@ fn skills_section(skills: &[(String, String)]) -> String {
            uses a skill when it doesn't call `ai.agent` with it.\n\
          - Show the agent's steps (`onStep`) while it works, and its `sources` with the \
            result.\n\
+         - `ai.agent` returns `{ text, json, sources, calls, steps, … }`, not your schema's \
+           object: with a `schema`, the answer is `result.json` (it can be missing or \
+           incomplete, so check its fields and fall back to `result.text`). Never spread \
+           `result` or read schema fields from it directly.\n\
          - If the skill isn't in the list below, tell the user it isn't installed (or is turned \
            off) instead of guessing; `skills.list()` lets the app check at run time.\n",
     );

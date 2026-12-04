@@ -22,7 +22,7 @@ use oxide_core::{
 use oxide_llm::{ChatEvent, ChatMessage, ChatRequest, Thinking, ToolSpec};
 use serde_json::{Value, json};
 
-use super::runtime::{AppRuntime, CallEvents, media_inputs, parse_json_answer};
+use super::runtime::{AppRuntime, CallEvents, RequestStats, media_inputs, parse_json_answer};
 use crate::tools::{Builtin, ToolEntry, ToolKind, ToolOutput};
 
 /// Model turns when the app doesn't say.
@@ -33,6 +33,11 @@ const MAX_STEPS: u64 = 50;
 const DEFAULT_MAX_TOKENS: u64 = 8_192;
 /// Most characters of one tool result the model gets.
 const MAX_RESULT_CHARS: usize = 60_000;
+/// Sent once when the model wants to answer before anything was looked up (Gemma 4 opened a
+/// tab and then answered from memory, with made-up sources).
+const NUDGE: &str = "You haven't looked anything up yet: no page has been opened or read. \
+Use your tools now to check this on real pages (search, then open and read the results), then \
+answer. If the tools fail, say plainly that you couldn't check it. Don't answer from memory.";
 
 /// The Chrome session of an app's agent runs: its own, so the tabs a run opened can be closed
 /// when it ends without touching tabs the app opened with `chrome.call`.
@@ -428,13 +433,18 @@ impl AppRuntime {
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_MAX_TOKENS)
             .clamp(256, 200_000) as u32;
-        let want_thinking = p.get("thinking").and_then(Value::as_bool).unwrap_or(false);
-        let thinking_off = !want_thinking
-            && ((config.kind == ProviderKind::Anthropic
-                && caps.thinking == ThinkingStyle::Adaptive
-                && caps.thinking_off)
-                || caps.thinking == ThinkingStyle::Switch);
-        let request = |messages: Vec<ChatMessage>, tools: bool| {
+        let thinking = p.get("thinking").and_then(Value::as_bool);
+        // `thinking: false` asked for: switched off on local OpenAI-compatible servers too,
+        // whose models' switch isn't known (LM Studio's Gemma 4 thinks for minutes per turn).
+        // A server that refuses the switch is asked again with the model's default.
+        let force_off = thinking == Some(false)
+            && !matches!(config.kind, ProviderKind::OpenAi | ProviderKind::Anthropic);
+        let switchable = (config.kind == ProviderKind::Anthropic
+            && caps.thinking == ThinkingStyle::Adaptive
+            && caps.thinking_off)
+            || caps.thinking == ThinkingStyle::Switch;
+        let mut off = force_off || (thinking != Some(true) && switchable);
+        let request = |messages: Vec<ChatMessage>, tools: bool, off: bool| {
             let mut r = ChatRequest::new(model, messages);
             r.system = Some(system.clone());
             if tools {
@@ -443,7 +453,7 @@ impl AppRuntime {
             r.images = caps.images || config.kind == ProviderKind::Anthropic;
             r.native_pdfs = config.kind == ProviderKind::Anthropic;
             r.max_tokens = Some(max_tokens);
-            if thinking_off {
+            if off {
                 r.thinking = Thinking::Off;
             }
             r
@@ -462,6 +472,14 @@ impl AppRuntime {
         let mut answer = String::new();
         let mut truncated = false;
         let mut stopped_at_limit = false;
+        // A call other than reading the skill or managing tabs worked: the answer can rest on
+        // lookups, not only on the model's memory.
+        let mut looked_up = false;
+        let mut nudged = false;
+        let can_look = run
+            .entries
+            .iter()
+            .any(|e| e.kind != ToolKind::Builtin(Builtin::LoadSkill));
         loop {
             if steps >= max_steps {
                 stopped_at_limit = true;
@@ -469,9 +487,28 @@ impl AppRuntime {
             }
             steps += 1;
             events(json!({ "type": "turn", "step": steps }));
-            let turn = self
-                .agent_turn(&provider, request(messages.clone(), true), &events)
-                .await?;
+            let first = self
+                .agent_turn(
+                    &provider,
+                    &model_id,
+                    request(messages.clone(), true, off),
+                    &events,
+                )
+                .await;
+            let turn = match first {
+                Err(e) if force_off && off => {
+                    tracing::info!(model = %model_id, error = %e.message, "thinking switch refused");
+                    off = false;
+                    self.agent_turn(
+                        &provider,
+                        &model_id,
+                        request(messages.clone(), true, off),
+                        &events,
+                    )
+                    .await?
+                }
+                t => t?,
+            };
             let uses: Vec<(String, String, String)> = turn
                 .blocks
                 .iter()
@@ -494,6 +531,12 @@ impl AppRuntime {
                 content: blocks,
             });
             if uses.is_empty() {
+                if !looked_up && can_look && !nudged && steps < max_steps {
+                    nudged = true;
+                    tracing::info!(app = %run.app_id, step = steps, "app agent nudged to look things up");
+                    messages.push(ChatMessage::user(NUDGE));
+                    continue;
+                }
                 answer = turn.text;
                 truncated = turn.stop == Some(StopReason::MaxTokens);
                 break;
@@ -517,6 +560,9 @@ impl AppRuntime {
                     (Some(entry), Ok(input)) => self.run_agent_tool(&run, entry, &input, &id).await,
                 };
                 let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                if !out.is_error && name != "load_skill" && !name.contains("tabs_") {
+                    looked_up = true;
+                }
                 if !out.is_error
                     && let Some(url) = input.get("url").and_then(Value::as_str).map(str::trim)
                     && url.starts_with("http")
@@ -528,6 +574,10 @@ impl AppRuntime {
                     "type": "step", "kind": "result", "tool": name, "label": label,
                     "isError": out.is_error, "durationMs": ms,
                 }));
+                tracing::info!(
+                    app = %run.app_id, step = steps, tool = %name, ms, is_error = out.is_error,
+                    "app agent tool call"
+                );
                 calls.push(json!({
                     "tool": name, "label": label, "isError": out.is_error, "durationMs": ms,
                 }));
@@ -553,7 +603,7 @@ impl AppRuntime {
             ));
             events(json!({ "type": "turn", "step": steps + 1 }));
             let turn = self
-                .agent_turn(&provider, request(last, true), &events)
+                .agent_turn(&provider, &model_id, request(last, true, off), &events)
                 .await?;
             answer = turn.text;
             truncated = turn.stop == Some(StopReason::MaxTokens);
@@ -567,6 +617,7 @@ impl AppRuntime {
             "sources": sources,
             "truncated": truncated,
             "stoppedAtLimit": stopped_at_limit,
+            "lookedUp": looked_up,
         });
 
         // The answer as JSON: one request without tools that turns the final answer into it.
@@ -594,24 +645,53 @@ impl AppRuntime {
                 "\nGive that answer as exactly one JSON value and nothing else: no Markdown code \
                  fences, no explanations. Use only what the answer and the pages say.",
             );
+            if !looked_up {
+                ask.push_str(
+                    " Nothing was looked up in this research (no page was opened or read), so \
+                     list no sources or URLs, and say that the answer wasn't checked.",
+                );
+            }
             if let Some(s) = &schema {
                 ask.push_str(&format!(" It must match this JSON Schema:\n{s}"));
             }
-            let make = |structured: bool| {
-                let mut r = request(vec![ChatMessage::user(ask.clone())], false);
+            // Only reformatting: asked without thinking first, then with the model's default,
+            // then without structured output (servers that refuse either).
+            let make = |structured: bool, think_off: bool| {
+                let mut r = request(vec![ChatMessage::user(ask.clone())], false, think_off);
                 if structured {
                     r.json_schema = schema.clone();
                 }
                 r
             };
+            let mut tries = vec![(schema.is_some(), true), (schema.is_some(), false)];
+            if schema.is_some() {
+                tries.push((false, false));
+            }
             let quiet: CallEvents = std::sync::Arc::new(|_| {});
-            let turn = match self.agent_turn(&provider, make(true), &quiet).await {
-                Ok(t) => t,
-                Err(e) if schema.is_some() => {
-                    tracing::info!(model = %model_id, error = %e.message, "structured output refused");
-                    self.agent_turn(&provider, make(false), &quiet).await?
+            let mut got = None;
+            let mut last_error = None;
+            for (structured, think_off) in tries {
+                match self
+                    .agent_turn(&provider, &model_id, make(structured, think_off), &quiet)
+                    .await
+                {
+                    Ok(t) => {
+                        got = Some(t);
+                        break;
+                    }
+                    Err(e) => {
+                        tracing::info!(
+                            model = %model_id, error = %e.message, structured, think_off,
+                            "agent JSON request refused"
+                        );
+                        last_error = Some(e);
+                    }
                 }
-                Err(e) => return Err(e),
+            }
+            let turn = match (got, last_error) {
+                (Some(t), _) => t,
+                (None, Some(e)) => return Err(e),
+                (None, None) => return Err(failed("The answer couldn't be turned into JSON.")),
             };
             let value = parse_json_answer(&turn.text).map_err(|e| {
                 failed(format!(
@@ -631,9 +711,13 @@ impl AppRuntime {
     async fn agent_turn(
         &self,
         provider: &std::sync::Arc<dyn oxide_llm::Provider>,
+        model_id: &str,
         request: ChatRequest,
         events: &CallEvents,
     ) -> Result<Turn, AppCallError> {
+        let structured = request.json_schema.is_some();
+        let thinking_off = request.thinking == Thinking::Off;
+        let mut stats = RequestStats::new();
         let mut s = provider
             .stream(request)
             .await
@@ -644,6 +728,7 @@ impl AppRuntime {
         while let Some(ev) = s.next().await {
             match ev.map_err(|e| failed(format!("The model couldn't answer: {e}")))? {
                 ChatEvent::TextDelta(t) => {
+                    stats.text(&t);
                     events(json!({ "type": "delta", "text": &t }));
                     text.push_str(&t);
                     match blocks.last_mut() {
@@ -651,14 +736,18 @@ impl AppRuntime {
                         _ => blocks.push(ContentBlock::text(t)),
                     }
                 }
-                ChatEvent::ThinkingDelta(t) => match blocks.last_mut() {
-                    Some(ContentBlock::Thinking { text: b, .. }) => b.push_str(&t),
-                    _ => blocks.push(ContentBlock::Thinking {
-                        text: t,
-                        signature: None,
-                        duration_ms: None,
-                    }),
-                },
+                ChatEvent::ThinkingDelta(t) => {
+                    stats.thinking(&t);
+                    match blocks.last_mut() {
+                        Some(ContentBlock::Thinking { text: b, .. }) => b.push_str(&t),
+                        _ => blocks.push(ContentBlock::Thinking {
+                            text: t,
+                            signature: None,
+                            duration_ms: None,
+                        }),
+                    }
+                }
+                ChatEvent::Usage(u) => stats.usage.merge(u),
                 ChatEvent::ThinkingSignature(sig) => {
                     if let Some(ContentBlock::Thinking { signature, .. }) = blocks
                         .iter_mut()
@@ -696,6 +785,7 @@ impl AppRuntime {
                 *input_json = "{}".into();
             }
         }
+        stats.log(model_id, structured, thinking_off, stop);
         Ok(Turn { blocks, text, stop })
     }
 
