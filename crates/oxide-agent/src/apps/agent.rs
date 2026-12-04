@@ -177,6 +177,30 @@ fn cut(out: &mut ToolOutput) {
     }
 }
 
+/// The page a call opened or read, as a source: an `http(s)` URL that isn't a search engine's
+/// results page (Google, Bing, DuckDuckGo). A results page is where the agent looked, not
+/// evidence, so it isn't listed.
+fn source_url(input: &Value) -> Option<&str> {
+    let url = input.get("url").and_then(Value::as_str).map(str::trim)?;
+    if !url.starts_with("http://") && !url.starts_with("https://") {
+        return None;
+    }
+    if crate::tools::web::is_search_results_page(url) {
+        return None;
+    }
+    let lower = url.to_ascii_lowercase();
+    let host = lower
+        .split("://")
+        .nth(1)
+        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .unwrap_or("");
+    let duck = host == "duckduckgo.com" || host.ends_with(".duckduckgo.com");
+    if duck && (lower.contains("?q=") || lower.contains("&q=")) {
+        return None;
+    }
+    Some(url)
+}
+
 /// A call's short label for the app (the query, URL, goal, …).
 fn label_of(entry: Option<&ToolEntry>, input: &Value) -> Option<String> {
     let entry = entry?;
@@ -564,8 +588,7 @@ impl AppRuntime {
                     looked_up = true;
                 }
                 if !out.is_error
-                    && let Some(url) = input.get("url").and_then(Value::as_str).map(str::trim)
-                    && url.starts_with("http")
+                    && let Some(url) = source_url(&input)
                     && !sources.iter().any(|s| s == url)
                 {
                     sources.push(url.to_owned());
@@ -865,4 +888,35 @@ pub(super) async fn list_skills(runtime: &AppRuntime) -> Result<Value, AppCallEr
             .map(|s| json!({ "name": s.name, "description": s.description, "always": s.always }))
             .collect::<Vec<_>>()
     ))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::source_url;
+
+    #[test]
+    fn search_result_pages_are_not_sources() {
+        let src = |u: &str| source_url(&json!({ "url": u })).map(str::to_owned);
+        for page in [
+            "https://www.google.com/search?q=is+the+great+wall+visible&hl=en",
+            "https://www.google.dk/search?q=x",
+            "https://www.bing.com/search?q=x",
+            "https://html.duckduckgo.com/html/?q=great+wall",
+            "https://duckduckgo.com/?q=great+wall&ia=web",
+        ] {
+            assert_eq!(src(page), None, "{page}");
+        }
+        for page in [
+            "https://www.scientificamerican.com/article/is-china-s-great-wall-visible-from-space/",
+            "https://en.wikipedia.org/wiki/Great_Wall_of_China",
+            "https://www.nasa.gov/image-article/great-wall/",
+            "https://duckduckgo.com/about",
+        ] {
+            assert_eq!(src(page).as_deref(), Some(page), "{page}");
+        }
+        assert_eq!(src("about:blank"), None);
+        assert_eq!(source_url(&json!({ "query": "x" })), None);
+    }
 }
