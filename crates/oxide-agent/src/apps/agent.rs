@@ -38,6 +38,11 @@ const MAX_RESULT_CHARS: usize = 60_000;
 const NUDGE: &str = "You haven't looked anything up yet: no page has been opened or read. \
 Use your tools now to check this on real pages (search, then open and read the results), then \
 answer. If the tools fail, say plainly that you couldn't check it. Don't answer from memory.";
+/// Sent once when the model wants to answer after seeing only search results: a result list
+/// is where to look, not evidence (Gemma 4 cited three titles from Google's list unread).
+const NUDGE_READ: &str = "So far you've only seen search results, not the pages themselves. \
+Before answering, open and read at least two of the most relevant results (click them or go \
+to their addresses), then answer from what those pages say. If they can't be opened, say so.";
 
 /// The Chrome session of an app's agent runs: its own, so the tabs a run opened can be closed
 /// when it ends without touching tabs the app opened with `chrome.call`.
@@ -177,11 +182,11 @@ fn cut(out: &mut ToolOutput) {
     }
 }
 
-/// The page a call opened or read, as a source: an `http(s)` URL that isn't a search engine's
-/// results page (Google, Bing, DuckDuckGo). A results page is where the agent looked, not
-/// evidence, so it isn't listed.
-fn source_url(input: &Value) -> Option<&str> {
-    let url = input.get("url").and_then(Value::as_str).map(str::trim)?;
+/// A page as a source: an `http(s)` URL that isn't a search engine's own page (Google, Bing,
+/// DuckDuckGo: results, home, consent or robot checks). Those are where the agent looked, not
+/// evidence, so they aren't listed.
+fn source_url(url: &str) -> Option<&str> {
+    let url = url.trim();
     if !url.starts_with("http://") && !url.starts_with("https://") {
         return None;
     }
@@ -192,13 +197,30 @@ fn source_url(input: &Value) -> Option<&str> {
     let host = lower
         .split("://")
         .nth(1)
-        .and_then(|rest| rest.split(['/', '?', '#']).next())
+        .and_then(|rest| rest.split(['/', '?', '#', ':']).next())
         .unwrap_or("");
-    let duck = host == "duckduckgo.com" || host.ends_with(".duckduckgo.com");
-    if duck && (lower.contains("?q=") || lower.contains("&q=")) {
-        return None;
-    }
-    Some(url)
+    let host = host.strip_prefix("www.").unwrap_or(host);
+    let search_engine = host.starts_with("google.")
+        || host.contains(".google.")
+        || host == "bing.com"
+        || host.ends_with(".bing.com")
+        || host == "duckduckgo.com"
+        || host.ends_with(".duckduckgo.com");
+    (!search_engine).then_some(url)
+}
+
+/// The page a browser or Chrome result shows: its first `URL: …` line (Chrome's page text,
+/// also after a click, and the browser agent's page info both carry one).
+fn page_url_in(out: &ToolOutput) -> Option<String> {
+    out.content
+        .iter()
+        .find_map(|b| match b {
+            ContentBlock::Text { text } => text
+                .lines()
+                .find_map(|l| l.trim().strip_prefix("URL: ").map(|u| u.trim().to_owned())),
+            _ => None,
+        })
+        .filter(|u| !u.is_empty())
 }
 
 /// A call's short label for the app (the query, URL, goal, …).
@@ -210,6 +232,33 @@ fn label_of(entry: Option<&ToolEntry>, input: &Value) -> Option<String> {
         _ => crate::tools::usage_label(entry.tool(), input),
     }
     .map(|l| l.chars().take(200).collect())
+}
+
+/// What decides a nudge when the model wants to answer.
+struct Nudge {
+    /// A lookup worked (a search, a page).
+    looked_up: bool,
+    /// A page (not a search engine's) was opened or read, or the browser agent browsed.
+    read_any: bool,
+    /// Tools other than `load_skill` are there, and steps are left.
+    can_look: bool,
+    nudged: bool,
+    nudged_read: bool,
+}
+
+/// The message that sends the model back to its tools, once each: nothing looked up yet, or
+/// only search results seen.
+fn nudge_for(n: &Nudge) -> Option<&'static str> {
+    if !n.can_look {
+        return None;
+    }
+    if !n.looked_up && !n.nudged {
+        return Some(NUDGE);
+    }
+    if n.looked_up && !n.read_any && !n.nudged_read {
+        return Some(NUDGE_READ);
+    }
+    None
 }
 
 /// One streamed model turn.
@@ -500,6 +549,10 @@ impl AppRuntime {
         // lookups, not only on the model's memory.
         let mut looked_up = false;
         let mut nudged = false;
+        let mut nudged_read = false;
+        // The browser agent's `browser_task` browsed on its own: pages were read even when no
+        // address came back.
+        let mut delegated = false;
         let can_look = run
             .entries
             .iter()
@@ -555,10 +608,23 @@ impl AppRuntime {
                 content: blocks,
             });
             if uses.is_empty() {
-                if !looked_up && can_look && !nudged && steps < max_steps {
-                    nudged = true;
-                    tracing::info!(app = %run.app_id, step = steps, "app agent nudged to look things up");
-                    messages.push(ChatMessage::user(NUDGE));
+                if let Some(nudge) = nudge_for(&Nudge {
+                    looked_up,
+                    read_any: !sources.is_empty() || delegated,
+                    can_look: can_look && steps < max_steps,
+                    nudged,
+                    nudged_read,
+                }) {
+                    if nudge == NUDGE {
+                        nudged = true;
+                    } else {
+                        nudged_read = true;
+                    }
+                    tracing::info!(
+                        app = %run.app_id, step = steps, read = nudge == NUDGE_READ,
+                        "app agent nudged"
+                    );
+                    messages.push(ChatMessage::user(nudge));
                     continue;
                 }
                 answer = turn.text;
@@ -587,8 +653,20 @@ impl AppRuntime {
                 if !out.is_error && name != "load_skill" && !name.contains("tabs_") {
                     looked_up = true;
                 }
+                if !out.is_error && name.ends_with("browser_task") {
+                    delegated = true;
+                }
+                // The page the call ended on: what Chrome or the browser shows (a clicked
+                // result, a redirect), else the address it was given.
+                let shown = match entry.map(|e| &e.kind) {
+                    Some(ToolKind::Browser { .. } | ToolKind::Chrome { .. }) => page_url_in(&out),
+                    _ => None,
+                };
+                let page = shown
+                    .as_deref()
+                    .or_else(|| input.get("url").and_then(Value::as_str));
                 if !out.is_error
-                    && let Some(url) = source_url(&input)
+                    && let Some(url) = page.and_then(source_url)
                     && !sources.iter().any(|s| s == url)
                 {
                     sources.push(url.to_owned());
@@ -892,31 +970,79 @@ pub(super) async fn list_skills(runtime: &AppRuntime) -> Result<Value, AppCallEr
 
 #[cfg(test)]
 mod tests {
-    use serde_json::json;
+    use oxide_core::ContentBlock;
 
-    use super::source_url;
+    use super::{NUDGE, NUDGE_READ, Nudge, nudge_for, page_url_in, source_url};
+    use crate::tools::ToolOutput;
 
     #[test]
-    fn search_result_pages_are_not_sources() {
-        let src = |u: &str| source_url(&json!({ "url": u })).map(str::to_owned);
+    fn search_engines_pages_are_not_sources() {
         for page in [
             "https://www.google.com/search?q=is+the+great+wall+visible&hl=en",
             "https://www.google.dk/search?q=x",
+            "https://www.google.com/",
+            "https://consent.google.com/ml?continue=https://www.google.com/search",
             "https://www.bing.com/search?q=x",
             "https://html.duckduckgo.com/html/?q=great+wall",
             "https://duckduckgo.com/?q=great+wall&ia=web",
+            "about:blank",
+            "chrome://newtab/",
         ] {
-            assert_eq!(src(page), None, "{page}");
+            assert_eq!(source_url(page), None, "{page}");
         }
         for page in [
             "https://www.scientificamerican.com/article/is-china-s-great-wall-visible-from-space/",
             "https://en.wikipedia.org/wiki/Great_Wall_of_China",
             "https://www.nasa.gov/image-article/great-wall/",
-            "https://duckduckgo.com/about",
+            "https://www.livescience.com/goldfish-memory",
         ] {
-            assert_eq!(src(page).as_deref(), Some(page), "{page}");
+            assert_eq!(source_url(page), Some(page), "{page}");
         }
-        assert_eq!(src("about:blank"), None);
-        assert_eq!(source_url(&json!({ "query": "x" })), None);
+    }
+
+    #[test]
+    fn the_page_a_click_ended_on_is_read_from_the_result() {
+        let out = ToolOutput {
+            content: vec![ContentBlock::text(
+                "Clicked [3].\n\nThe page now:\n# Goldfish memory\nURL: https://www.bbc.co.uk/news/x\n\nBody",
+            )],
+            is_error: false,
+            duration_ms: 0,
+        };
+        assert_eq!(
+            page_url_in(&out).as_deref(),
+            Some("https://www.bbc.co.uk/news/x")
+        );
+        let none = ToolOutput {
+            content: vec![ContentBlock::text("Typed “x”.")],
+            is_error: false,
+            duration_ms: 0,
+        };
+        assert_eq!(page_url_in(&none), None);
+    }
+
+    #[test]
+    fn nudges_come_once_each_and_only_with_tools_and_steps_left() {
+        let n = |looked_up, read_any, can_look, nudged, nudged_read| {
+            nudge_for(&Nudge {
+                looked_up,
+                read_any,
+                can_look,
+                nudged,
+                nudged_read,
+            })
+        };
+        // Nothing looked up: use the tools.
+        assert_eq!(n(false, false, true, false, false), Some(NUDGE));
+        assert_eq!(n(false, false, true, true, false), None);
+        // Only search results seen: read some of them.
+        assert_eq!(n(true, false, true, true, false), Some(NUDGE_READ));
+        assert_eq!(n(true, false, true, false, false), Some(NUDGE_READ));
+        assert_eq!(n(true, false, true, true, true), None);
+        // Pages read (or the browser agent browsed): no nudge.
+        assert_eq!(n(true, true, true, false, false), None);
+        // No tools or no steps left.
+        assert_eq!(n(false, false, false, false, false), None);
+        assert_eq!(n(true, false, false, false, false), None);
     }
 }
