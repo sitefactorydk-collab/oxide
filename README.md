@@ -114,7 +114,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Edit blocks: models change existing files (and artifacts, and apps in the builder) by replacing exact passages, so only those parts change, with a red/green diff in the chat. A whole-file rewrite is the fallback.
 - A task list, and a session panel showing progress and what the chat used.
 - Managed Python (`uv`, installed on first use), shell commands (off by default), and a Docker sandbox per chat.
-- A browser agent (Browser-Use) and a Chrome extension that lets Oxide act in your own browser. The tabs Oxide opens close when its reply ends (Settings → Chrome); your own tabs stay.
+- A browser agent (Browser-Use) and a Chrome extension that lets Oxide act in your own browser. The tabs Oxide opens close when its reply ends (Settings → Chrome); your own tabs stay. Cookie and consent banners are hidden while Oxide works in a page (add your own rules in the extension's popup), and a link it can't click is opened by its address.
 - Computer use: screenshots, mouse and keyboard, with a visible stop bar and Ctrl+Alt+Esc. Windows only for now.
 - Scheduled tasks that run while Oxide sits in the tray.
 
