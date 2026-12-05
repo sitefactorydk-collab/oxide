@@ -662,7 +662,7 @@ Requested by the user on 2026-12-05, after comparing with Claude desktop's **Plu
 
 **Exit:** on Windows, a test marketplace on GitHub is added; one of its plugins with a skill and an MCP server installs, both are used in a chat, and removing the plugin removes both.
 
-*Built 2026-12-05* (see PROGRESS.md). Deviations: Oxide fetches relative, GitHub and zip sources (npm, command and git on other hosts are listed as not supported); skills are copied into the skills folder (an update replaces the copies); `${CLAUDE_PROJECT_DIR}` and other `${VAR}`s aren't filled in (warned); dependencies and `.mcpb` bundles inside a plugin aren't installed; private repositories can't be read; `docs/samples/test-marketplace` is the test marketplace.
+*Done 2026-12-05* (see PROGRESS.md; `7a712c5`, every manual check passed). Deviations: Oxide fetches relative, GitHub and zip sources (npm, command and git on other hosts are listed as not supported); skills are copied into the skills folder (an update replaces the copies); `${CLAUDE_PROJECT_DIR}` and other `${VAR}`s aren't filled in (warned); dependencies and `.mcpb` bundles inside a plugin aren't installed; private repositories can't be read; `docs/samples/test-marketplace` is the test marketplace.
 
 ---
 
