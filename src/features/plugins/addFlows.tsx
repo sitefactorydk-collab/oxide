@@ -16,6 +16,7 @@ import { ImportDialog } from "@/features/mcp/ImportDialog";
 import { Modal } from "@/features/projects/ProjectDialogs";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { CatalogueDialog } from "./catalogue/CatalogueDialog";
 import { droppedKind } from "./filter";
 
 /** The start of the chat "Create a skill with Oxide" opens (models save skills with `save_skill`). */
@@ -27,6 +28,8 @@ export interface AddFlows {
   addPaths: (paths: string[]) => void;
   upload: () => void;
   addFolder: () => void;
+  /** The connector catalogue: Oxide's suggestions and the MCP Registry (Phase 28b). */
+  browse: () => void;
   addConnector: () => void;
   importClaude: () => void;
   writeSkill: () => void;
@@ -45,6 +48,7 @@ export function useAddFlows(): AddFlows {
   const [connector, setConnector] = useState(false);
   const [importing, setImporting] = useState(false);
   const [writing, setWriting] = useState(false);
+  const [browsing, setBrowsing] = useState(false);
   const pending = useExtensionDrop((s) => s.pending);
 
   const { mutate: openBundle } = preview;
@@ -111,6 +115,7 @@ export function useAddFlows(): AddFlows {
       </Modal>
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
       {writing && <SkillDialog folder={null} onClose={() => setWriting(false)} />}
+      {browsing && <CatalogueDialog onClose={() => setBrowsing(false)} />}
     </>
   );
 
@@ -118,6 +123,7 @@ export function useAddFlows(): AddFlows {
     addPaths,
     upload: () => pick("plugin"),
     addFolder: () => pick("folder"),
+    browse: () => setBrowsing(true),
     addConnector: () => setConnector(true),
     importClaude: () => setImporting(true),
     writeSkill: () => setWriting(true),

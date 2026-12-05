@@ -14,7 +14,7 @@ use futures_util::future::BoxFuture;
 use oxide_core::{
     ImportPreview, McpAnswer, McpAsk, McpConfigFile, McpEra, McpEvent, McpInteraction, McpLogLine,
     McpPromptMessage, McpPromptResult, McpResourceRead, McpServerConfig, McpServerLists,
-    McpServerState, McpStatus, McpToolResult, McpTransport,
+    McpServerState, McpStatus, McpToolResult, McpTransport, RegistryRef,
 };
 use serde_json::{Map, Value, json};
 use tokio::sync::{mpsc, oneshot, watch};
@@ -137,6 +137,8 @@ struct Inner {
     /// Servers of installed desktop extensions that can run, by name.
     extensions: Mutex<HashMap<String, ExtensionServer>>,
     trust: TrustStore,
+    /// Oxide's own `uv`: `uvx` servers run with it when no `uvx` is installed.
+    uv: Mutex<Option<PathBuf>>,
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -178,6 +180,7 @@ impl McpManager {
                 runtime: Mutex::new(tokio::runtime::Handle::try_current().ok()),
                 extensions: Mutex::new(HashMap::new()),
                 trust,
+                uv: Mutex::new(None),
             }),
         }
     }
@@ -449,6 +452,7 @@ impl McpManager {
                 "this connector comes from an extension; uninstall it in Plugins".into(),
             ));
         }
+        let secrets = self.secret_keys_of(name);
         self.edit(|c| {
             c.remove(name);
             Ok(())
@@ -457,7 +461,160 @@ impl McpManager {
         if self.inner.trust.forget(name) {
             self.inner.trust.save_soon();
         }
+        for key in secrets {
+            let _ = self.inner.tokens.delete(&secret_key(name, &key)).await;
+        }
+        let _ = self.inner.tokens.delete(&oauth_client_key(name)).await;
         Ok(())
+    }
+
+    /// Sets Oxide's own `uv`; servers whose command is `uvx` run with it (`uv tool run`)
+    /// when no `uvx` is on the PATH.
+    pub fn set_uv(&self, uv: Option<PathBuf>) {
+        *lock(&self.inner.uv) = uv;
+    }
+
+    /// The `${oxide-secret:…}` keys a server's config entry refers to.
+    fn secret_keys_of(&self, name: &str) -> Vec<String> {
+        match self.config_snapshot().server(name) {
+            Some(Ok(c)) => crate::registry::secret_keys(&c),
+            _ => Vec::new(),
+        }
+    }
+
+    /// The secrets a server's entry refers to that have a value in the keychain.
+    pub async fn saved_secrets(&self, name: &str) -> Vec<String> {
+        let mut out = Vec::new();
+        for key in self.secret_keys_of(name) {
+            if let Ok(Some(_)) = self.inner.tokens.load(&secret_key(name, &key)).await {
+                out.push(key);
+            }
+        }
+        out
+    }
+
+    /// Adds a connector from the MCP Registry, or replaces `replace` with it (an update or
+    /// a change of its settings). Secrets go to the keychain first; `trust` means the user
+    /// saw the command line and chose to run it, otherwise a local server waits for **Trust
+    /// and start**.
+    pub async fn save_registry_server(
+        &self,
+        built: crate::registry::Built,
+        reference: RegistryRef,
+        replace: Option<String>,
+        trust: bool,
+    ) -> Result<(), McpError> {
+        let name = built.config.name.trim().to_owned();
+        let before = self.config_snapshot();
+        if before.is_extension(&name) {
+            return Err(McpError::Config(format!(
+                "an extension is called \"{name}\"; pick another name"
+            )));
+        }
+        if replace.as_deref() != Some(name.as_str()) && before.server(&name).is_some() {
+            return Err(McpError::Config(format!(
+                "there's already a connector called \"{name}\"; pick another name"
+            )));
+        }
+        let old_keys = replace
+            .as_deref()
+            .map(|o| self.secret_keys_of(o))
+            .unwrap_or_default();
+        let new_keys = crate::registry::secret_keys(&built.config);
+        let tokens = &self.inner.tokens;
+        // A renamed connector takes its saved secrets along.
+        if let Some(old) = replace.as_deref().filter(|o| *o != name) {
+            for key in new_keys.iter().filter(|k| old_keys.contains(k)) {
+                if built.secrets.contains_key(key) {
+                    continue;
+                }
+                if let Ok(Some(v)) = tokens.load(&secret_key(old, key)).await {
+                    tokens
+                        .save(&secret_key(&name, key), v)
+                        .await
+                        .map_err(|e| McpError::Config(format!("couldn't save a secret: {e}")))?;
+                }
+            }
+        }
+        for (key, value) in &built.secrets {
+            tokens
+                .save(&secret_key(&name, key), value.clone())
+                .await
+                .map_err(|e| McpError::Config(format!("couldn't save a secret: {e}")))?;
+        }
+        let trust_store = &self.inner.trust;
+        let mut changed = false;
+        self.edit(|c| {
+            c.upsert(&built.config, replace.as_deref())?;
+            c.set_registry_ref(&name, Some(&reference));
+            if let Some(old) = replace.as_deref().filter(|o| *o != name) {
+                changed |= trust_store.forget(old);
+            }
+            if trust && let Some(Ok(saved)) = c.server(&name) {
+                changed |= trust_store.trust([(name.as_str(), &saved)]);
+            }
+            Ok(())
+        })
+        .await?;
+        if changed {
+            trust_store.save_soon();
+        }
+        // Secrets the new entry no longer uses.
+        if let Some(old) = replace.as_deref() {
+            for key in &old_keys {
+                if old != name || !new_keys.contains(key) {
+                    let _ = tokens.delete(&secret_key(old, key)).await;
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Sets (or with `None` clears) the OAuth client a remote server signs in with, for
+    /// services that don't let apps register themselves. The secret goes to the keychain.
+    pub async fn set_oauth_client(
+        &self,
+        name: &str,
+        client_id: Option<String>,
+        client_secret: Option<String>,
+    ) -> Result<(), McpError> {
+        let id = client_id
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty());
+        let secret = client_secret
+            .map(|c| c.trim().to_owned())
+            .filter(|c| !c.is_empty() && id.is_some());
+        match &secret {
+            Some(s) => self
+                .inner
+                .tokens
+                .save(&oauth_client_key(name), s.clone())
+                .await
+                .map_err(McpError::Auth)?,
+            None => {
+                let _ = self.inner.tokens.delete(&oauth_client_key(name)).await;
+            }
+        }
+        self.edit(|c| {
+            if !c.has_server(name) {
+                return Err(McpError::Config(format!(
+                    "no connector is called \"{name}\""
+                )));
+            }
+            c.set_oauth_client_id(name, id.as_deref());
+            Ok(())
+        })
+        .await?;
+        // A sign-in made with another client no longer fits.
+        let _ = self.inner.tokens.delete(&oauth::token_key(name)).await;
+        Ok(())
+    }
+
+    /// The OAuth client ID set for a server, if any.
+    pub fn oauth_client_id(&self, name: &str) -> Option<String> {
+        lock(&self.inner.config)
+            .oauth_client(name)
+            .map(|(id, _)| id)
     }
 
     /// Turns a server, or an extension's server, on or off.
@@ -552,7 +709,16 @@ impl McpManager {
         let challenge = lock(&self.inner.slots)
             .get(name)
             .and_then(|s| s.challenge.clone());
-        let client = lock(&self.inner.config).oauth_client(name);
+        let mut client = lock(&self.inner.config).oauth_client(name);
+        if let Some((_, secret @ None)) = client.as_mut() {
+            *secret = self
+                .inner
+                .tokens
+                .load(&oauth_client_key(name))
+                .await
+                .ok()
+                .flatten();
+        }
         let agent = self.inner.agent.clone();
         let open = move |u: &str| agent.open_url(u);
         if let Some(log) = lock(&self.inner.slots).get(name).map(|s| s.log.clone()) {
@@ -565,6 +731,7 @@ impl McpManager {
                 url: &config.url,
                 challenge: challenge.as_deref(),
                 client,
+                cimd: Some(oauth::CimdClient::oxide()),
                 timeout: Duration::from_secs(300),
             },
             &open,
@@ -572,7 +739,15 @@ impl McpManager {
         .await;
         if let Some(log) = lock(&self.inner.slots).get(name).map(|s| s.log.clone()) {
             match &result {
-                Ok(()) => log.oxide("signed in"),
+                Ok(kind) => log.oxide(&format!(
+                    "signed in ({})",
+                    match kind {
+                        oauth::ClientKind::PreRegistered => "with the client ID set for it",
+                        oauth::ClientKind::MetadataDocument =>
+                            "as Oxide's client metadata document",
+                        oauth::ClientKind::Registered => "after registering Oxide",
+                    }
+                )),
                 Err(e) => log.oxide(&format!("sign-in failed: {e}")),
             }
         }
@@ -661,13 +836,17 @@ impl Inner {
                 McpTransport::Stdio,
                 ext.as_ref().map(|e| e.summary.clone()).unwrap_or_default(),
             ),
-            Some(c) if c.transport == McpTransport::Http => (McpTransport::Http, c.url.clone()),
+            Some(c) if c.transport == McpTransport::Http => {
+                (McpTransport::Http, crate::registry::mask_secrets(&c.url))
+            }
             Some(c) => (
                 McpTransport::Stdio,
-                std::iter::once(c.command.as_str())
-                    .chain(c.args.iter().map(String::as_str))
-                    .collect::<Vec<_>>()
-                    .join(" "),
+                crate::registry::mask_secrets(
+                    &std::iter::once(c.command.as_str())
+                        .chain(c.args.iter().map(String::as_str))
+                        .collect::<Vec<_>>()
+                        .join(" "),
+                ),
             ),
             None => (McpTransport::Stdio, String::new()),
         };
@@ -1092,11 +1271,13 @@ async fn connect_server(
     generation: u64,
 ) -> Result<Arc<McpClient>, McpError> {
     let (tx, rx) = mpsc::unbounded_channel();
+    let config = &with_secrets(inner, name, config).await?;
+    let (command, args) = uvx_fallback(inner, &config.command, &config.args);
     let transport = match config.transport {
         McpTransport::Stdio => Transport::Stdio(StdioTransport::spawn(
             &ProcessSpec {
-                command: config.command.clone(),
-                args: config.args.clone(),
+                command,
+                args,
                 env: config.env.clone(),
                 cwd: lock(&inner.extensions)
                     .get(name)
@@ -1137,6 +1318,70 @@ async fn connect_server(
         ..inner.opts.connect.clone()
     };
     McpClient::connect(name, transport, rx, handler, opts).await
+}
+
+/// The keychain entry of a secret a server's config refers to (`${oxide-secret:<key>}`).
+pub fn secret_key(server: &str, key: &str) -> String {
+    format!("mcp-secret:{server}:{key}")
+}
+
+/// The keychain entry of a server's OAuth client secret.
+pub fn oauth_client_key(server: &str) -> String {
+    format!("mcp-oauth-client:{server}")
+}
+
+/// The config with its `${oxide-secret:…}` placeholders filled from the keychain.
+async fn with_secrets(
+    inner: &Arc<Inner>,
+    name: &str,
+    config: &McpServerConfig,
+) -> Result<McpServerConfig, McpError> {
+    let keys = crate::registry::secret_keys(config);
+    if keys.is_empty() {
+        return Ok(config.clone());
+    }
+    let mut out = config.clone();
+    for key in keys {
+        let value = inner
+            .tokens
+            .load(&secret_key(name, &key))
+            .await
+            .ok()
+            .flatten()
+            .ok_or_else(|| {
+                McpError::Config(format!(
+                    "a saved secret of this connector is missing ({key}); open it in Plugins and \
+                     enter it again"
+                ))
+            })?;
+        let mark = crate::registry::secret_placeholder(&key);
+        let fill = |s: &mut String| {
+            if s.contains(&mark) {
+                *s = s.replace(&mark, &value);
+            }
+        };
+        out.args.iter_mut().for_each(fill);
+        out.env.values_mut().for_each(fill);
+        out.headers.values_mut().for_each(fill);
+        fill(&mut out.url);
+    }
+    Ok(out)
+}
+
+/// `uvx …` runs as `<Oxide's uv> tool run …` when no `uvx` is installed.
+fn uvx_fallback(inner: &Inner, command: &str, args: &[String]) -> (String, Vec<String>) {
+    if command == "uvx" {
+        let uv = lock(&inner.uv).clone();
+        if let Some(uv) = uv {
+            let path = process::child_path(&BTreeMap::new());
+            if process::resolve_command("uvx", &path).is_err() {
+                let mut a = vec!["tool".to_owned(), "run".to_owned()];
+                a.extend(args.iter().cloned());
+                return (uv.to_string_lossy().into_owned(), a);
+            }
+        }
+    }
+    (command.to_owned(), args.to_vec())
 }
 
 async fn refresh_lists(inner: &Arc<Inner>, name: &str, generation: u64) {

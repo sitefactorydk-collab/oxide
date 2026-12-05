@@ -8,6 +8,7 @@ use oxide_agent::{
     McpTools, ModelRegistry, Scheduler, SchedulerSink, Skills, Tools, UtilityApps,
 };
 use oxide_bridge::{Bridge, BridgeSink};
+use oxide_mcp::registry::{self, Registry};
 use oxide_mcp::{Extensions, ManagerOptions, ManagerSink, McpManager};
 use oxide_pyenv::{BrowserAgents, BrowserSink, PythonConfig, PythonEnv, PythonSink};
 use oxide_sandbox::{SandboxSink, Sandboxes};
@@ -50,6 +51,9 @@ pub struct AppState {
     pub apps: Arc<AppRuntime>,
     /// The Utility App builder (Phase 21): drafts, checkpoints, the Preview bridge.
     pub builder: AppBuilder,
+    /// The MCP Registry, read for the connector catalogue (Phase 28b), cached in
+    /// `<data dir>/mcp-registry-cache.json`.
+    pub registry: Arc<Registry>,
 }
 
 /// Where Oxide looks for its `uv`: next to the app (the bundled sidecar), then the folder
@@ -166,8 +170,14 @@ impl AppState {
         let mut python_config = PythonConfig::new(data_dir.join("python"));
         python_config.uv_dirs = uv_dirs();
         let python = PythonEnv::new(python_config, python_sink);
-        // Python extensions run through the same uv.
+        // Python extensions, and `uvx` servers when no uvx is installed, run through the
+        // same uv.
         extensions.set_uv(python.find_uv());
+        mcp.set_uv(python.find_uv());
+        let registry = Arc::new(Registry::new(
+            registry::REGISTRY_URL,
+            Some(data_dir.join(registry::CACHE_FILE_NAME)),
+        )?);
         let sandboxes = Sandboxes::new(
             data_dir.join("sandboxes"),
             Some(dirs.logs.clone()),
@@ -253,6 +263,7 @@ impl AppState {
             generation,
             apps,
             builder,
+            registry,
         })
     }
 }

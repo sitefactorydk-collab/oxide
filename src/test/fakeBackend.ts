@@ -61,6 +61,7 @@ import { fakeInsightCommands, resetFakeInsights } from "./fakeInsights";
 import { fakeGenerationCommands, resetFakeGeneration } from "./fakeGeneration";
 import { fakeExtensionCommands, resetFakeExtensions } from "./fakeExtensions";
 import { fakeMcpCommands, fakeMcpState, resetFakeMcp, setMcpEmitter } from "./fakeMcp";
+import { fakeCatalogueCommands, resetFakeCatalogue } from "./fakeCatalogue";
 import { fakePluginCommands } from "./fakePlugins";
 import { fakePythonCommands, resetFakePython, setPythonEmitter } from "./fakePython";
 import { fakeSandboxCommands, resetFakeSandbox, setSandboxEmitter } from "./fakeSandbox";
@@ -337,6 +338,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     },
   };
   resetFakeMcp();
+  resetFakeCatalogue();
   resetFakeExtensions();
   resetFakePython();
   resetFakeSandbox();
@@ -884,6 +886,7 @@ export const fakeCommands: typeof RealCommands = {
   ...fakeScheduleCommands,
   // Built from the other fakes when called (fakeCommands exists by then).
   ...fakePluginCommands(() => fakeCommands),
+  ...fakeCatalogueCommands,
   ping: (name: string): Promise<PingResponse> =>
     Promise.resolve({
       message: `pong, ${name}`,

@@ -5,11 +5,13 @@ use std::time::Duration;
 
 use futures_util::future::BoxFuture;
 use oxide_core::{
-    McpAnswer, McpAsk, McpContent, McpEvent, McpServerConfig, McpStatus, McpTransport,
+    McpAnswer, McpAsk, McpContent, McpEra, McpEvent, McpServerConfig, McpStatus, McpTransport,
+    RegistryOptionKind, RegistryPlan, RegistryRef,
 };
 use oxide_mcp::client::ConnectOptions;
 use oxide_mcp::config::CONFIG_FILE_NAME;
-use oxide_mcp::oauth::MemoryTokens;
+use oxide_mcp::oauth::{MemoryTokens, TokenStore};
+use oxide_mcp::registry::Built;
 use oxide_mcp::{ManagerOptions, ManagerSink, McpManager, UserAgent};
 use serde_json::{Value, json};
 
@@ -57,6 +59,7 @@ fn mock_entry(mode: &str) -> Value {
 struct Setup {
     manager: McpManager,
     sink: Arc<Sink>,
+    tokens: Arc<MemoryTokens>,
     _dir: tempfile::TempDir,
     path: std::path::PathBuf,
 }
@@ -71,12 +74,13 @@ async fn setup_with(config: Value, trust: bool) -> Setup {
     let path = dir.path().join(CONFIG_FILE_NAME);
     std::fs::write(&path, config.to_string()).expect("write");
     let sink = Arc::new(Sink::default());
+    let tokens = Arc::new(MemoryTokens::default());
     let manager = McpManager::new(
         path.clone(),
         Some(dir.path().join("logs")),
         sink.clone(),
         Arc::new(Agent),
-        Arc::new(MemoryTokens::default()),
+        tokens.clone(),
         ManagerOptions {
             connect: ConnectOptions {
                 probe_timeout: Duration::from_secs(5),
@@ -94,6 +98,7 @@ async fn setup_with(config: Value, trust: bool) -> Setup {
     Setup {
         manager,
         sink,
+        tokens,
         _dir: dir,
         path,
     }
@@ -416,4 +421,144 @@ async fn new_or_changed_local_commands_wait_until_trusted() {
     let text = std::fs::read_to_string(s._dir.path().join("mcp-trust.json")).expect("file");
     assert!(text.contains("\"added\""));
     assert!(!text.contains("legacy"));
+}
+
+fn registry_built(name: &str, secret: Option<&str>) -> Built {
+    Built {
+        config: McpServerConfig {
+            name: name.into(),
+            transport: McpTransport::Stdio,
+            command: MOCK.into(),
+            // The mock's mode comes from a secret argument: "legacy" shows it was filled in.
+            args: vec!["${oxide-secret:arg:package:0}".into()],
+            env: Default::default(),
+            url: String::new(),
+            headers: Default::default(),
+            enabled: true,
+        },
+        secrets: secret
+            .map(|v| [("arg:package:0".to_owned(), v.to_owned())].into())
+            .unwrap_or_default(),
+        values: Default::default(),
+        plan: RegistryPlan {
+            name: name.into(),
+            kind: RegistryOptionKind::Npm,
+            command_line: None,
+            env: vec![],
+            url: None,
+            headers: vec![],
+            secrets: vec![],
+            needs_consent: true,
+            missing: vec![],
+        },
+    }
+}
+
+fn reference(version: &str) -> RegistryRef {
+    RegistryRef {
+        name: "io.github.someone/mock".into(),
+        version: version.into(),
+        option: "package:0".into(),
+        values: Default::default(),
+    }
+}
+
+#[tokio::test]
+async fn registry_servers_ask_first_and_keep_secrets_in_the_keychain() {
+    let s = setup_with(json!({"mcpServers": {}}), true).await;
+    let m = &s.manager;
+    let key = |server: &str| oxide_mcp::manager::secret_key(server, "arg:package:0");
+
+    // Added without the user's go-ahead: it waits for Trust and start.
+    m.save_registry_server(
+        registry_built("reg", Some("legacy")),
+        reference("1.0.0"),
+        None,
+        false,
+    )
+    .await
+    .expect("adds");
+    assert!(
+        wait_status(m, "reg", McpStatus::NeedsTrust).await,
+        "{:?}",
+        m.state("reg")
+    );
+    let file = std::fs::read_to_string(&s.path).expect("config");
+    assert!(
+        !file.contains("legacy"),
+        "the secret isn't in the config: {file}"
+    );
+    assert!(file.contains("io.github.someone/mock"), "{file}");
+    assert_eq!(
+        m.config_snapshot().registry_ref("reg").map(|r| r.version),
+        Some("1.0.0".into())
+    );
+    assert_eq!(m.saved_secrets("reg").await, ["arg:package:0"]);
+
+    // Trusted: it starts with the secret filled in.
+    m.trust("reg").expect("trust");
+    assert!(
+        wait_status(m, "reg", McpStatus::Running).await,
+        "{:?}",
+        m.state("reg")
+    );
+    assert_eq!(m.state("reg").and_then(|st| st.era), Some(McpEra::Legacy));
+    assert!(!m.state("reg").expect("state").summary.contains("legacy"));
+
+    // An update under a new name keeps the saved secret and starts at once (the user saw
+    // the command); the old name's secret is gone.
+    m.save_registry_server(
+        registry_built("reg2", None),
+        reference("1.1.0"),
+        Some("reg".into()),
+        true,
+    )
+    .await
+    .expect("updates");
+    assert!(
+        wait_status(m, "reg2", McpStatus::Running).await,
+        "{:?}",
+        m.state("reg2")
+    );
+    assert_eq!(m.state("reg2").and_then(|st| st.era), Some(McpEra::Legacy));
+    assert!(m.state("reg").is_none());
+    assert_eq!(s.tokens.load(&key("reg")).await.expect("load"), None);
+    assert!(s.tokens.load(&key("reg2")).await.expect("load").is_some());
+    assert_eq!(
+        m.config_snapshot().registry_ref("reg2").map(|r| r.version),
+        Some("1.1.0".into())
+    );
+
+    // A name that's taken is refused.
+    let err = m
+        .save_registry_server(
+            registry_built("reg2", Some("x")),
+            reference("1"),
+            None,
+            true,
+        )
+        .await
+        .expect_err("taken");
+    assert!(err.to_string().contains("already"), "{err}");
+
+    // Removing it removes its secret.
+    m.remove_server("reg2").await.expect("removes");
+    assert_eq!(s.tokens.load(&key("reg2")).await.expect("load"), None);
+    m.shutdown().await;
+}
+
+#[tokio::test]
+async fn a_missing_secret_is_explained() {
+    let s = setup(
+        json!({"mcpServers": {"x": {"command": MOCK, "args": ["${oxide-secret:env:GONE}"]}}}),
+    )
+    .await;
+    assert!(wait_status(&s.manager, "x", McpStatus::Error).await);
+    let err = s
+        .manager
+        .state("x")
+        .and_then(|st| st.error)
+        .unwrap_or_default();
+    assert!(err.contains("secret") && err.contains("Plugins"), "{err}");
+    s.manager.shutdown().await;
 }

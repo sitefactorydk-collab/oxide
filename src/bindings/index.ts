@@ -782,6 +782,105 @@ async removePlugin(id: string) : Promise<Result<null, CommandError>> {
 }
 },
 /**
+ * The suggested servers, from the registry (or the saved copy when it can't be reached).
+ */
+async catalogueSuggested(refresh: boolean) : Promise<Result<CataloguePage, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_suggested", { refresh }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Searches the MCP Registry (an empty query lists everything), a page at a time.
+ */
+async catalogueSearch(query: string, cursor: string | null, refresh: boolean) : Promise<Result<CataloguePage, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_search", { query, cursor, refresh }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One registry server at a version (`latest` for the newest).
+ */
+async catalogueServer(name: string, version: string) : Promise<Result<CatalogueItem, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_server", { name, version }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What adding a server will do: the exact command (secrets hidden) or URL, and what's still
+ * missing. Shown before anything is saved.
+ */
+async cataloguePlan(add: RegistryAdd) : Promise<Result<RegistryPlan, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_plan", { add }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Adds the server (or replaces `add.replace` with it). Local servers start only when
+ * `add.start` says the user saw the command and chose to run it; otherwise they wait for
+ * **Trust and start** on the Plugins page.
+ */
+async catalogueAdd(add: RegistryAdd) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_add", { add }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * A connector added from the registry: where it came from and which secrets are saved, for
+ * its settings and update dialog.
+ */
+async catalogueConnector(server: string) : Promise<Result<RegistryConnector, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_connector", { server }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Connectors from the registry that have a newer version there.
+ */
+async catalogueUpdates(refresh: boolean) : Promise<Result<RegistryUpdate[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("catalogue_updates", { refresh }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The OAuth client ID set for a remote server, if any.
+ */
+async mcpOauthClient(name: string) : Promise<string | null> {
+    return await TAURI_INVOKE("mcp_oauth_client", { name });
+},
+/**
+ * Sets the OAuth client a remote server signs in with (for services that don't let apps
+ * register themselves); empty clears it. The secret is kept in the keychain.
+ */
+async mcpSetOauthClient(name: string, clientId: string | null, clientSecret: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("mcp_set_oauth_client", { name, clientId, clientSecret }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Answers a tool call that waits for approval. Returns whether it was still waiting.
  */
 async answerToolApproval(conversationId: string, toolUseId: string, decision: ApprovalDecision) : Promise<Result<boolean, CommandError>> {
@@ -2843,6 +2942,42 @@ export type BrowserStep =
  */
 "chromium"
 /**
+ * A card in the catalogue.
+ */
+export type CatalogueItem = { server: RegistryServer; 
+/**
+ * Set for servers on Oxide's suggested list.
+ */
+suggested: CatalogueNote | null; 
+/**
+ * Local names of connectors added from this registry server.
+ */
+addedAs: string[] }
+/**
+ * Why Oxide suggests a server (`crates/oxide-mcp/catalogue.json`).
+ */
+export type CatalogueNote = { category: string; why: string }
+/**
+ * A page of the catalogue (the suggested list, or registry results).
+ */
+export type CataloguePage = { items: CatalogueItem[]; 
+/**
+ * Pass back to get the next page (registry results only).
+ */
+nextCursor: string | null; 
+/**
+ * Some or all of it came from the saved copy because the registry couldn't be reached.
+ */
+offline: boolean; 
+/**
+ * When the oldest part of it was fetched from the registry.
+ */
+fetchedAt: number | null; 
+/**
+ * Suggested servers that couldn't be loaded (offline with nothing saved).
+ */
+missing: string[] }
+/**
  * A folder the user gave a chat. Its file tools can only reach paths inside it.
  */
 export type ChatFolder = { 
@@ -4350,7 +4485,11 @@ canToggle: boolean;
 /**
  * It can be removed here (built-in tools can't).
  */
-removable: boolean }
+removable: boolean; 
+/**
+ * A connector added from the MCP Registry: which server and version (Phase 28b).
+ */
+registry: RegistryRef | null }
 /**
  * What an entry is.
  */
@@ -4654,6 +4793,208 @@ export type PythonStep =
  * Thumbs up or down on a reply.
  */
 export type Rating = "good" | "bad"
+/**
+ * The form's answer: add (or update) a connector from the registry.
+ */
+export type RegistryAdd = { registryName: string; version: string; option: string; 
+/**
+ * The connector's name in Oxide.
+ */
+name: string; 
+/**
+ * Field key → value. A secret left empty on an update keeps the saved one.
+ */
+values: Partial<{ [key in string]: string }>; 
+/**
+ * Replaces this connector (an update or a change of settings).
+ */
+replace: string | null; 
+/**
+ * Local servers: the user saw the command and chose to run it (trusts it).
+ */
+start: boolean }
+/**
+ * A connector added from the registry, for its settings or update dialog.
+ */
+export type RegistryConnector = { 
+/**
+ * The connector's name in Oxide.
+ */
+server: string; reference: RegistryRef; 
+/**
+ * Secret field keys with a value in the keychain (the form may leave them empty).
+ */
+savedSecrets: string[] }
+/**
+ * One value the user is asked for before a server is added.
+ */
+export type RegistryField = { 
+/**
+ * Stable key within its option (`header:X-Key`, `url:tenant`, `env:API_KEY`,
+ * `arg:package:0`, `arg:runtime:1:source_path`); the form sends values under it.
+ */
+key: string; target: RegistryFieldTarget; 
+/**
+ * What the user sees (the variable's or header's name, an argument's flag).
+ */
+label: string; description: string; required: boolean; 
+/**
+ * Kept in the OS keychain, never in `oxide_config.json`.
+ */
+secret: boolean; default: string | null; 
+/**
+ * Allowed values, if the server lists them.
+ */
+choices: string[]; 
+/**
+ * `string`, `number`, `boolean` or `filepath`, as the registry says.
+ */
+format: string | null }
+/**
+ * Where a form value goes.
+ */
+export type RegistryFieldTarget = 
+/**
+ * An HTTP header of a remote server.
+ */
+"header" | 
+/**
+ * A `{variable}` in a remote server's URL.
+ */
+"urlVariable" | 
+/**
+ * An environment variable of a local server.
+ */
+"env" | 
+/**
+ * A command-line argument (or a `{variable}` inside one).
+ */
+"argument"
+/**
+ * One way to add a registry server: a remote or a package.
+ */
+export type RegistryOption = { 
+/**
+ * `remote:<index>` or `package:<index>` in the server's `server.json`.
+ */
+id: string; kind: RegistryOptionKind; 
+/**
+ * "Hosted · mcp.example.com", "npm · @scope/name 1.2.0".
+ */
+label: string; 
+/**
+ * The package or image name, or the remote's URL (with its `{variables}`).
+ */
+identifier: string; 
+/**
+ * Why Oxide can't add this one, for [`RegistryOptionKind::Unsupported`].
+ */
+whyNot: string | null; fields: RegistryField[] }
+/**
+ * One way to run a registry server.
+ */
+export type RegistryOptionKind = 
+/**
+ * A hosted server reached over Streamable HTTP (`remotes`).
+ */
+"remote" | 
+/**
+ * An npm package, run with `npx`.
+ */
+"npm" | 
+/**
+ * A PyPI package, run with `uvx` (Oxide's own uv when none is installed).
+ */
+"pypi" | 
+/**
+ * A container image, run with `docker run`.
+ */
+"oci" | 
+/**
+ * Something Oxide can't run from the catalogue (an `.mcpb`, NuGet, a legacy SSE
+ * remote, a package that serves HTTP); `whyNot` says what to do instead.
+ */
+"unsupported"
+/**
+ * What adding a server will do, shown before it is added (the consent step).
+ */
+export type RegistryPlan = { 
+/**
+ * The connector's name in Oxide.
+ */
+name: string; kind: RegistryOptionKind; 
+/**
+ * Local servers: the exact command line, secrets shown as `••••`.
+ */
+commandLine: string | null; 
+/**
+ * Environment variables it gets (names only).
+ */
+env: string[]; 
+/**
+ * Remote servers: the URL.
+ */
+url: string | null; 
+/**
+ * Header names it sends.
+ */
+headers: string[]; 
+/**
+ * Values that go to the keychain (field labels).
+ */
+secrets: string[]; 
+/**
+ * A local server runs a program on this computer: ask before its first start.
+ */
+needsConsent: boolean; 
+/**
+ * Required values that are still empty (labels); nothing can be added until they're filled.
+ */
+missing: string[] }
+/**
+ * What a connector added from the registry remembers (`oxide.servers.<name>.registry`).
+ */
+export type RegistryRef = { 
+/**
+ * The registry name, e.g. `com.notion/mcp`.
+ */
+name: string; version: string; 
+/**
+ * The [`RegistryOption::id`] it was added with.
+ */
+option: string; 
+/**
+ * The form's values that aren't secret (secrets are in the keychain).
+ */
+values?: Partial<{ [key in string]: string }> }
+/**
+ * A server as the registry describes it.
+ */
+export type RegistryServer = { 
+/**
+ * Reverse-DNS name, e.g. `io.github.owner/server`.
+ */
+name: string; title: string | null; description: string; version: string; websiteUrl: string | null; repositoryUrl: string | null; 
+/**
+ * An `https:` icon from the server's metadata.
+ */
+icon: string | null; 
+/**
+ * `active`, `deprecated` or `deleted`.
+ */
+status: string; publishedAt: string | null; updatedAt: string | null; 
+/**
+ * Remotes first, then packages, as listed.
+ */
+options: RegistryOption[] }
+/**
+ * A connector from the registry with a newer version there.
+ */
+export type RegistryUpdate = { 
+/**
+ * The connector's name in Oxide.
+ */
+server: string; registryName: string; current: string; latest: string }
 /**
  * Who wrote a message.
  */

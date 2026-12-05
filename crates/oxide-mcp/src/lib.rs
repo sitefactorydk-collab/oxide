@@ -25,6 +25,7 @@ pub mod manager;
 pub mod oauth;
 pub mod process;
 pub mod protocol;
+pub mod registry;
 mod sse;
 pub mod transport;
 pub mod trust;

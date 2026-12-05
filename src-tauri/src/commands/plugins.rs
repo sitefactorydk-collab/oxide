@@ -29,6 +29,12 @@ pub async fn list_plugins(state: State<'_, AppState>) -> CmdResult<Vec<PluginEnt
     let skills = skills_blocking(&state, |s| Ok(s.list())).await?;
     let settings = state.store.app_settings().await?;
     let chrome = state.chrome.status();
+    let registry: BTreeMap<_, _> = state
+        .mcp
+        .config_snapshot()
+        .registry_refs()
+        .into_iter()
+        .collect();
     Ok(plugins::build(&PluginSources {
         servers: &servers,
         tool_names: &tool_names,
@@ -37,6 +43,7 @@ pub async fn list_plugins(state: State<'_, AppState>) -> CmdResult<Vec<PluginEnt
         settings: &settings,
         chrome: &chrome,
         computer_supported: state.computer.is_some(),
+        registry: &registry,
     }))
 }
 

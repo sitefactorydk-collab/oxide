@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 
 use oxide_core::{
     AppSettings, ChromeStatus, Extension, ExtensionStatus, McpServerState, McpStatus, McpTransport,
-    PluginEntry, PluginKind, PluginSource, PluginStatus, Skill, WebSearchProvider,
+    PluginEntry, PluginKind, PluginSource, PluginStatus, RegistryRef, Skill, WebSearchProvider,
 };
 
 /// Everything the list is built from.
@@ -21,6 +21,8 @@ pub struct PluginSources<'a> {
     pub chrome: &'a ChromeStatus,
     /// This build can control the computer.
     pub computer_supported: bool,
+    /// Connectors added from the MCP Registry, by name.
+    pub registry: &'a BTreeMap<String, RegistryRef>,
 }
 
 /// Oxide's own tools on the page.
@@ -114,7 +116,9 @@ pub fn set_built_in(settings: &mut AppSettings, which: BuiltIn, on: bool) -> Res
 pub fn build(src: &PluginSources<'_>) -> Vec<PluginEntry> {
     let mut out = Vec::new();
     for s in src.servers.iter().filter(|s| s.extension.is_none()) {
-        out.push(connector(s, src.tool_names));
+        let mut entry = connector(s, src.tool_names);
+        entry.registry = src.registry.get(&s.name).cloned();
+        out.push(entry);
     }
     let mut extensions: Vec<&Extension> = src.extensions.iter().collect();
     extensions.sort_by_key(|e| display_name(e).to_lowercase());
@@ -207,6 +211,7 @@ fn connector(s: &McpServerState, names: &BTreeMap<String, Vec<String>>) -> Plugi
         folder: None,
         can_toggle: true,
         removable: true,
+        registry: None,
     }
 }
 
@@ -285,6 +290,7 @@ fn extension(
         folder: None,
         can_toggle: true,
         removable: true,
+        registry: None,
     }
 }
 
@@ -314,6 +320,7 @@ fn skill(s: &Skill) -> PluginEntry {
         folder: Some(s.folder.clone()),
         can_toggle: true,
         removable: true,
+        registry: None,
     }
 }
 
@@ -436,6 +443,7 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
         folder: None,
         can_toggle: which != BuiltIn::WebSearch,
         removable: false,
+        registry: None,
     }
 }
 

@@ -10,6 +10,7 @@ import type {
   Skill,
   commands as RealCommands,
 } from "@/bindings";
+import { fakeRegistryRef } from "./fakeCatalogue";
 
 /**
  * The Plugins page in the fake backend: the list is built from the other fakes (servers,
@@ -51,6 +52,7 @@ function base(id: string): Omit<PluginEntry, "kind" | "source" | "name" | "statu
     folder: null,
     canToggle: true,
     removable: true,
+    registry: null,
   };
 }
 
@@ -96,6 +98,7 @@ function connector(s: McpServerState, names: Map<string, string[]>): PluginEntry
     tools: running ? Math.max(s.tools, toolNames.length) : 0,
     toolNames,
     server: s.name,
+    registry: fakeRegistryRef(s.name),
   };
 }
 

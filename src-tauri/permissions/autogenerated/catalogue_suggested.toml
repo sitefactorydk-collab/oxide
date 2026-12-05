@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-catalogue-suggested"
+description = "Enables the catalogue_suggested command without any pre-configured scope."
+commands.allow = ["catalogue_suggested"]
+
+[[permission]]
+identifier = "deny-catalogue-suggested"
+description = "Denies the catalogue_suggested command without any pre-configured scope."
+commands.deny = ["catalogue_suggested"]

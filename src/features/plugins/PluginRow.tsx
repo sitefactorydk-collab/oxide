@@ -1,5 +1,7 @@
 import {
+  ArrowUpCircle,
   Ellipsis,
+  KeyRound,
   LogIn,
   Power,
   RotateCw,
@@ -9,7 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useState } from "react";
-import type { PluginEntry } from "@/bindings";
+import type { PluginEntry, RegistryUpdate } from "@/bindings";
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
 import { ConfigureDialog } from "@/features/extensions/ExtensionsSection";
 import { useExtensions } from "@/features/extensions/queries";
@@ -20,6 +22,7 @@ import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
+import { OauthClientDialog, RegistryConnectorDialog } from "./catalogue/ConnectorDialogs";
 import { idName, SOURCE_LABEL, statusDotClass, statusLabel, toolsLabel } from "./labels";
 import { PluginIcon } from "./PluginIcon";
 import { useRemovePlugin, useSetPluginEnabled } from "./queries";
@@ -39,10 +42,13 @@ export function PluginRow({
   entry,
   selected,
   attention,
+  update,
   onOpen,
 }: {
   entry: PluginEntry;
   selected: boolean;
+  /** A connector from the MCP Registry with a newer version there. */
+  update?: RegistryUpdate;
   /** Listed under "Needs attention": show the problem and its fix. */
   attention?: boolean;
   onOpen: () => void;
@@ -56,6 +62,9 @@ export function PluginRow({
   const { data: extensions } = useExtensions();
   const [configuring, setConfiguring] = useState(false);
   const [confirm, setConfirm] = useState(false);
+  /** The registry connector's dialog: its settings, or an update to this version. */
+  const [registryDialog, setRegistryDialog] = useState<{ version?: string } | null>(null);
+  const [oauth, setOauth] = useState(false);
   const server = entry.server ? servers.find((s) => s.name === entry.server) : undefined;
   const ext =
     entry.kind === "extension" ? extensions.find((e) => e.name === idName(entry.id)) : undefined;
@@ -167,6 +176,15 @@ export function PluginRow({
         </span>
       </button>
       {fix}
+      {update && !fix && (
+        <Button
+          label={`Update ${entry.name} to ${update.latest}`}
+          onClick={() => setRegistryDialog({ version: update.latest })}
+        >
+          <ArrowUpCircle />
+          Update
+        </Button>
+      )}
       {entry.canToggle ? (
         <Switch
           checked={entry.enabled}
@@ -193,6 +211,24 @@ export function PluginRow({
             <MenuItem onSelect={() => setConfiguring(true)}>
               <Settings2 />
               Configure…
+            </MenuItem>
+          )}
+          {entry.registry && (
+            <MenuItem onSelect={() => setRegistryDialog({})}>
+              <Settings2 />
+              Change settings…
+            </MenuItem>
+          )}
+          {update && (
+            <MenuItem onSelect={() => setRegistryDialog({ version: update.latest })}>
+              <ArrowUpCircle />
+              Update to {update.latest}…
+            </MenuItem>
+          )}
+          {entry.kind === "connector" && entry.source === "remote" && (
+            <MenuItem onSelect={() => setOauth(true)}>
+              <KeyRound />
+              OAuth client…
             </MenuItem>
           )}
           {entry.settings && (
@@ -231,6 +267,14 @@ export function PluginRow({
       {configuring && ext?.info && (
         <ConfigureDialog ext={ext} info={ext.info} onClose={() => setConfiguring(false)} />
       )}
+      {registryDialog && (
+        <RegistryConnectorDialog
+          server={entry.name}
+          version={registryDialog.version}
+          onClose={() => setRegistryDialog(null)}
+        />
+      )}
+      {oauth && <OauthClientDialog server={entry.name} onClose={() => setOauth(false)} />}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}

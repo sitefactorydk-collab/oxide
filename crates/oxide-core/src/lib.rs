@@ -28,6 +28,7 @@ pub mod project;
 pub mod provider;
 pub mod python;
 pub mod redact;
+pub mod registry;
 pub mod sandbox;
 pub mod schedule;
 pub mod settings;
@@ -98,6 +99,11 @@ pub use provider::{ProviderConfig, ProviderInput, ProviderKind, ProviderTestResu
 pub use python::{
     PYTHON_PACKAGES, PYTHON_VERSION, PythonPackage, PythonSettings, PythonState, PythonStatus,
     PythonStep, RUN_PYTHON,
+};
+pub use registry::{
+    CatalogueItem, CatalogueNote, CataloguePage, RegistryAdd, RegistryConnector, RegistryField,
+    RegistryFieldTarget, RegistryOption, RegistryOptionKind, RegistryPlan, RegistryRef,
+    RegistryServer, RegistryUpdate,
 };
 pub use sandbox::{
     ChatSandbox, DockerState, DockerStatus, SandboxChange, SandboxCommand, SandboxFile,

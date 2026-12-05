@@ -223,6 +223,24 @@ export function fakeMcpFail(name: string, error: string): void {
   if (s) setState({ ...s, status: "error", error, tools: 0, resources: 0, prompts: 0 });
 }
 
+/** Adds (or replaces `replace` with) a server, as the catalogue does; local ones wait for
+ * trust unless `start`. */
+export function fakeMcpAdd(cfg: McpServerConfig, start: boolean, replace: string | null): void {
+  if (replace && replace !== cfg.name) {
+    mcp.configs = mcp.configs.filter((c) => c.name !== replace);
+    mcp.states.delete(replace);
+    emit({ type: "removed", name: replace });
+  }
+  const i = mcp.configs.findIndex((c) => c.name === cfg.name);
+  if (i >= 0) mcp.configs[i] = cfg;
+  else mcp.configs.push(cfg);
+  const waits = cfg.transport === "stdio" && !start;
+  setState(
+    state(cfg, waits ? { status: "needsTrust", era: null, serverName: null } : { tools: 1 }),
+  );
+  if (start && cfg.transport === "stdio") mcp.trusted.push(cfg.name);
+}
+
 export function fakeMcpEmit(e: McpEvent): void {
   emit(e);
 }

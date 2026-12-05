@@ -28,7 +28,7 @@ use std::time::{Duration, SystemTime};
 
 use oxide_core::{
     ExtensionValue, ImportCandidate, ImportPreview, ImportStatus, McpConfigFile, McpServerConfig,
-    McpTransport, Timestamp,
+    McpTransport, RegistryRef, Timestamp,
 };
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
@@ -197,6 +197,77 @@ impl OxideConfig {
         } else {
             oxide.insert("disabledServers".into(), json!(disabled));
         }
+    }
+
+    /// The Oxide-only settings of a server (`oxide.servers.<name>`), created if needed.
+    fn server_extras_mut(&mut self, name: &str) -> &mut Map<String, Value> {
+        let servers = object_at(self.oxide_mut(), "servers");
+        object_at(servers, name)
+    }
+
+    /// Drops `oxide.servers.<name>` (and `oxide.servers`) when it has nothing left.
+    fn tidy_server_extras(&mut self, name: &str) {
+        let oxide = self.oxide_mut();
+        if let Some(Value::Object(servers)) = oxide.get_mut("servers") {
+            if servers
+                .get(name)
+                .and_then(Value::as_object)
+                .is_some_and(Map::is_empty)
+            {
+                servers.remove(name);
+            }
+            if servers.is_empty() {
+                oxide.remove("servers");
+            }
+        }
+    }
+
+    /// Where a connector added from the MCP Registry came from (`oxide.servers.<name>.registry`).
+    pub fn registry_ref(&self, name: &str) -> Option<RegistryRef> {
+        let v = self
+            .root
+            .get("oxide")?
+            .get("servers")?
+            .get(name)?
+            .get("registry")?;
+        serde_json::from_value(v.clone()).ok()
+    }
+
+    /// Every connector added from the registry, in config order.
+    pub fn registry_refs(&self) -> Vec<(String, RegistryRef)> {
+        self.names()
+            .into_iter()
+            .filter_map(|n| self.registry_ref(&n).map(|r| (n, r)))
+            .collect()
+    }
+
+    pub fn set_registry_ref(&mut self, name: &str, reference: Option<&RegistryRef>) {
+        match reference {
+            Some(r) => {
+                let v = serde_json::to_value(r).unwrap_or(Value::Null);
+                self.server_extras_mut(name).insert("registry".into(), v);
+            }
+            None => {
+                self.server_extras_mut(name).remove("registry");
+                self.tidy_server_extras(name);
+            }
+        }
+    }
+
+    /// Sets or clears a server's pre-registered OAuth client ID (its secret, if any, is
+    /// kept in the keychain by the manager).
+    pub fn set_oauth_client_id(&mut self, name: &str, client_id: Option<&str>) {
+        let extras = self.server_extras_mut(name);
+        match client_id.map(str::trim).filter(|c| !c.is_empty()) {
+            Some(id) => {
+                extras.insert("oauthClientId".into(), json!(id));
+            }
+            None => {
+                extras.remove("oauthClientId");
+                extras.remove("oauthClientSecret");
+            }
+        }
+        self.tidy_server_extras(name);
     }
 
     /// A pre-registered OAuth client for a server (`oxide.servers.<name>.oauthClientId`).
@@ -721,6 +792,52 @@ mod tests {
         ));
         assert!(cfg.remove("c"));
         assert!(!cfg.remove("c"));
+    }
+
+    #[test]
+    fn registry_refs_and_oauth_clients_live_under_oxide() {
+        let mut cfg = OxideConfig::default();
+        cfg.upsert(&stdio("a", "npx"), None).expect("adds");
+        let r = RegistryRef {
+            name: "io.github.x/a".into(),
+            version: "1.0.0".into(),
+            option: "package:0".into(),
+            values: [("env:MODE".to_owned(), "fast".to_owned())].into(),
+        };
+        cfg.set_registry_ref("a", Some(&r));
+        cfg.set_oauth_client_id("a", Some(" cid "));
+        assert_eq!(cfg.registry_ref("a"), Some(r.clone()));
+        assert_eq!(cfg.oauth_client("a"), Some(("cid".into(), None)));
+        let text = cfg.to_text();
+        let v: Value = serde_json::from_str(&text).expect("json");
+        assert!(
+            v["mcpServers"]["a"].get("registry").is_none(),
+            "never inside an entry"
+        );
+        assert_eq!(v["oxide"]["servers"]["a"]["registry"]["version"], "1.0.0");
+
+        // Renaming takes them along; clearing both leaves nothing behind.
+        cfg.upsert(&stdio("b", "npx"), Some("a")).expect("renames");
+        assert_eq!(cfg.registry_refs(), vec![("b".to_owned(), r)]);
+        cfg.set_oauth_client_id("b", None);
+        cfg.set_registry_ref("b", None);
+        assert!(
+            cfg.root
+                .get("oxide")
+                .and_then(|o| o.get("servers"))
+                .is_none()
+        );
+        cfg.set_registry_ref(
+            "b",
+            Some(&RegistryRef {
+                name: "n".into(),
+                version: "1".into(),
+                option: "remote:0".into(),
+                values: Default::default(),
+            }),
+        );
+        cfg.remove("b");
+        assert!(cfg.registry_ref("b").is_none());
     }
 
     #[test]

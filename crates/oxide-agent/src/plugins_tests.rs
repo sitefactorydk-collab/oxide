@@ -99,6 +99,7 @@ struct Fixture {
     settings: AppSettings,
     chrome: ChromeStatus,
     computer_supported: bool,
+    registry: BTreeMap<String, oxide_core::RegistryRef>,
 }
 
 impl Fixture {
@@ -111,6 +112,7 @@ impl Fixture {
             settings: AppSettings::default(),
             chrome: ChromeStatus::default(),
             computer_supported: true,
+            registry: BTreeMap::new(),
         }
     }
 
@@ -123,6 +125,7 @@ impl Fixture {
             settings: &self.settings,
             chrome: &self.chrome,
             computer_supported: self.computer_supported,
+            registry: &self.registry,
         })
     }
 }
@@ -443,4 +446,23 @@ fn skill_entry(skills: &Skills, folder: &str) -> PluginEntry {
     let mut f = Fixture::new();
     f.skills = skills.list();
     find(&f.build(), &format!("skill:{folder}")).clone()
+}
+
+#[test]
+fn connectors_from_the_registry_say_so() {
+    let mut f = Fixture::new();
+    f.servers = vec![
+        server("docs", McpTransport::Http, McpStatus::Running),
+        server("mine", McpTransport::Stdio, McpStatus::Running),
+    ];
+    let r = oxide_core::RegistryRef {
+        name: "com.microsoft/microsoft-learn-mcp".into(),
+        version: "1.0.0".into(),
+        option: "remote:0".into(),
+        values: BTreeMap::new(),
+    };
+    f.registry.insert("docs".into(), r.clone());
+    let list = f.build();
+    assert_eq!(find(&list, "connector:docs").registry, Some(r));
+    assert_eq!(find(&list, "connector:mine").registry, None);
 }

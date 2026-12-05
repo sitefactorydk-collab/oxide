@@ -5,6 +5,8 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
+use crate::RegistryRef;
+
 /// What an entry is.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -98,6 +100,8 @@ pub struct PluginEntry {
     pub can_toggle: bool,
     /// It can be removed here (built-in tools can't).
     pub removable: bool,
+    /// A connector added from the MCP Registry: which server and version (Phase 28b).
+    pub registry: Option<RegistryRef>,
 }
 
 impl PluginEntry {

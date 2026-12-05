@@ -1,6 +1,7 @@
 import {
   Download,
   FilePlus2,
+  LayoutGrid,
   FolderPlus,
   MessageSquarePlus,
   PenLine,
@@ -26,6 +27,11 @@ export function AddMenu({ flows }: { flows: AddFlows }) {
         </button>
       </MenuTrigger>
       <MenuContent align="end" className="min-w-[260px]">
+        <MenuItem onSelect={flows.browse}>
+          <LayoutGrid />
+          Browse connectors…
+        </MenuItem>
+        <MenuSeparator />
         <MenuItem onSelect={flows.upload}>
           <Upload />
           Upload a file…

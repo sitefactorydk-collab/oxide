@@ -6,6 +6,7 @@ pub mod artifacts;
 pub mod attachments;
 pub mod browser;
 pub mod builder;
+pub mod catalogue;
 pub mod chats;
 pub mod chrome;
 pub mod computer;

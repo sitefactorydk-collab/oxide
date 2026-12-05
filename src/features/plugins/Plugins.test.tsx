@@ -218,6 +218,7 @@ describe("plugin filters", () => {
     folder: null,
     canToggle: true,
     removable: true,
+    registry: null,
     ...over,
   });
   const all = [

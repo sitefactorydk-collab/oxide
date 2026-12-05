@@ -1,0 +1,75 @@
+{
+  "note": "Oxide's suggested connectors (Phase 28b): registry names from registry.modelcontextprotocol.io, checked by hand on 2026-12-05. Shown first on the Plugins page's catalogue; everything else is under Browse the MCP Registry.",
+  "servers": [
+    {
+      "name": "com.microsoft/microsoft-learn-mcp",
+      "category": "Docs and search",
+      "why": "Searches Microsoft's documentation. Hosted, no account needed."
+    },
+    {
+      "name": "io.github.upstash/context7",
+      "category": "Docs and search",
+      "why": "Current documentation and code examples for libraries, so models don't guess at APIs."
+    },
+    {
+      "name": "com.notion/mcp",
+      "category": "Work apps",
+      "why": "Notion's own server: read and edit pages and databases after signing in."
+    },
+    {
+      "name": "app.linear/linear",
+      "category": "Work apps",
+      "why": "Linear's own server: issues, projects and comments after signing in."
+    },
+    {
+      "name": "com.atlassian/atlassian-mcp-server",
+      "category": "Work apps",
+      "why": "Atlassian's own server for Jira and Confluence, with sign-in."
+    },
+    {
+      "name": "io.github.github/github-mcp-server",
+      "category": "Development",
+      "why": "GitHub's own server: repositories, issues and pull requests."
+    },
+    {
+      "name": "io.github.microsoft/playwright-mcp",
+      "category": "Development",
+      "why": "Microsoft's Playwright server: drives a browser for testing web pages (needs Node.js)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-filesystem",
+      "category": "Reference servers",
+      "why": "Reads and writes files in the folders you name (needs Node.js)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-git",
+      "category": "Reference servers",
+      "why": "Reads and changes a Git repository (Python, run with uv)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-fetch",
+      "category": "Reference servers",
+      "why": "Fetches web pages as Markdown (Python, run with uv)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-time",
+      "category": "Reference servers",
+      "why": "The time and time-zone conversions (Python, run with uv)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-memory",
+      "category": "Reference servers",
+      "why": "A small knowledge graph models can keep notes in (needs Node.js)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-sequential-thinking",
+      "category": "Reference servers",
+      "why": "A tool for step-by-step reasoning (needs Node.js)."
+    },
+    {
+      "name": "io.github.modelcontextprotocol/server-everything",
+      "category": "Reference servers",
+      "why": "The protocol's test server: every MCP feature, for trying things out (needs Node.js)."
+    }
+  ]
+}

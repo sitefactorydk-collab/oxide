@@ -55,3 +55,12 @@ export function idName(id: string): string {
   const i = id.indexOf(":");
   return i < 0 ? id : id.slice(i + 1);
 }
+
+const TILES = ["bg-accent-soft text-accent", "bg-sunken text-fg-muted", "bg-active text-fg"];
+
+/** A letter tile's colours, picked from the name so each keeps its own. */
+export function tileOf(name: string): string {
+  let h = 0;
+  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
+  return TILES[h % TILES.length] ?? TILES[0] ?? "";
+}

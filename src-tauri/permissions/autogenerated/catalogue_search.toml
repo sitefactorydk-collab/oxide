@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-catalogue-search"
+description = "Enables the catalogue_search command without any pre-configured scope."
+commands.allow = ["catalogue_search"]
+
+[[permission]]
+identifier = "deny-catalogue-search"
+description = "Denies the catalogue_search command without any pre-configured scope."
+commands.deny = ["catalogue_search"]

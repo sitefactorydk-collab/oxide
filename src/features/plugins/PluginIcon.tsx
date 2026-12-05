@@ -8,6 +8,7 @@ import {
 } from "lucide-react";
 import type { PluginEntry } from "@/bindings";
 import { cn } from "@/lib/cn";
+import { tileOf } from "./labels";
 
 const BUILT_IN: Record<string, LucideIcon> = {
   chrome: PanelTop,
@@ -15,14 +16,6 @@ const BUILT_IN: Record<string, LucideIcon> = {
   computer: MonitorSmartphone,
   "web-search": Globe,
 };
-
-const TILES = ["bg-accent-soft text-accent", "bg-sunken text-fg-muted", "bg-active text-fg"];
-
-function tileOf(name: string): string {
-  let h = 0;
-  for (const c of name) h = (h * 31 + c.charCodeAt(0)) >>> 0;
-  return TILES[h % TILES.length] ?? TILES[0] ?? "";
-}
 
 /** An extension's own icon, a symbol for skills and built-in tools, else a letter tile. */
 export function PluginIcon({ entry, className }: { entry: PluginEntry; className?: string }) {

@@ -1,7 +1,7 @@
 import { AlertTriangle, Blocks, ListFilter, Search } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
-import type { PluginEntry } from "@/bindings";
+import type { PluginEntry, RegistryUpdate } from "@/bindings";
 import { PageHeader } from "@/components/PageHeader";
 import {
   MenuCheckboxItem,
@@ -21,6 +21,7 @@ import { skillSlug } from "@/features/tools/toolView";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { useAddFlows, type AddFlows } from "./addFlows";
+import { useRegistryUpdates } from "./catalogue/queries";
 import { AddMenu, DropHint } from "./AddMenu";
 import {
   applyFilter,
@@ -76,6 +77,13 @@ export function PluginsPage() {
   const attention = shown.filter(needsAttention);
   const rest = shown.filter((e) => !needsAttention(e));
   const current = list.find((e) => e.id === selected) ?? null;
+  // Connectors added from the MCP Registry: is there a newer version? (Cached for a day.)
+  const fromRegistry = list.some((e) => e.registry !== null);
+  const { data: updateList } = useRegistryUpdates(fromRegistry);
+  const updates = useMemo(
+    () => new Map((updateList ?? []).map((u) => [u.server, u])),
+    [updateList],
+  );
   const toggle = (id: string) => setSelected((s) => (s === id ? null : id));
 
   return (
@@ -152,6 +160,7 @@ export function PluginsPage() {
                     entries={attention}
                     selected={selected}
                     onOpen={toggle}
+                    updates={updates}
                     attention
                   />
                 </section>
@@ -171,6 +180,7 @@ export function PluginsPage() {
                     entries={rest}
                     selected={selected}
                     onOpen={toggle}
+                    updates={updates}
                   />
                 </section>
               )}
@@ -197,12 +207,14 @@ function PluginList({
   entries,
   selected,
   onOpen,
+  updates,
   attention,
 }: {
   label: string;
   entries: PluginEntry[];
   selected: string | null;
   onOpen: (id: string) => void;
+  updates: ReadonlyMap<string, RegistryUpdate>;
   attention?: boolean;
 }) {
   return (
@@ -219,6 +231,7 @@ function PluginList({
           entry={e}
           selected={selected === e.id}
           attention={attention}
+          update={e.kind === "connector" ? updates.get(e.name) : undefined}
           onOpen={() => onOpen(e.id)}
         />
       ))}
@@ -339,8 +352,12 @@ function NoConnectorsHint({ flows }: { flows: AddFlows }) {
       <p className="mt-1">
         Connectors are MCP servers: programs on your computer or services on the web that give
         models tools, like reading a database or a calendar.{" "}
+        <button type="button" className={link} onClick={flows.browse}>
+          Browse ready-made ones
+        </button>
+        {", "}
         <button type="button" className={link} onClick={flows.addConnector}>
-          Add one
+          add your own
         </button>
         {", "}
         <button type="button" className={link} onClick={flows.upload}>

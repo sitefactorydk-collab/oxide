@@ -3,8 +3,12 @@
 //! 1. A 401's `WWW-Authenticate` points at the protected resource metadata (RFC 9728), or it
 //!    is looked up at `/.well-known/oauth-protected-resource`.
 //! 2. The authorization server's metadata (RFC 8414 / OpenID discovery) gives its endpoints.
-//! 3. Oxide registers itself (dynamic client registration, RFC 7591) unless the config names
-//!    a pre-registered client (`oxide.servers.<name>.oauthClientId`).
+//! 3. Which client Oxide signs in as, in the 2026-07-28 spec's order: a pre-registered
+//!    client from the config (`oxide.servers.<name>.oauthClientId`); else Oxide's **Client ID
+//!    Metadata Document** (an HTTPS URL as the `client_id`, [`CimdClient`]) when the
+//!    authorization server says `client_id_metadata_document_supported`; else dynamic client
+//!    registration (RFC 7591, deprecated in 2026-07-28 but still common); else the user is
+//!    asked for a client ID.
 //! 4. The user signs in in the system browser; the code comes back to a loopback listener on
 //!    `127.0.0.1` (PKCE S256, `state`, and the `resource` indicator of RFC 8707).
 //! 5. Tokens are kept in the OS keychain and refreshed when they expire or are rejected.
@@ -26,6 +30,63 @@ use tokio::net::TcpListener;
 use crate::McpError;
 use crate::log::now_ms;
 use crate::transport::AuthProvider;
+
+/// Oxide's Client ID Metadata Document, published from the public repo
+/// (`docs/oauth/client-metadata.json` on GitHub Pages). A build can point elsewhere with
+/// `OXIDE_CLIENT_METADATA_URL`.
+pub const CLIENT_METADATA_URL: &str = match option_env!("OXIDE_CLIENT_METADATA_URL") {
+    Some(u) => u,
+    None => "https://sitefactorydk-collab.github.io/oxide/oauth/client-metadata.json",
+};
+
+/// The loopback ports listed as `redirect_uris` in the metadata document: an authorization
+/// server checks the redirect against them, so a CIMD sign-in listens on one of these.
+pub const CIMD_PORTS: [u16; 4] = [47852, 47853, 47854, 47855];
+
+/// Signing in as a client identified by a metadata document URL.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CimdClient {
+    /// The document's URL, which is the `client_id`.
+    pub url: String,
+    /// Loopback ports its `redirect_uris` allow.
+    pub ports: Vec<u16>,
+}
+
+impl CimdClient {
+    /// Oxide's own document.
+    pub fn oxide() -> Self {
+        Self {
+            url: CLIENT_METADATA_URL.to_owned(),
+            ports: CIMD_PORTS.to_vec(),
+        }
+    }
+}
+
+/// The metadata document for `url` with these ports (what `docs/oauth/client-metadata.json`
+/// holds for Oxide's own; a test checks the two agree).
+pub fn client_metadata(url: &str, ports: &[u16]) -> Value {
+    json!({
+        "client_id": url,
+        "client_name": "Oxide",
+        "client_uri": "https://github.com/sitefactorydk-collab/oxide",
+        "redirect_uris": ports
+            .iter()
+            .map(|p| format!("http://127.0.0.1:{p}/callback"))
+            .collect::<Vec<_>>(),
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "application_type": "native"
+    })
+}
+
+/// How Oxide identified itself in a sign-in (logged, and tested).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ClientKind {
+    PreRegistered,
+    MetadataDocument,
+    Registered,
+}
 
 /// Refresh this long before a token expires.
 const EXPIRY_MARGIN_MS: i64 = 60_000;
@@ -315,6 +376,8 @@ pub struct SignIn<'a> {
     pub challenge: Option<&'a str>,
     /// A pre-registered client (id, secret) from the config.
     pub client: Option<(String, Option<String>)>,
+    /// Oxide's Client ID Metadata Document, used where the server supports it.
+    pub cimd: Option<CimdClient>,
     /// How long to wait for the browser.
     pub timeout: Duration,
 }
@@ -325,7 +388,7 @@ pub async fn sign_in(
     store: &dyn TokenStore,
     req: SignIn<'_>,
     open: &(dyn Fn(&str) -> Result<(), String> + Send + Sync),
-) -> Result<(), McpError> {
+) -> Result<ClientKind, McpError> {
     let client = http()?;
     let resource = canonical_resource(req.url);
 
@@ -401,79 +464,84 @@ pub async fn sign_in(
         ));
     }
 
-    // 3. Loopback listener; reuse the previous port so an earlier registration still fits.
+    // 3. Which client, and a loopback listener its redirect URI allows.
     let previous: Option<OAuthRecord> = store
         .load(&token_key(req.server))
         .await
         .ok()
         .flatten()
         .and_then(|t| serde_json::from_str(&t).ok());
-    let previous_port = previous
+    let cimd_supported = meta
         .as_ref()
-        .filter(|p| p.issuer == issuer)
-        .and_then(|p| url::Url::parse(&p.redirect_uri).ok())
-        .and_then(|u| u.port());
-    let listener = match previous_port {
-        Some(port) => match TcpListener::bind(("127.0.0.1", port)).await {
-            Ok(l) => Ok(l),
-            Err(_) => TcpListener::bind(("127.0.0.1", 0)).await,
-        },
-        None => TcpListener::bind(("127.0.0.1", 0)).await,
-    }
-    .map_err(|e| McpError::Auth(format!("couldn't listen for the sign-in reply: {e}")))?;
-    let port = listener
-        .local_addr()
-        .map_err(|e| McpError::Auth(e.to_string()))?
-        .port();
-    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
-
-    // 4. Client registration.
-    let (client_id, client_secret) = if let Some(c) = req.client {
-        c
-    } else if let Some(p) = previous
-        .as_ref()
-        .filter(|p| p.issuer == issuer && p.redirect_uri == redirect_uri)
-    {
-        (p.client_id.clone(), p.client_secret.clone())
-    } else {
-        let Some(reg) = registration else {
-            return Err(McpError::Auth(format!(
-                "this server doesn't let apps register themselves. Ask its owner for an OAuth \
-                 client ID and add it to oxide_config.json under \"oxide\" → \"servers\" → \
-                 \"{}\" → \"oauthClientId\".",
-                req.server
-            )));
-        };
-        let mut body = json!({
-            "client_name": "Oxide",
-            "redirect_uris": [redirect_uri],
-            "grant_types": ["authorization_code", "refresh_token"],
-            "response_types": ["code"],
-            "token_endpoint_auth_method": "none",
-        });
-        if let Some(s) = &scope {
-            body["scope"] = json!(s);
+        .and_then(|m| m.get("client_id_metadata_document_supported"))
+        .and_then(Value::as_bool)
+        == Some(true);
+    let mut chosen: Option<(TcpListener, String, Option<String>, ClientKind)> = None;
+    if let Some((id, secret)) = req.client.clone() {
+        // A client the user registered: Oxide's fixed ports first, so the redirect address
+        // they registered (`http://127.0.0.1:47852/callback`) fits.
+        let mut listener = None;
+        for port in req.cimd.iter().flat_map(|c| c.ports.iter()) {
+            if let Ok(l) = TcpListener::bind(("127.0.0.1", *port)).await {
+                listener = Some(l);
+                break;
+            }
         }
-        let resp = client.post(&reg).json(&body).send().await?;
-        let status = resp.status();
-        let v: Value = resp.json().await.unwrap_or(Value::Null);
-        let id = v
-            .get("client_id")
-            .and_then(Value::as_str)
-            .filter(|_| status.is_success());
-        let Some(id) = id else {
-            return Err(McpError::Auth(format!(
-                "registering Oxide with the sign-in server failed (HTTP {})",
-                status.as_u16()
-            )));
+        let listener = match listener {
+            Some(l) => l,
+            None => bind_loopback(previous_port(previous.as_ref(), &issuer)).await?,
         };
-        (
-            id.to_owned(),
-            v.get("client_secret")
-                .and_then(Value::as_str)
-                .map(str::to_owned),
-        )
+        chosen = Some((listener, id, secret, ClientKind::PreRegistered));
+    } else if cimd_supported
+        && let Some(c) = &req.cimd
+        && published(&client, &c.url).await
+    {
+        for port in &c.ports {
+            if let Ok(l) = TcpListener::bind(("127.0.0.1", *port)).await {
+                chosen = Some((l, c.url.clone(), None, ClientKind::MetadataDocument));
+                break;
+            }
+        }
+        if chosen.is_none() {
+            tracing::info!(
+                "MCP sign-in for {}: Oxide's sign-in ports are busy; registering instead",
+                req.server
+            );
+        }
+    }
+    let (listener, client_id, client_secret, kind) = match chosen {
+        Some(c) => c,
+        None => {
+            // 4. Dynamic client registration (deprecated, kept for older servers); reuse the
+            // previous port so an earlier registration still fits.
+            let listener = bind_loopback(previous_port(previous.as_ref(), &issuer)).await?;
+            let redirect_uri = redirect_for(&listener)?;
+            let reused = previous
+                .as_ref()
+                .filter(|p| {
+                    p.issuer == issuer
+                        && p.redirect_uri == redirect_uri
+                        && !p.client_id.starts_with("https://")
+                })
+                .map(|p| (p.client_id.clone(), p.client_secret.clone()));
+            let (id, secret) = match reused {
+                Some(c) => c,
+                None => {
+                    let Some(reg) = registration else {
+                        return Err(McpError::Auth(format!(
+                            "this server doesn't let apps register themselves. Ask its owner \
+                             for an OAuth client ID (with the redirect address {redirect_uri}) \
+                             and enter it in Plugins: the connector's ⋯ menu → OAuth client…"
+                        )));
+                    };
+                    register(&client, &reg, &redirect_uri, scope.as_deref()).await?
+                }
+            };
+            (listener, id, secret, ClientKind::Registered)
+        }
     };
+    let redirect_uri = redirect_for(&listener)?;
+    tracing::info!("MCP sign-in for {}: client {kind:?}", req.server);
 
     // 5. Browser.
     let (verifier, challenge) = pkce_pair();
@@ -521,7 +589,95 @@ pub async fn sign_in(
         expires_at: tokens.expires_at,
         scope: tokens.scope.or(scope),
     };
-    save_record(store, req.server, &record).await
+    save_record(store, req.server, &record).await?;
+    Ok(kind)
+}
+
+/// Whether the metadata document at `url` is online and names itself: the authorization
+/// server fetches it, so a document that isn't there would fail the sign-in in the browser.
+async fn published(client: &reqwest::Client, url: &str) -> bool {
+    let ok = get_json(client, url)
+        .await
+        .and_then(|v| {
+            v.get("client_id")
+                .and_then(Value::as_str)
+                .map(str::to_owned)
+        })
+        .is_some_and(|id| id == url);
+    if !ok {
+        tracing::info!(
+            "Oxide's client metadata document isn't reachable at {url}; registering instead"
+        );
+    }
+    ok
+}
+
+/// The port of an earlier sign-in with the same authorization server.
+fn previous_port(previous: Option<&OAuthRecord>, issuer: &str) -> Option<u16> {
+    previous
+        .filter(|p| p.issuer == issuer)
+        .and_then(|p| url::Url::parse(&p.redirect_uri).ok())
+        .and_then(|u| u.port())
+}
+
+/// Listens on `127.0.0.1`: on `port` if it's free, else on any port.
+async fn bind_loopback(port: Option<u16>) -> Result<TcpListener, McpError> {
+    let first = match port {
+        Some(p) => TcpListener::bind(("127.0.0.1", p)).await.ok(),
+        None => None,
+    };
+    match first {
+        Some(l) => Ok(l),
+        None => TcpListener::bind(("127.0.0.1", 0)).await,
+    }
+    .map_err(|e| McpError::Auth(format!("couldn't listen for the sign-in reply: {e}")))
+}
+
+fn redirect_for(listener: &TcpListener) -> Result<String, McpError> {
+    let port = listener
+        .local_addr()
+        .map_err(|e| McpError::Auth(e.to_string()))?
+        .port();
+    Ok(format!("http://127.0.0.1:{port}/callback"))
+}
+
+/// Dynamic client registration (RFC 7591) as a native app.
+async fn register(
+    client: &reqwest::Client,
+    endpoint: &str,
+    redirect_uri: &str,
+    scope: Option<&str>,
+) -> Result<(String, Option<String>), McpError> {
+    let mut body = json!({
+        "client_name": "Oxide",
+        "redirect_uris": [redirect_uri],
+        "grant_types": ["authorization_code", "refresh_token"],
+        "response_types": ["code"],
+        "token_endpoint_auth_method": "none",
+        "application_type": "native",
+    });
+    if let Some(s) = scope {
+        body["scope"] = json!(s);
+    }
+    let resp = client.post(endpoint).json(&body).send().await?;
+    let status = resp.status();
+    let v: Value = resp.json().await.unwrap_or(Value::Null);
+    let id = v
+        .get("client_id")
+        .and_then(Value::as_str)
+        .filter(|_| status.is_success());
+    let Some(id) = id else {
+        return Err(McpError::Auth(format!(
+            "registering Oxide with the sign-in server failed (HTTP {})",
+            status.as_u16()
+        )));
+    };
+    Ok((
+        id.to_owned(),
+        v.get("client_secret")
+            .and_then(Value::as_str)
+            .map(str::to_owned),
+    ))
 }
 
 async fn save_record(
