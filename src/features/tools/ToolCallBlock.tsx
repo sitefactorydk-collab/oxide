@@ -432,7 +432,7 @@ export function ToolCallBlock({ call }: { call: ToolCallView }) {
   return <ToolLine call={call} />;
 }
 
-/** "Open in Settings": shows a skill a chat just saved in Settings → Skills. */
+/** "Open in Plugins": shows a skill a chat just saved on the Plugins page. */
 export function SavedSkillLink({ folder }: { folder: string }) {
   const openSettings = useOpenSettings();
   const focus = useSkillFocus((s) => s.focus);
@@ -448,7 +448,7 @@ export function SavedSkillLink({ folder }: { folder: string }) {
         className="inline-flex items-center gap-1.5 text-sm text-accent hover:underline"
       >
         <Sparkles aria-hidden className="size-3.5" />
-        Open {folder} in Settings → Skills
+        Open {folder} in Plugins
       </button>
     </div>
   );

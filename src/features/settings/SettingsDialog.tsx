@@ -2,8 +2,7 @@ import { PermissionsSection } from "@/features/tools/PermissionsSection";
 import { WebSearchSection } from "@/features/tools/WebSearchSection";
 import { MemorySection } from "@/features/memory/MemorySection";
 import { DesktopSection } from "@/features/desktop/DesktopSection";
-import { ExtensionsSection } from "@/features/extensions/ExtensionsSection";
-import { SkillsSection } from "@/features/extensions/SkillsSection";
+import { MovedToPlugins } from "@/features/plugins/MovedToPlugins";
 import { PythonSection } from "@/features/python/PythonSection";
 import { BrowserSection } from "@/features/browser/BrowserSection";
 import { ChromeSection } from "@/features/chrome/ChromeSection";
@@ -28,7 +27,6 @@ import { useNewChatModel } from "@/features/models/queries";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { type ChatFont, type ThemePref, useUi } from "@/stores/ui";
-import { ConnectorsSection } from "@/features/mcp/ConnectorsSection";
 import { DeveloperSection } from "@/features/mcp/DeveloperSection";
 import { ModelsSection } from "@/features/models/ModelsSection";
 import { ProvidersSection } from "@/features/providers/ProvidersSection";
@@ -137,7 +135,7 @@ function SectionBody({ section }: { section: SettingsSection }) {
     case "models":
       return <ModelsSection />;
     case "connectors":
-      return <ConnectorsSection />;
+      return <MovedToPlugins kind="connectors" what="Connectors" />;
     case "developer":
       return <DeveloperSection />;
     case "permissions":
@@ -149,9 +147,9 @@ function SectionBody({ section }: { section: SettingsSection }) {
     case "desktop":
       return <DesktopSection />;
     case "extensions":
-      return <ExtensionsSection />;
+      return <MovedToPlugins kind="extensions" what="Extensions" />;
     case "skills":
-      return <SkillsSection />;
+      return <MovedToPlugins kind="skills" what="Skills" />;
     case "advanced":
       return <PythonSection />;
     case "sandbox":

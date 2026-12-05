@@ -117,9 +117,7 @@ describe("models saving skills", () => {
       }),
     );
     expect(await within(live).findByText("Created skill")).toBeInTheDocument();
-    fireEvent.click(
-      within(live).getByRole("button", { name: "Open weekly-report in Settings → Skills" }),
-    );
+    fireEvent.click(within(live).getByRole("button", { name: "Open weekly-report in Plugins" }));
     const dialog = await screen.findByRole("dialog", { name: "weekly-report" });
     expect(within(dialog).getByLabelText("Instructions (Markdown)")).toHaveValue(
       "1. Read notes.md.",

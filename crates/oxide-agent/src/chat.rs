@@ -2132,11 +2132,11 @@ impl ChatService {
                 let state = if skill.enabled {
                     "New replies are offered it, and load_skill can read it now."
                 } else {
-                    "It's switched off in Settings → Skills, so models aren't offered it."
+                    "It's switched off in Plugins → Skills, so models aren't offered it."
                 };
                 ToolOutput {
                     content: vec![ContentBlock::text(format!(
-                        "{} the skill \"{}\" (SKILL.md{extra}, in the skills folder under                          {}/). {state} The user can view, edit, switch off or delete it in                          Settings → Skills.",
+                        "{} the skill \"{}\" (SKILL.md{extra}, in the skills folder under                          {}/). {state} The user can view, edit, switch off or delete it in                          Plugins → Skills.",
                         if is_new { "Created" } else { "Updated" },
                         skill.name,
                         skill.folder

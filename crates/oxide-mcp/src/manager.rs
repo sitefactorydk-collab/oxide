@@ -265,7 +265,7 @@ impl McpManager {
                 .map(|(_, c)| c.map_err(McpError::Config))
                 .unwrap_or_else(|| {
                     Err(McpError::Config(format!(
-                        "the extension \"{name}\" can't run yet; see Settings → Extensions"
+                        "the extension \"{name}\" can't run yet; see Plugins"
                     )))
                 });
         }
@@ -446,8 +446,7 @@ impl McpManager {
     pub async fn remove_server(&self, name: &str) -> Result<(), McpError> {
         if self.config_snapshot().is_extension(name) && !self.config_snapshot().has_server(name) {
             return Err(McpError::Config(
-                "this connector comes from an extension; uninstall it in Settings → Extensions"
-                    .into(),
+                "this connector comes from an extension; uninstall it in Plugins".into(),
             ));
         }
         self.edit(|c| {

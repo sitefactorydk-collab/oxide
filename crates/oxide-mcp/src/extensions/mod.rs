@@ -307,7 +307,7 @@ impl Extensions {
         if cfg.has_server(&name) {
             remove_dir(&staging).await;
             return Err(bad(format!(
-                "a connector called \"{name}\" is already set up in Settings → Connectors; \
+                "a connector called \"{name}\" is already set up in Plugins; \
                  rename or remove it first"
             )));
         }

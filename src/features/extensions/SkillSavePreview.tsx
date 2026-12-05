@@ -81,7 +81,7 @@ export function SkillSaveDetails({ preview }: { preview: SkillSavePreview }) {
       <p className="flex items-center gap-1.5 text-sm text-fg-muted">
         <Sparkles aria-hidden className="size-3.5 shrink-0 text-accent" />
         {preview.isNew
-          ? "A new skill in your skills folder. Later chats can load it; you can edit, switch off or delete it in Settings → Skills."
+          ? "A new skill in your skills folder. Later chats can load it; you can edit, switch off or delete it in Plugins → Skills."
           : "This changes the skill for every chat that uses it."}
       </p>
       {preview.notes.map((n) => (

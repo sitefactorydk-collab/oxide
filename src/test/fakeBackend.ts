@@ -61,6 +61,7 @@ import { fakeInsightCommands, resetFakeInsights } from "./fakeInsights";
 import { fakeGenerationCommands, resetFakeGeneration } from "./fakeGeneration";
 import { fakeExtensionCommands, resetFakeExtensions } from "./fakeExtensions";
 import { fakeMcpCommands, fakeMcpState, resetFakeMcp, setMcpEmitter } from "./fakeMcp";
+import { fakePluginCommands } from "./fakePlugins";
 import { fakePythonCommands, resetFakePython, setPythonEmitter } from "./fakePython";
 import { fakeSandboxCommands, resetFakeSandbox, setSandboxEmitter } from "./fakeSandbox";
 import {
@@ -881,6 +882,8 @@ export const fakeCommands: typeof RealCommands = {
   ...fakeAppCommands,
   ...fakeBuilderCommands,
   ...fakeScheduleCommands,
+  // Built from the other fakes when called (fakeCommands exists by then).
+  ...fakePluginCommands(() => fakeCommands),
   ping: (name: string): Promise<PingResponse> =>
     Promise.resolve({
       message: `pong, ${name}`,

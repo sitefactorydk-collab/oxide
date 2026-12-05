@@ -10,6 +10,7 @@ export const da: Catalog = {
   "nav.apps": "Værktøjsapps",
   "nav.artifacts": "Artefakter",
   "nav.scheduled": "Planlagt",
+  "nav.plugins": "Plugins",
   "nav.starred": "Stjernemarkeret",
   "nav.recents": "Seneste",
   "nav.noChats": "Ingen chats endnu",

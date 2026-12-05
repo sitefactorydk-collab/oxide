@@ -17,6 +17,7 @@ pub mod insights;
 pub mod mcp;
 pub mod memory;
 pub mod models;
+pub mod plugins;
 pub mod projects;
 pub mod providers;
 pub mod python;

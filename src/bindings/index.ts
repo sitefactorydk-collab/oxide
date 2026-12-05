@@ -747,6 +747,41 @@ async openSkillsFolder(folder: string | null) : Promise<Result<null, CommandErro
 }
 },
 /**
+ * Everything models can use: connectors (config order), extensions, skills, built-in tools.
+ */
+async listPlugins() : Promise<Result<PluginEntry[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_plugins") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Turns an entry on or off: a server's or extension's switch, a skill's, or a built-in
+ * tool's setting (saved and applied like Settings does).
+ */
+async setPluginEnabled(id: string, enabled: boolean) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_plugin_enabled", { id, enabled }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes a connector from the config, uninstalls an extension or deletes a skill. Built-in
+ * tools can only be turned off.
+ */
+async removePlugin(id: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_plugin", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Answers a tool call that waits for approval. Returns whether it was still waiting.
  */
 async answerToolApproval(conversationId: string, toolUseId: string, decision: ApprovalDecision) : Promise<Result<boolean, CommandError>> {
@@ -3981,7 +4016,7 @@ restarts: number;
 signedIn: boolean; 
 /**
  * The desktop extension this server comes from (its display name). Such servers are
- * managed in Settings → Extensions, not edited as config entries.
+ * managed in Plugins, not edited as config entries.
  */
 extension: string | null; 
 /**
@@ -4254,11 +4289,136 @@ export type PickKind =
 /**
  * Any file (a file setting of an extension).
  */
-"file"
+"file" | 
+/**
+ * Anything the Plugins page installs: a `.mcpb`, a zipped skill.
+ */
+"plugin"
 /**
  * Response of [`ping`]: proves the IPC round trip and the generated bindings work.
  */
 export type PingResponse = { message: string; appName: string; appVersion: string; coreVersion: string }
+/**
+ * One row of the Plugins page.
+ */
+export type PluginEntry = { 
+/**
+ * `connector:<name>`, `extension:<name>`, `skill:<folder>` or `builtIn:<which>`; pass it
+ * to `set_plugin_enabled` and `remove_plugin`.
+ */
+id: string; kind: PluginKind; source: PluginSource; name: string; 
+/**
+ * One line about it (an extension's or skill's description, a server's command or URL).
+ */
+description: string; enabled: boolean; status: PluginStatus; 
+/**
+ * A short note beside the status ("Connected: Chrome 142 on Windows").
+ */
+note: string | null; 
+/**
+ * Why it can't be used, written for users.
+ */
+problem: string | null; 
+/**
+ * Tools it gives models (0 when unknown, e.g. a server that isn't running).
+ */
+tools: number; 
+/**
+ * Their names, for search.
+ */
+toolNames: string[]; 
+/**
+ * An extension's own icon (a `data:` URL).
+ */
+icon: string | null; 
+/**
+ * The Settings section that holds its settings (built-in tools).
+ */
+settings: string | null; 
+/**
+ * The MCP server behind it (connectors and extensions).
+ */
+server: string | null; 
+/**
+ * A skill's folder.
+ */
+folder: string | null; 
+/**
+ * It has an on/off switch here (web search is set up in Settings instead).
+ */
+canToggle: boolean; 
+/**
+ * It can be removed here (built-in tools can't).
+ */
+removable: boolean }
+/**
+ * What an entry is.
+ */
+export type PluginKind = 
+/**
+ * An MCP server from the config file, local or remote.
+ */
+"connector" | 
+/**
+ * A desktop extension (`.mcpb`) and the server it runs.
+ */
+"extension" | "skill" | 
+/**
+ * One of Oxide's own tools (Chrome, the browser agent, computer use, web search).
+ */
+"builtIn"
+/**
+ * The small tag on a row: where an entry comes from.
+ */
+export type PluginSource = 
+/**
+ * A command run on this computer.
+ */
+"local" | 
+/**
+ * A server reached over HTTP.
+ */
+"remote" | "extension" | "skill" | 
+/**
+ * Comes with Oxide.
+ */
+"included"
+/**
+ * How an entry is doing, in the page's words.
+ */
+export type PluginStatus = 
+/**
+ * On and usable (a server is connected, a skill can be loaded).
+ */
+"ready" | 
+/**
+ * A server is starting or connecting.
+ */
+"starting" | 
+/**
+ * On, but waiting for something outside Oxide (Chrome isn't connected right now).
+ */
+"waiting" | 
+/**
+ * It can't be used; `problem` says why.
+ */
+"failed" | 
+/**
+ * A remote server wants the user to sign in.
+ */
+"needsSignIn" | 
+/**
+ * A local command waits until the user trusts it.
+ */
+"needsTrust" | 
+/**
+ * Something must be set up first (a required setting, pairing Chrome).
+ */
+"needsSetup" | 
+/**
+ * Turned off.
+ */
+"off"
 /**
  * A model's measured pointing, used to correct its coordinates.
  */

@@ -359,12 +359,12 @@ impl AppRuntime {
                         return Err(if all.iter().any(same) {
                             format!(
                                 "The skill “{n}” is turned off or can't be used. Check it in \
-                                 Settings → Skills."
+                                 Plugins → Skills."
                             )
                         } else if usable.is_empty() {
                             format!(
                                 "There's no skill called “{n}”: no skills are installed. Add \
-                                 one in Settings → Skills."
+                                 one in Plugins → Skills."
                             )
                         } else {
                             format!(

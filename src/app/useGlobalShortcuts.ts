@@ -33,6 +33,11 @@ export function useGlobalShortcuts(): void {
           ui.setShortcutsOpen(false);
           navigate("/new");
           break;
+        case "plugins":
+          ui.setSearchOpen(false);
+          ui.setShortcutsOpen(false);
+          navigate("/plugins");
+          break;
         case "settings":
           openSettings("general");
           break;

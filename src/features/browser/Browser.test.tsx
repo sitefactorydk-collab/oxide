@@ -71,9 +71,11 @@ describe("Settings → Browser", () => {
     await waitFor(() => expect(fakeState().settings.browser.ask).toBe(false));
   });
 
-  it("is a built-in connector with its own switch", async () => {
-    renderApp("/settings/connectors");
-    const card = await screen.findByRole("region", { name: "browser (built in)" });
+  it("is a built-in tool on the Plugins page, with its own switch", async () => {
+    renderApp("/plugins");
+    fireEvent.click(await screen.findByRole("button", { name: "Show Browser agent" }));
+    const panel = await screen.findByRole("complementary", { name: "Browser agent details" });
+    const card = await within(panel).findByRole("region", { name: "browser (built in)" });
     expect(card).toHaveTextContent("Off");
     fireEvent.click(within(card).getByRole("switch", { name: "Use browser" }));
     await waitFor(() => expect(fakeState().settings.browser.enabled).toBe(true));

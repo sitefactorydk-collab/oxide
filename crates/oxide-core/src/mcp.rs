@@ -110,7 +110,7 @@ pub struct McpServerState {
     /// Has a stored OAuth sign-in.
     pub signed_in: bool,
     /// The desktop extension this server comes from (its display name). Such servers are
-    /// managed in Settings → Extensions, not edited as config entries.
+    /// managed in Plugins, not edited as config entries.
     pub extension: Option<String>,
     /// With [`McpStatus::NeedsTrust`]: an earlier command line of this server was trusted
     /// and it has changed since.

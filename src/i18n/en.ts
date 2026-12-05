@@ -13,6 +13,7 @@ export const en = {
   "nav.apps": "Utility Apps",
   "nav.artifacts": "Artifacts",
   "nav.scheduled": "Scheduled",
+  "nav.plugins": "Plugins",
   "nav.starred": "Starred",
   "nav.recents": "Recents",
   "nav.noChats": "No chats yet",

@@ -11,18 +11,30 @@ import { renderApp } from "@/test/renderApp";
 import { missingRequired } from "./fields";
 import { isExtensionFile, useExtensionDrop } from "./store";
 
+async function addMenuItem(name: string) {
+  fireEvent.keyDown(await screen.findByRole("button", { name: "Add" }), { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  fireEvent.click(within(menu).getByRole("menuitem", { name }));
+}
+
 async function openInstall(path = "C:/Downloads/weather.mcpb") {
-  setPickedPaths("extension", [path]);
-  fireEvent.click(await screen.findByRole("button", { name: "Install extension…" }));
+  setPickedPaths("plugin", [path]);
+  await addMenuItem("Upload a file…");
   return screen.findByRole("dialog", { name: /Install Weather|Update Weather/ });
 }
 
-describe("Settings → Extensions", () => {
+/** Opens an entry's details on the Plugins page. */
+async function details(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `Show ${name}` }));
+  return screen.findByRole("complementary", { name: `${name} details` });
+}
+
+describe("Plugins → extensions", () => {
   it("installs a bundle with its settings, keeping the key out of the values", async () => {
-    renderApp("/settings/extensions");
-    expect(await screen.findByText("No extensions yet.")).toBeInTheDocument();
+    renderApp("/plugins?kind=extensions");
+    expect(await screen.findByText("Nothing to show.")).toBeInTheDocument();
     const dialog = await openInstall();
-    expect(fakeExtensionsState().picks).toEqual([{ kind: "extension", multiple: false }]);
+    expect(fakeExtensionsState().picks).toEqual([{ kind: "plugin", multiple: false }]);
     expect(within(dialog).getByText("Forecasts for any city")).toBeInTheDocument();
     expect(within(dialog).getByText(/Version 1\.0\.0 · by Ann Example/)).toBeInTheDocument();
     expect(within(dialog).getByText("forecast")).toBeInTheDocument();
@@ -56,13 +68,14 @@ describe("Settings → Extensions", () => {
     expect(ext?.secretsSet).toEqual(["api_key"]);
     expect(fakeExtensionsState().secrets.get("weather/api_key")).toBe("sk-abc");
 
-    const list = await screen.findByRole("list", { name: "Installed extensions" });
+    const panel = await details("Weather");
+    const list = await within(panel).findByRole("list", { name: "Installed extensions" });
     expect(within(list).getByText("Weather")).toBeInTheDocument();
     expect(within(list).getByText("1.0.0 · Ann Example")).toBeInTheDocument();
   });
 
   it("cancelling the install dialog discards the opened bundle", async () => {
-    renderApp("/settings/extensions");
+    renderApp("/plugins?kind=extensions");
     const dialog = await openInstall();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     await waitFor(() => expect(fakeExtensionsState().discarded).toEqual(["stage-1"]));
@@ -70,7 +83,7 @@ describe("Settings → Extensions", () => {
   });
 
   it("shows warnings, then configures, switches off and uninstalls", async () => {
-    renderApp("/settings/extensions");
+    renderApp("/plugins?kind=extensions");
     fakeBundle("C:/mac.mcpb", sampleExtensionInfo({ platforms: ["darwin"], fields: [] }));
     const dialog = await openInstall("C:/mac.mcpb");
     expect(within(dialog).getByRole("alert")).toHaveTextContent("made for macOS");
@@ -84,25 +97,28 @@ describe("Settings → Extensions", () => {
     expect(within(update).getByText(/Version 1\.0\.0 → 1\.0\.0/)).toBeInTheDocument();
     fireEvent.click(within(update).getByRole("button", { name: "Cancel" }));
 
-    const toggle = await screen.findByRole("switch", { name: "Turn Weather off" });
+    const panel = await details("Weather");
+    const toggle = await within(panel).findByRole("switch", { name: "Turn Weather off" });
     fireEvent.click(toggle);
     await waitFor(() => expect(fakeExtensionsState().installed[0]?.enabled).toBe(false));
 
-    fireEvent.click(screen.getByRole("button", { name: "Folder" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Folder" }));
     expect(fakeExtensionsState().opened).toEqual(["weather"]);
 
-    fireEvent.click(screen.getByRole("button", { name: "Uninstall" }));
+    fireEvent.click(within(panel).getByRole("button", { name: "Uninstall" }));
     const confirm = await screen.findByRole("dialog", { name: "Uninstall Weather?" });
     fireEvent.click(within(confirm).getByRole("button", { name: "Uninstall" }));
-    expect(await screen.findByText("No extensions yet.")).toBeInTheDocument();
+    expect(await screen.findByText("Nothing to show.")).toBeInTheDocument();
+    expect(screen.queryByRole("complementary", { name: "Weather details" })).toBeNull();
   });
 
   it("edits settings later, keeping a stored key unless it's retyped", async () => {
-    renderApp("/settings/extensions");
+    renderApp("/plugins?kind=extensions");
     const dialog = await openInstall();
     fireEvent.change(within(dialog).getByLabelText(/API key/), { target: { value: "first" } });
     fireEvent.click(within(dialog).getByRole("button", { name: "Install" }));
-    fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+    const panel = await details("Weather");
+    fireEvent.click(await within(panel).findByRole("button", { name: "Settings" }));
     const settings = await screen.findByRole("dialog", { name: "Weather settings" });
     const key = within(settings).getByLabelText(/API key/);
     expect(key).toHaveValue("");
@@ -117,7 +133,7 @@ describe("Settings → Extensions", () => {
 
   it("opens a bundle handed over by a drop", async () => {
     act(() => useExtensionDrop.getState().request("D:/drop/weather.mcpb"));
-    renderApp("/settings/extensions");
+    renderApp("/plugins?kind=extensions");
     expect(await screen.findByRole("dialog", { name: "Install Weather" })).toBeInTheDocument();
     expect(useExtensionDrop.getState().pending).toBeNull();
   });
@@ -133,11 +149,11 @@ describe("Settings → Extensions", () => {
   });
 });
 
-describe("Settings → Skills", () => {
+describe("Plugins → skills", () => {
   it("writes a skill, edits it, sets Always include, switches it off and removes it", async () => {
-    renderApp("/settings/skills");
+    renderApp("/plugins?kind=skills");
     expect(await screen.findByText("No skills yet.")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "New skill" }));
+    await addMenuItem("Write a skill…");
     const dialog = await screen.findByRole("dialog", { name: "New skill" });
     const create = within(dialog).getByRole("button", { name: "Create skill" });
     expect(create).toBeDisabled();
@@ -150,7 +166,8 @@ describe("Settings → Skills", () => {
     });
     fireEvent.click(create);
     expect(await screen.findByText("Created the skill “haiku-writer”.")).toBeInTheDocument();
-    const list = await screen.findByRole("list", { name: "Skills" });
+    const panel = await details("haiku-writer");
+    const list = await within(panel).findByRole("list", { name: "Skills" });
     expect(within(list).getByText("Use when the user asks for a haiku")).toBeInTheDocument();
 
     fireEvent.click(within(list).getByRole("button", { name: "View and edit" }));
@@ -183,24 +200,30 @@ describe("Settings → Skills", () => {
   });
 
   it("adds skills from a folder or zip and shows their files", async () => {
-    renderApp("/settings/skills");
+    renderApp("/plugins?kind=skills");
     fakeSkill("brand", "Our colours", "Teal.", ["colors.md"]);
-    setPickedPaths("skillArchive", ["C:/Downloads/pdf-tools.skill"]);
-    fireEvent.click(await screen.findByRole("button", { name: "Add .zip or .skill…" }));
+    setPickedPaths("plugin", ["C:/Downloads/pdf-tools.skill"]);
+    await addMenuItem("Upload a file…");
     expect(await screen.findByText("Added the skill “pdf-tools”.")).toBeInTheDocument();
-    const list = await screen.findByRole("list", { name: "Skills" });
-    expect(within(list).getByText("pdf-tools")).toBeInTheDocument();
-    expect(within(list).getByText("brand")).toBeInTheDocument();
+    const list = await screen.findByRole("list", { name: "Your plugins" });
+    expect(await within(list).findByRole("listitem", { name: "pdf-tools" })).toBeInTheDocument();
+    expect(await within(list).findByRole("listitem", { name: "brand" })).toBeInTheDocument();
 
     // The same one again is refused with the backend's reason.
     setPickedPaths("folder", ["C:/Downloads/pdf-tools"]);
-    fireEvent.click(screen.getByRole("button", { name: "Add folder…" }));
+    await addMenuItem("Add a skill folder…");
     expect(await screen.findByText(/already a skill called "pdf-tools"/)).toBeInTheDocument();
 
-    const brand = within(list).getByText("brand").closest("li") as HTMLElement;
-    expect(within(brand).getByText("+ 1 file")).toBeInTheDocument();
-    fireEvent.click(within(brand).getByRole("button", { name: "View and edit" }));
+    const panel = await details("brand");
+    const skills = await within(panel).findByRole("list", { name: "Skills" });
+    expect(within(skills).getByText("+ 1 file")).toBeInTheDocument();
+    fireEvent.click(within(skills).getByRole("button", { name: "View and edit" }));
     const dialog = await screen.findByRole("dialog", { name: "brand" });
     expect(within(dialog).getByText("colors.md")).toBeInTheDocument();
+  });
+
+  it("Settings → Skills and Extensions say where they went", async () => {
+    renderApp("/settings/extensions");
+    expect(await screen.findByText("Extensions moved to the Plugins page.")).toBeInTheDocument();
   });
 });

@@ -217,6 +217,12 @@ export function fakeMcpNeedsTrust(name: string, changed = false): void {
   if (s) setState({ ...s, status: "needsTrust", trustChanged: changed });
 }
 
+/** A server stops with an error (a wrong command, say). */
+export function fakeMcpFail(name: string, error: string): void {
+  const s = mcp.states.get(name);
+  if (s) setState({ ...s, status: "error", error, tools: 0, resources: 0, prompts: 0 });
+}
+
 export function fakeMcpEmit(e: McpEvent): void {
   emit(e);
 }

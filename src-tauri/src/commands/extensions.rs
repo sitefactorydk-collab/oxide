@@ -13,7 +13,7 @@ use tauri_plugin_opener::OpenerExt;
 use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
-fn invalid(e: String) -> CommandError {
+pub(crate) fn invalid(e: String) -> CommandError {
     let mut chars = e.chars();
     CommandError::Invalid(match chars.next() {
         Some(f) => f.to_uppercase().chain(chars).collect(),
@@ -33,6 +33,8 @@ pub enum PickKind {
     Folder,
     /// Any file (a file setting of an extension).
     File,
+    /// Anything the Plugins page installs: a `.mcpb`, a zipped skill.
+    Plugin,
 }
 
 /// Opens the system picker. Returns the chosen paths (empty if cancelled).
@@ -48,6 +50,9 @@ pub async fn pick_paths(app: AppHandle, kind: PickKind, multiple: bool) -> CmdRe
         PickKind::SkillArchive => dialog
             .set_title("Add a skill")
             .add_filter("Zipped skills", &["zip", "skill"]),
+        PickKind::Plugin => dialog
+            .set_title("Add a plugin")
+            .add_filter("Extensions and skills", &["mcpb", "dxt", "zip", "skill"]),
         PickKind::Folder => dialog.set_title("Choose a folder"),
         PickKind::File => dialog.set_title("Choose a file"),
     };
@@ -172,7 +177,7 @@ async fn open_dir(app: &AppHandle, dir: PathBuf) -> CmdResult<()> {
 
 // ----- Skills -----
 
-async fn skills_blocking<T: Send + 'static>(
+pub(crate) async fn skills_blocking<T: Send + 'static>(
     state: &State<'_, AppState>,
     f: impl FnOnce(&oxide_agent::Skills) -> Result<T, String> + Send + 'static,
 ) -> CmdResult<T> {

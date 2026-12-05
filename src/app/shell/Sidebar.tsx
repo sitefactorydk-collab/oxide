@@ -5,6 +5,7 @@ import {
   FolderClosed,
   LayoutGrid,
   MessagesSquare,
+  Plug,
   Plus,
   Search,
   Shapes,
@@ -70,6 +71,12 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
         <NavItem to="/apps" icon={LayoutGrid} label={t("nav.apps")} end={false} />
         <NavItem to="/artifacts" icon={Shapes} label={t("nav.artifacts")} />
         <NavItem to="/scheduled" icon={CalendarClock} label={t("nav.scheduled")} end={false} />
+        <NavItem
+          to="/plugins"
+          icon={Plug}
+          label={t("nav.plugins")}
+          shortcut={shortcutText("plugins")}
+        />
       </nav>
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2 pb-3">

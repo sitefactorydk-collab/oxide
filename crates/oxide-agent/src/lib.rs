@@ -33,6 +33,7 @@ pub mod knowledge;
 pub mod markdown_html;
 pub mod memory;
 mod permissions;
+pub mod plugins;
 mod registry;
 pub mod sampling;
 pub mod scheduler;

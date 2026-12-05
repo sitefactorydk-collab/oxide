@@ -1,14 +1,4 @@
-import {
-  ChevronDown,
-  ChevronRight,
-  Download,
-  FileJson,
-  LogIn,
-  LogOut,
-  Plus,
-  RotateCw,
-  ShieldCheck,
-} from "lucide-react";
+import { ChevronDown, ChevronRight, LogIn, LogOut, RotateCw, ShieldCheck } from "lucide-react";
 import { useId, useState } from "react";
 import type { McpServerConfig, McpServerState, McpTransport } from "@/bindings";
 import { useBrowserStatus } from "@/features/browser/queries";
@@ -24,11 +14,8 @@ import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
-import { ImportDialog } from "./ImportDialog";
 import {
-  useMcpConfig,
   useMcpServerConfig,
-  useMcpServers,
   useMcpSignIn,
   useMcpSignOut,
   useRemoveMcpServer,
@@ -42,76 +29,16 @@ import { ServerDetails } from "./ServerDetails";
 import { countsLabel, protocolLabel, STATUS_LABEL } from "./status";
 import { Button, FormRow, inputClass, StatusDot, Switch, textareaClass } from "./ui";
 
-/** Settings → Connectors: MCP servers, their status, tools, logs, and adding servers. */
-export function ConnectorsSection() {
-  const { data: servers, isPending } = useMcpServers();
-  const config = useMcpConfig();
+/** One server: status, sign-in, trust, restart, edit, its switch and (opened) its details. */
+export function ServerCard({
+  server,
+  defaultOpen = false,
+}: {
+  server: McpServerState;
+  defaultOpen?: boolean;
+}) {
   const openSettings = useOpenSettings();
-  const [adding, setAdding] = useState(false);
-  const [importing, setImporting] = useState(false);
-
-  return (
-    <div className="flex max-w-3xl flex-col gap-3">
-      <div className="mb-2 flex flex-wrap gap-2">
-        <Button onClick={() => setAdding(true)} disabled={adding}>
-          <Plus />
-          Add server
-        </Button>
-        <Button onClick={() => setImporting(true)}>
-          <Download />
-          Import from Claude desktop
-        </Button>
-        <Button onClick={() => openSettings("developer")}>
-          <FileJson />
-          Edit config
-        </Button>
-      </div>
-
-      {config.data?.error && (
-        <p role="alert" className="rounded-lg bg-danger-soft px-3 py-2 text-base text-fg">
-          The config file has a problem, so servers keep their last working settings:{" "}
-          {config.data.error}
-        </p>
-      )}
-
-      {adding && (
-        <div className="rounded-xl border border-line-strong bg-raised p-4 shadow-sm">
-          <ServerForm onDone={() => setAdding(false)} />
-        </div>
-      )}
-
-      {isPending ? (
-        <p className="text-fg-muted">Loading…</p>
-      ) : servers.length === 0 && !adding ? (
-        <div className="rounded-xl border border-dashed border-line-strong p-6 text-center text-fg-muted">
-          <p>No servers yet.</p>
-          <p className="mt-1 text-sm text-fg-subtle">
-            Add one, or import the servers you set up in Claude desktop.
-          </p>
-        </div>
-      ) : (
-        servers.map((s) => <ServerCard key={s.name} server={s} />)
-      )}
-
-      <BuiltInBrowserServer />
-      <BuiltInChromeServer />
-      <BuiltInSandboxServer />
-
-      <p className="mt-2 text-sm text-fg-subtle">
-        Servers are stored in <span className="font-mono">oxide_config.json</span>, which uses the
-        same <span className="font-mono">mcpServers</span> format as Claude desktop, so entries can
-        be pasted between them. Local servers run on your computer with your permissions; only add
-        servers you trust.
-      </p>
-
-      {importing && <ImportDialog onClose={() => setImporting(false)} />}
-    </div>
-  );
-}
-
-function ServerCard({ server }: { server: McpServerState }) {
-  const openSettings = useOpenSettings();
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(defaultOpen);
   const [editing, setEditing] = useState(false);
   const setEnabled = useSetMcpEnabled();
   const restart = useRestartMcpServer();
@@ -238,7 +165,7 @@ function ServerCard({ server }: { server: McpServerState }) {
               )}
               {server.extension ? (
                 <Button
-                  label={`${server.name} settings in Extensions`}
+                  label={`${server.name} in Plugins`}
                   onClick={() => openSettings("extensions")}
                 >
                   Manage
@@ -293,7 +220,7 @@ const EMPTY: McpServerConfig = {
 };
 
 /** Add (no `name`) or edit a server. */
-function ServerForm({ name, onDone }: { name?: string; onDone: () => void }) {
+export function ServerForm({ name, onDone }: { name?: string; onDone: () => void }) {
   const existing = useMcpServerConfig(name ?? null);
   if (name && existing.isPending) return <p className="text-fg-muted">Loading…</p>;
   if (name && existing.error) {
@@ -517,7 +444,7 @@ function ServerFormFields({
  * The browser agent (Phase 13): Oxide's own MCP server, run per chat in the managed Python, so
  * it isn't an entry of the config file. Its switch is Settings → Browser's.
  */
-function BuiltInBrowserServer() {
+export function BuiltInBrowserServer() {
   const { data } = useSettings();
   const browser = (data ?? DEFAULT_SETTINGS).browser;
   const setBrowser = useSetBrowserSettings();
@@ -565,7 +492,7 @@ function BuiltInBrowserServer() {
  * The Chrome extension (Phase 14): Oxide's own bridge to the user's Chrome, so it isn't an
  * entry of the config file. Its switch is Settings → Chrome's.
  */
-function BuiltInChromeServer() {
+export function BuiltInChromeServer() {
   const { data } = useSettings();
   const chrome = (data ?? DEFAULT_SETTINGS).chrome;
   const setChrome = useSetChromeSettings();
@@ -612,7 +539,7 @@ function BuiltInChromeServer() {
  * it isn't an entry of the config file. Shown here so people can see where those tools come
  * from.
  */
-function BuiltInSandboxServer() {
+export function BuiltInSandboxServer() {
   const { data } = useSettings();
   const sandbox = (data ?? DEFAULT_SETTINGS).sandbox;
   const { data: docker } = useDockerStatus(sandbox.enabled);

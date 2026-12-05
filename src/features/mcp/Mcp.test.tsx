@@ -3,11 +3,22 @@ import { describe, expect, it } from "vitest";
 import { fakeMcpAsk, fakeMcpNeedsTrust, fakeMcpState } from "@/test/fakeMcp";
 import { renderApp } from "@/test/renderApp";
 
-const card = async (name: string) => screen.findByRole("region", { name });
+/** Opens a connector's details on the Plugins page; returns its card there. */
+async function card(name: string) {
+  fireEvent.click(await screen.findByRole("button", { name: `Show ${name}` }));
+  const panel = await screen.findByRole("complementary", { name: `${name} details` });
+  return within(panel).findByRole("region", { name });
+}
 
-describe("Settings → Connectors", () => {
-  it("lists servers with their status and what they offer", async () => {
-    renderApp("/settings/connectors");
+async function addMenuItem(name: string) {
+  fireEvent.keyDown(await screen.findByRole("button", { name: "Add" }), { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  fireEvent.click(within(menu).getByRole("menuitem", { name }));
+}
+
+describe("Plugins → connectors", () => {
+  it("shows each server's status and what it offers", async () => {
+    renderApp("/plugins?kind=connectors");
     const everything = await card("everything");
     expect(within(everything).getByTestId("mcp-status")).toHaveTextContent("Running");
     expect(within(everything).getByText(/2 tools · 1 resource · 2 prompts/)).toBeInTheDocument();
@@ -17,7 +28,7 @@ describe("Settings → Connectors", () => {
   });
 
   it("holds a command added outside Oxide until it is trusted", async () => {
-    renderApp("/settings/connectors");
+    renderApp("/plugins?kind=connectors");
     const everything = await card("everything");
     act(() => fakeMcpNeedsTrust("everything", true));
     // TanStack Query hands cache updates to components on a timer, so wait for it.
@@ -36,7 +47,7 @@ describe("Settings → Connectors", () => {
   });
 
   it("signs in to a remote server", async () => {
-    renderApp("/settings/connectors");
+    renderApp("/plugins?kind=connectors");
     const docs = await card("docs");
     fireEvent.click(within(docs).getByRole("button", { name: "Sign in" }));
     await waitFor(() =>
@@ -45,10 +56,9 @@ describe("Settings → Connectors", () => {
   });
 
   it("adds a local server from the form", async () => {
-    renderApp("/settings/connectors");
-    await card("everything");
-    fireEvent.click(screen.getByRole("button", { name: "Add server" }));
-    const form = screen.getByRole("form", { name: "New server" });
+    renderApp("/plugins?kind=connectors");
+    await addMenuItem("Custom connector…");
+    const form = await screen.findByRole("form", { name: "New server" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "time" } });
     fireEvent.change(within(form).getByLabelText("Command"), { target: { value: "uvx" } });
     fireEvent.change(within(form).getByLabelText("Arguments"), {
@@ -58,7 +68,7 @@ describe("Settings → Connectors", () => {
       target: { value: "TZ=Europe/Copenhagen" },
     });
     fireEvent.click(within(form).getByRole("button", { name: "Add server" }));
-    await card("time");
+    expect(await screen.findByRole("button", { name: "Show time" })).toBeInTheDocument();
     const saved = fakeMcpState().configs.find((c) => c.name === "time");
     expect(saved).toMatchObject({
       transport: "stdio",
@@ -69,10 +79,9 @@ describe("Settings → Connectors", () => {
   });
 
   it("asks for a URL for remote servers", async () => {
-    renderApp("/settings/connectors");
-    await card("everything");
-    fireEvent.click(screen.getByRole("button", { name: "Add server" }));
-    const form = screen.getByRole("form", { name: "New server" });
+    renderApp("/plugins?kind=connectors");
+    await addMenuItem("Custom connector…");
+    const form = await screen.findByRole("form", { name: "New server" });
     fireEvent.change(within(form).getByLabelText("Name"), { target: { value: "wiki" } });
     fireEvent.click(within(form).getByLabelText("Remote URL"));
     fireEvent.click(within(form).getByRole("button", { name: "Add server" }));
@@ -80,9 +89,9 @@ describe("Settings → Connectors", () => {
   });
 
   it("runs a tool from the debug panel", async () => {
-    renderApp("/settings/connectors");
+    renderApp("/plugins?kind=connectors");
     const everything = await card("everything");
-    fireEvent.click(within(everything).getByRole("button", { name: "Show everything details" }));
+    // The details open with the panel.
     fireEvent.click(
       await within(everything).findByRole("button", { name: "Open the runner for echo" }),
     );
@@ -96,9 +105,8 @@ describe("Settings → Connectors", () => {
   });
 
   it("explains Windows paths when the arguments aren't valid JSON", async () => {
-    renderApp("/settings/connectors");
+    renderApp("/plugins?kind=connectors");
     const everything = await card("everything");
-    fireEvent.click(within(everything).getByRole("button", { name: "Show everything details" }));
     fireEvent.click(
       await within(everything).findByRole("button", { name: "Open the runner for echo" }),
     );
@@ -113,15 +121,19 @@ describe("Settings → Connectors", () => {
   });
 
   it("imports servers from Claude desktop", async () => {
-    renderApp("/settings/connectors");
-    await card("everything");
-    fireEvent.click(screen.getByRole("button", { name: "Import from Claude desktop" }));
+    renderApp("/plugins?kind=connectors");
+    await addMenuItem("Import from Claude desktop");
     const dialog = await screen.findByRole("dialog", { name: "Import from Claude desktop" });
     const fs = await within(dialog).findByRole("checkbox", { name: /filesystem/ });
     expect(fs).toBeChecked();
     expect(within(dialog).getByRole("checkbox", { name: /everything/ })).toBeDisabled();
     fireEvent.click(within(dialog).getByRole("button", { name: /Import/ }));
     await waitFor(() => expect(fakeMcpState().imported).toEqual(["filesystem"]));
+  });
+
+  it("Settings → Connectors says where they went", async () => {
+    renderApp("/settings/connectors");
+    expect(await screen.findByText("Connectors moved to the Plugins page.")).toBeInTheDocument();
   });
 });
 

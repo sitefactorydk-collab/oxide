@@ -6,14 +6,13 @@ import {
   Puzzle,
   Settings2,
   Trash2,
-  Upload,
 } from "lucide-react";
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
 import { commands, type Extension, type ExtensionInfo, type ExtensionPreview } from "@/bindings";
 import { ConfirmDialog, Modal } from "@/features/projects/ProjectDialogs";
 import { useMcpServers } from "@/features/mcp/queries";
 import { STATUS_LABEL } from "@/features/mcp/status";
-import { Button, StatusDot, Switch } from "@/features/mcp/ui";
+import { StatusDot, Switch } from "@/features/mcp/ui";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -21,17 +20,12 @@ import { toast } from "@/lib/toast";
 import { ExtensionForm } from "./ExtensionForm";
 import { missingRequired } from "./fields";
 import {
-  discardExtension,
-  pickPaths,
   useConfigureExtension,
-  useExtensions,
   useInstallExtension,
-  usePreviewExtension,
   useSetExtensionEnabled,
   useUninstallExtension,
   type ExtensionValues,
 } from "./queries";
-import { useExtensionDrop } from "./store";
 
 const SERVER_TYPE: Record<ExtensionInfo["serverType"], string> = {
   node: "Node.js",
@@ -40,87 +34,7 @@ const SERVER_TYPE: Record<ExtensionInfo["serverType"], string> = {
   uv: "Python (uv)",
 };
 
-/** Settings → Extensions: install `.mcpb` bundles, configure, switch off, update, remove. */
-export function ExtensionsSection() {
-  const { data: extensions, isPending } = useExtensions();
-  const preview = usePreviewExtension();
-  const [opened, setOpened] = useState<ExtensionPreview | null>(null);
-  const pending = useExtensionDrop((s) => s.pending);
-
-  const { mutate: openBundle } = preview;
-  const open = useCallback(
-    (path: string) => {
-      openBundle(path, {
-        onSuccess: setOpened,
-        onError: (e) => toast(`Couldn’t open the extension: ${errorMessage(e)}`, "error"),
-      });
-    },
-    [openBundle],
-  );
-
-  // A bundle dropped on the window (or a chat) opens here.
-  useEffect(() => {
-    if (pending === null) return;
-    const p = useExtensionDrop.getState().take();
-    if (p) open(p);
-  }, [pending, open]);
-
-  const browse = async () => {
-    try {
-      const [p] = await pickPaths("extension");
-      if (p) open(p);
-    } catch (e) {
-      toast(errorMessage(e), "error");
-    }
-  };
-
-  return (
-    <div className="flex max-w-3xl flex-col gap-3">
-      <div className="mb-2 flex flex-wrap gap-2">
-        <Button primary onClick={() => void browse()} disabled={preview.isPending}>
-          <Upload />
-          {preview.isPending ? "Opening…" : "Install extension…"}
-        </Button>
-        <Button onClick={() => void commands.openExtensionsFolder(null)}>
-          <FolderOpen />
-          Open extensions folder
-        </Button>
-      </div>
-      <p className="-mt-1 mb-2 text-sm text-fg-subtle">
-        Desktop extensions are .mcpb files that bundle an MCP server. You can also drop one on
-        Oxide’s window. Their servers show up in Connectors.
-      </p>
-
-      {isPending ? (
-        <p className="text-fg-muted">Loading…</p>
-      ) : extensions.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line-strong p-6 text-center text-fg-muted">
-          <Puzzle aria-hidden className="mx-auto mb-2 size-6 text-fg-subtle" />
-          <p>No extensions yet.</p>
-          <p className="mt-1 text-sm text-fg-subtle">Install a .mcpb file to add one.</p>
-        </div>
-      ) : (
-        <ul aria-label="Installed extensions" className="flex flex-col gap-3">
-          {extensions.map((e) => (
-            <ExtensionCard key={e.name} ext={e} />
-          ))}
-        </ul>
-      )}
-
-      {opened && (
-        <InstallDialog
-          preview={opened}
-          onClose={(installed) => {
-            if (!installed) discardExtension(opened.stagingId);
-            setOpened(null);
-          }}
-        />
-      )}
-    </div>
-  );
-}
-
-function ExtIcon({ info, className }: { info: ExtensionInfo | null; className?: string }) {
+export function ExtIcon({ info, className }: { info: ExtensionInfo | null; className?: string }) {
   return info?.icon ? (
     <img src={info.icon} alt="" className={cn("size-10 shrink-0 rounded-lg", className)} />
   ) : (
@@ -202,7 +116,8 @@ function Details({ info }: { info: ExtensionInfo }) {
   );
 }
 
-function ExtensionCard({ ext }: { ext: Extension }) {
+/** An installed extension: status, switch, details, settings, folder and Uninstall. */
+export function ExtensionCard({ ext }: { ext: Extension }) {
   const { data: servers } = useMcpServers();
   const server = servers.find((s) => s.name === ext.name);
   const setEnabled = useSetExtensionEnabled();
@@ -234,7 +149,7 @@ function ExtensionCard({ ext }: { ext: Extension }) {
                 type="button"
                 onClick={() => openSettings("connectors")}
                 className="inline-flex items-center gap-1.5 text-fg-muted hover:text-fg"
-                title="Show in Connectors"
+                title="Show in Plugins"
               >
                 <StatusDot status={server.status} />
                 {STATUS_LABEL[server.status]}
@@ -332,7 +247,7 @@ function ExtensionCard({ ext }: { ext: Extension }) {
   );
 }
 
-function ConfigureDialog({
+export function ConfigureDialog({
   ext,
   info,
   onClose,
@@ -429,7 +344,8 @@ function sizeText(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
-function InstallDialog({
+/** Installs (or updates) an opened bundle with its settings. */
+export function InstallDialog({
   preview,
   onClose,
 }: {

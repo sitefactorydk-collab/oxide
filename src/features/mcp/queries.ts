@@ -7,6 +7,7 @@ import {
   type McpServerLists,
   type McpServerState,
 } from "@/bindings";
+import { pluginKeys } from "@/features/plugins/keys";
 import { unwrap } from "@/lib/api";
 
 export const mcpKeys = {
@@ -83,6 +84,7 @@ function useConfigMutation<V, R>(run: (v: V) => Promise<R>) {
         qc.invalidateQueries({ queryKey: mcpKeys.servers }),
         qc.invalidateQueries({ queryKey: mcpKeys.config }),
         qc.invalidateQueries({ queryKey: mcpKeys.importPreview }),
+        qc.invalidateQueries({ queryKey: pluginKeys.list }),
       ]),
   });
 }

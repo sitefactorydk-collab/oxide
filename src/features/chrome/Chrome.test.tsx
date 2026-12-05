@@ -66,9 +66,11 @@ describe("Settings → Chrome", () => {
     await waitFor(() => expect(fakeState().settings.chrome.closeTabs).toBe(false));
   });
 
-  it("is a built-in connector with its own switch", async () => {
-    renderApp("/settings/connectors");
-    const card = await screen.findByRole("region", { name: "chrome (built in)" });
+  it("is a built-in tool on the Plugins page, with its own switch", async () => {
+    renderApp("/plugins");
+    fireEvent.click(await screen.findByRole("button", { name: "Show Chrome" }));
+    const panel = await screen.findByRole("complementary", { name: "Chrome details" });
+    const card = await within(panel).findByRole("region", { name: "chrome (built in)" });
     expect(card).toHaveTextContent("Off");
     fireEvent.click(within(card).getByRole("switch", { name: "Use Chrome" }));
     await waitFor(() => expect(fakeState().settings.chrome.enabled).toBe(true));

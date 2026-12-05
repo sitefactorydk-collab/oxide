@@ -59,8 +59,7 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "connectors",
     label: "Connectors",
     icon: Plug,
-    blurb:
-      "Local and remote MCP servers: what they offer, whether they're running, and a place to try their tools.",
+    blurb: "Local and remote MCP servers are on the Plugins page now.",
   },
   {
     id: "web-search",
@@ -93,15 +92,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     id: "extensions",
     label: "Extensions",
     icon: Puzzle,
-    blurb:
-      "Desktop extensions (.mcpb) bundle an MCP server you can install in one step. Settings marked sensitive are kept in the system keychain.",
+    blurb: "Desktop extensions (.mcpb) are on the Plugins page now.",
   },
   {
     id: "skills",
     label: "Skills",
     icon: Sparkles,
-    blurb:
-      "Instructions for particular kinds of tasks. Models see each skill’s name and description and load the rest when a task calls for it.",
+    blurb: "Skills are on the Plugins page now.",
   },
   {
     id: "permissions",

@@ -1,105 +1,23 @@
-import { FileArchive, FolderOpen, FolderPlus, Pencil, Plus, Sparkles, Trash2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { FolderOpen, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { useId, useState } from "react";
 import { commands, type Skill, type SkillInput } from "@/bindings";
 import { ConfirmDialog, Modal } from "@/features/projects/ProjectDialogs";
-import { Button, inputClass, Switch, textareaClass } from "@/features/mcp/ui";
+import { inputClass, Switch, textareaClass } from "@/features/mcp/ui";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import {
-  pickPaths,
-  useAddSkill,
   useCreateSkill,
   useRemoveSkill,
   useSetSkillAlways,
   useSetSkillEnabled,
   useSkill,
-  useSkills,
   useUpdateSkill,
 } from "./queries";
-import { useSkillFocus } from "./store";
-import { skillSlug } from "@/features/tools/toolView";
 
 const MAX_DESCRIPTION = 1024;
 
-/** Settings → Skills: write, add, switch off and remove skills. */
-export function SkillsSection() {
-  const { data: skills, isPending } = useSkills();
-  const add = useAddSkill();
-  const [creating, setCreating] = useState(false);
-  // A skill a chat just saved ("Open … in Settings → Skills").
-  const focusWanted = useSkillFocus((s) => s.folder);
-  const clearFocus = useSkillFocus((s) => s.clear);
-  useEffect(() => clearFocus, [clearFocus]);
-  const focused =
-    focusWanted === null
-      ? null
-      : (skills.find(
-          (s) =>
-            s.folder === focusWanted ||
-            s.name.toLowerCase() === focusWanted.toLowerCase() ||
-            skillSlug(s.name) === skillSlug(focusWanted),
-        ) ?? null);
-
-  const addFrom = async (kind: "folder" | "skillArchive") => {
-    try {
-      const [p] = await pickPaths(kind);
-      if (!p) return;
-      const s = await add.mutateAsync(p);
-      toast(`Added the skill “${s.name}”.`);
-    } catch (e) {
-      toast(errorMessage(e), "error");
-    }
-  };
-
-  return (
-    <div className="flex max-w-3xl flex-col gap-3">
-      <div className="mb-2 flex flex-wrap gap-2">
-        <Button primary onClick={() => setCreating(true)}>
-          <Plus />
-          New skill
-        </Button>
-        <Button onClick={() => void addFrom("folder")} disabled={add.isPending}>
-          <FolderPlus />
-          Add folder…
-        </Button>
-        <Button onClick={() => void addFrom("skillArchive")} disabled={add.isPending}>
-          <FileArchive />
-          Add .zip or .skill…
-        </Button>
-        <Button onClick={() => void commands.openSkillsFolder(null)}>
-          <FolderOpen />
-          Open skills folder
-        </Button>
-      </div>
-      <p className="-mt-1 mb-2 text-sm text-fg-subtle">
-        A skill is a folder with a SKILL.md: a name and a description, then instructions. Models see
-        the name and description of every skill that’s on, and read the rest when a task calls for
-        it.
-      </p>
-
-      {isPending ? (
-        <p className="text-fg-muted">Loading…</p>
-      ) : skills.length === 0 ? (
-        <div className="rounded-xl border border-dashed border-line-strong p-6 text-center text-fg-muted">
-          <Sparkles aria-hidden className="mx-auto mb-2 size-6 text-fg-subtle" />
-          <p>No skills yet.</p>
-          <p className="mt-1 text-sm text-fg-subtle">Write one, or add a skill folder or zip.</p>
-        </div>
-      ) : (
-        <ul aria-label="Skills" className="flex flex-col gap-2">
-          {skills.map((s) => (
-            <SkillRow key={s.folder} skill={s} />
-          ))}
-        </ul>
-      )}
-
-      {creating && <SkillDialog folder={null} onClose={() => setCreating(false)} />}
-      {focused && <SkillDialog folder={focused.folder} onClose={clearFocus} />}
-    </div>
-  );
-}
-
-function SkillRow({ skill }: { skill: Skill }) {
+/** A skill: its description, switch, Always include, View and edit, folder and Remove. */
+export function SkillRow({ skill }: { skill: Skill }) {
   const setEnabled = useSetSkillEnabled();
   const setAlways = useSetSkillAlways();
   const remove = useRemoveSkill();
@@ -196,7 +114,7 @@ function SkillRow({ skill }: { skill: Skill }) {
 }
 
 /** Writes a new skill (`folder` null) or edits one. */
-function SkillDialog({ folder, onClose }: { folder: string | null; onClose: () => void }) {
+export function SkillDialog({ folder, onClose }: { folder: string | null; onClose: () => void }) {
   const detail = useSkill(folder);
   return (
     <Modal

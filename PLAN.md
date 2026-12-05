@@ -168,6 +168,7 @@ This is what "all major features" means for Oxide. The phase that delivers each 
 **Edit blocks:** models change existing files with edit blocks (exact text → new text) through one shared engine, a whole-file rewrite as the fallback, in chats, the app builder, artifacts and Utility Apps [P26].
 **Plugin creator apps:** SP Page Builder Addon Creator (Joomla) and Elementor Widget Creator (WordPress), working in a folder of the user's [P25].
 **Utility Apps:** a sidebar page (after Projects) with a gallery of AI utility apps — small React apps in a sandboxed frame that use everything a chat can (each capability asked once per app), per-app model overrides, clone, export/import — and an AI Studio-style builder (chat + Preview/Code) to create and edit them [P20–P22].
+**Plugins:** a sidebar page that brings together everything models can use (connectors, extensions, skills and the built-in tools) with search, filters, on/off switches and one **Add** menu [P28]; a catalogue of ready-made connectors from the official MCP Registry, with sign-in for remote servers [P28b]; plugin bundles and marketplaces in Claude Code's public plugin format [P28c].
 
 ---
 
@@ -607,6 +608,54 @@ Requested by the user on 2026-12-01, after building "Veritas Fact Checker" in th
 - **Tests:** Rust (`agent.run` against the fake provider: a tool call and its result go back to the model, skills in the system prompt, an unknown skill, an undeclared/unallowed tool, the step limit, JSON at the end, `skills.list`); the builder prompt lists skills; Vitest (the SDK's `ai.agent` events and result, the host asking for a second capability).
 
 **Exit:** on Windows, in the app builder, "make the app use the web-research skill when verifying claims" on Veritas makes it call `ai.agent` with `skills: ["web-research"]`; checking "The Great Wall of China is visible from space" runs Chrome (or the browser / web search, as the skill says), shows the steps live, and returns a verdict with its sources; the Chrome tabs it opened close afterwards.
+
+### Phase 28 — Plugins page: everything models can use, in one place
+Requested by the user on 2026-12-05, after comparing with Claude desktop's **Plugins** page. Oxide already has the parts, but they sit in four Settings sections among about twenty (Connectors, Extensions, Skills, Chrome; plus Browser and Computer use), so "what can my models use?" takes four visits. This phase is a new page over the existing backend; the catalogue and bundles are Phases 28b and 28c. Clean-room: Oxide's own layout, wording and icons; only the idea of one page is taken.
+
+**Tasks:**
+- **Sidebar and route:** **Plugins** after Scheduled, route `/plugins` (filters in the query string: `/plugins?kind=skills&q=…`), `Ctrl/Cmd+Shift+P` opens it.
+- **One list from the backend** (`oxide-core` `plugin.rs`: `PluginEntry { id, kind, name, description, source, enabled, status, tools, icon?, settings }`, `PluginKind` = Connector (an MCP server from `oxide_config.json`, local or remote) | Extension (`.mcpb`) | Skill | BuiltIn (Chrome, Browser agent, Computer use, Web search), `PluginStatus` = Connected | Starting | Failed(message) | NeedsSignIn | Off). Built in `oxide-agent` `plugins.rs` from the MCP manager, the extensions, `Skills` and the built-in tools' settings; no new storage.
+  - Commands: `list_plugins`, `set_plugin_enabled(id, on)` (calls what each kind already has: a server's enable, an extension's enable, `Skills::set_enabled`, a built-in's setting) and `remove_plugin(id)` (not for built-ins). `#[specta::specta]`, `collect_commands!`, `allow-*` in `capabilities/default.json`, bindings regenerated.
+  - The query refreshes on the MCP status events and on skill and settings changes, so a server that fails shows it within a second.
+- **The page** (`features/plugins/`):
+  - Title, search (name, description, tool names), filter chips **All / Connectors / Skills**, a filter menu (on, off, needs attention; kind: local, remote, extension, built-in) and **Add**.
+  - **Your plugins:** one row per entry: icon (the extension's own, otherwise a letter tile in a token colour), name, a small tag (Local, Remote, Extension, Skill, Included), status, tool count, a switch, and a ⋯ menu (Details, Configure, Sign in again, Turn off, Remove).
+  - **Needs attention** first: failed servers, sign-ins that expired, extensions missing Node or Python, with the fix in one click.
+  - **Details** open in a side panel that reuses what exists: `ServerDetails` (tools, prompts, resources, log, the debug panel), `ExtensionForm` (`user_config`), the skill's `SKILL.md`, its files and its **Always include** switch (as Settings → Skills shows them today), and a link to the built-in tool's Settings section (Chrome, Browser, Computer use, Web search).
+  - Empty states that say what each kind is for and how to add one.
+- **Add menu:** Upload a file (`.mcpb`, a `.skill` or `.zip` with `SKILL.md`, or a skill folder; drag and drop onto the page too), Custom connector (the existing local and remote forms), Import from Claude desktop (existing), and **Create a skill with Oxide** (a new chat that starts with the skill tools from Phase 14c).
+- **Settings:** the Connectors, Extensions and Skills sections become short pages that say they moved and open `/plugins` with the matching filter; old links and `useOpenSettings` targets keep working. Developer (the MCP debug tools), Chrome, Browser, Computer use and Web search stay in Settings, because they hold settings rather than a list.
+- **Tests:** Rust (`list_plugins` holds each kind with the right status; `set_plugin_enabled` reaches each kind; a turned-off skill leaves the system prompt; built-ins can't be removed); Vitest (the list, search, filters, the switch, Needs attention, the Add menu with a dropped `.mcpb`, the details panel, the old Settings links landing on `/plugins`).
+
+**Exit:** on Windows, **Plugins** shows the user's connectors, extensions, skills and Chrome in one list; searching "chrome" finds it; turning web-research off removes it from the next chat's skills and turning it on brings it back; a `.mcpb` dropped on the page installs and shows its tools; a server with a wrong command shows **Failed** with its error under Needs attention; Settings → Skills opens the page filtered to skills.
+
+### Phase 28b — Connector catalogue from the MCP Registry
+**Goal:** add a ready-made connector without writing its config.
+
+**Tasks:**
+- **Source:** the official MCP Registry's REST API (`https://registry.modelcontextprotocol.io`, `GET /v0.1/servers` with `search`, `limit`, `cursor`, `version=latest`; `/v0.1/servers/{name}/versions/{version}`, names URL-encoded). `oxide-mcp` `registry.rs` reads it; results are cached in app data for a day and the page works offline from the cache. Check the API version against the registry's docs when the phase starts.
+- **Suggested:** a short list Oxide keeps in the repo (`crates/oxide-mcp/catalogue.json`: registry names, a category and why it's there), shown first, because the registry is large and moderates permissively. Everything else is under **Browse the MCP Registry** with the note that Oxide hasn't checked it.
+- **Adding one:**
+  - A `remotes` entry (Streamable HTTP) becomes a remote server in `oxide_config.json`; its headers and variables are asked in a form, secrets go to the keychain.
+  - A `packages` entry (npm, PyPI, OCI) becomes a local server run with `npx`, `uvx` (Oxide's uv) or Docker; its environment variables and arguments are asked in the same form. Before the first start Oxide shows the exact command it will run and asks (the MCP spec asks clients to get consent before running a local server).
+  - Entries keep their registry name and version under the top-level `"oxide"` object, so the page can offer **Update** when the registry has a newer one.
+- **Sign-in for remote servers:** `oauth.rs` today registers with dynamic client registration (RFC 7591), which the 2026-07-28 MCP spec marks deprecated in favour of **Client ID Metadata Documents**. Add CIMD: Oxide's `client_id` is an HTTPS URL serving its client metadata (published from the public repo, e.g. GitHub Pages; loopback redirect URIs, `token_endpoint_auth_method: none`), used when the authorization server's metadata has `client_id_metadata_document_supported`; then dynamic registration; then a form for a client ID the user got from the service. Tokens stay in the keychain; **Sign in again** on the Plugins row.
+- **Tests:** Rust (registry parsing from saved responses, paging, the cache, `remotes` and `packages` → config entries, the consent before a first start, CIMD chosen over registration when offered and registration as the fallback, against a fake authorization server); Vitest (Suggested, search in the registry, the form for variables, the consent dialog, Update).
+
+**Exit:** on Windows, a remote server with OAuth is added from the catalogue, signs in through the browser and lists its tools in a chat; a local npm server is added, asks before its first start, and runs; offline, the page shows the cached catalogue.
+
+### Phase 28c — Plugin bundles and marketplaces (Claude Code format)
+**Goal:** install a bundle of skills and MCP servers in one go, from a marketplace the user adds.
+
+**Tasks:**
+- **Format:** Claude Code's public plugin format (`.claude-plugin/plugin.json`; `skills/`, `.mcp.json` or `mcpServers`, `userConfig`; marketplaces in `.claude-plugin/marketplace.json` with `name`, `owner` and `plugins`, each entry a `name` and a `source`). Read the current manifest and marketplace references when the phase starts and record the version in PROGRESS.md; Oxide reads the format but copies none of Claude Code's code.
+- **What Oxide uses:** skills and MCP servers, with the plugin's root and its `userConfig` values substituted in server commands as the reference describes. Parts Oxide has no equivalent for (hooks, agents, commands, output styles and the like) are listed on the plugin's details as "not used by Oxide" instead of failing the install.
+- **Marketplaces:** **Add → Marketplace** takes a GitHub `owner/repo` or a URL to a `marketplace.json`. Oxide downloads over HTTPS (no git needed), lists the plugins under **Browse**, installs into app data `plugins/<marketplace>/<plugin>/`, and offers Update and Remove. Removing a plugin removes its skills and servers together. No marketplace is added by default.
+- **A bundle from a file:** a `.zip` holding `.claude-plugin/plugin.json` installs like a marketplace plugin.
+- **The list:** a plugin shows as one row with its parts underneath (each skill and server keeps its own switch); `PluginKind::Bundle`.
+- **Tests:** Rust (manifest and marketplace parsing from fixtures, relative and GitHub sources, `..` refused, root and `userConfig` substitution, unsupported parts listed, install, update and remove leaving nothing behind); Vitest (adding a marketplace, Browse, the bundle row and its parts, the `userConfig` form).
+
+**Exit:** on Windows, a test marketplace on GitHub is added; one of its plugins with a skill and an MCP server installs, both are used in a chat, and removing the plugin removes both.
 
 ---
 

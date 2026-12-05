@@ -149,7 +149,7 @@ export interface AgentOptions {
   /** Extra instructions for the agent's model. */
   system?: string;
   /**
-   * Skills (by name, from Settings → Skills) whose instructions the agent follows, e.g.
+   * Skills (by name, from Plugins → Skills) whose instructions the agent follows, e.g.
    * `["web-research"]`. A skill that isn't installed or is turned off fails the call.
    */
   skills?: string[];
@@ -277,7 +277,7 @@ export declare const ai: {
   }): Promise<GeneratedFile>;
   /**
    * Runs an agent: the app's model with tools (web search, page fetching, the browser agent,
-   * the paired Chrome) and, optionally, skills from Settings → Skills, until it has an answer.
+   * the paired Chrome) and, optionally, skills from Plugins → Skills, until it has an answer.
    * Use it for research, fact checking and anything where the model must look things up and
    * decide what to do next; `text` and `json` are a single call without tools.
    *
@@ -429,7 +429,7 @@ export interface SkillInfo {
   /** Set to “Always include” in chats. */
   always: boolean;
 }
-/** The skills in Settings → Skills that `ai.agent` can use (turned-off ones aren't listed). */
+/** The skills in Plugins → Skills that `ai.agent` can use (turned-off ones aren't listed). */
 export declare const skills: {
   list(): Promise<SkillInfo[]>;
 };

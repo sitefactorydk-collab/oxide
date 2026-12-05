@@ -37,8 +37,8 @@ const BINDINGS_HEADER: &str =
 fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         apps, artifacts, attachments, browser, builder, chats, chrome, computer, data, desktop,
-        extensions, generation, insights, mcp, memory, models, projects, providers, python,
-        sandbox, schedule, settings, system, tools, updates, workspace,
+        extensions, generation, insights, mcp, memory, models, plugins, projects, providers,
+        python, sandbox, schedule, settings, system, tools, updates, workspace,
     };
     Builder::<tauri::Wry>::new()
         .events(collect_events![
@@ -141,6 +141,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             extensions::set_skill_always,
             extensions::remove_skill,
             extensions::open_skills_folder,
+            // The Plugins page
+            plugins::list_plugins,
+            plugins::set_plugin_enabled,
+            plugins::remove_plugin,
             // Tool loop
             tools::answer_tool_approval,
             tools::pending_tool_approvals,

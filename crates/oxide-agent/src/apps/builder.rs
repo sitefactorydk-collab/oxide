@@ -1242,7 +1242,7 @@ impl AppBuilder {
 fn skills_section(skills: &[(String, String)]) -> String {
     let mut s = String::from(
         "## Skills\n\
-         Skills are instructions (installed in Oxide's Settings → Skills) for a model that \
+         Skills are instructions (installed in Oxide's Plugins → Skills) for a model that \
          uses tools. An app uses a skill only through `ai.agent({ prompt, skills: [\"<name>\"], \
          tools: [...] })`: the skill's instructions go to the agent's model, and it follows \
          them with the tools. When the user asks the app to use a skill:\n\

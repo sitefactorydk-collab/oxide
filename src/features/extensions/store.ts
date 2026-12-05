@@ -1,6 +1,6 @@
 import { create } from "zustand";
 
-/** A `.mcpb` dropped on the window (or opened elsewhere) waiting for Settings → Extensions. */
+/** A `.mcpb` dropped on the window (or opened elsewhere) waiting for Plugins. */
 interface ExtensionDropState {
   pending: string | null;
   request: (path: string) => void;
@@ -26,7 +26,7 @@ export function resetExtensionDrop(): void {
   useExtensionDrop.setState({ pending: null });
 }
 
-/** A skill to open in Settings → Skills (a chat's "Open in Settings" after `save_skill`). */
+/** A skill to open in Plugins → Skills (a chat's "Open in Settings" after `save_skill`). */
 interface SkillFocusState {
   folder: string | null;
   focus: (folder: string) => void;

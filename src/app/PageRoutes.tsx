@@ -6,6 +6,7 @@ import { ArtifactsPage } from "@/features/artifacts/ArtifactsPage";
 import { ChatPage } from "@/features/chat/ChatPage";
 import { ChatsPage } from "@/features/chats/ChatsPage";
 import { HomePage } from "@/features/home/HomePage";
+import { PluginsPage } from "@/features/plugins/PluginsPage";
 import { ProjectPage } from "@/features/projects/ProjectPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
 import { ScheduledPage } from "@/features/scheduled/ScheduledPage";
@@ -30,6 +31,7 @@ export function PageRoutes({ location }: { location: string | Partial<Location> 
       { path: "/apps/:id/build", element: <BuilderPage /> },
       { path: "/scheduled", element: <ScheduledPage /> },
       { path: "/scheduled/:id", element: <TaskPage /> },
+      { path: "/plugins", element: <PluginsPage /> },
       { path: "*", element: <NotFound /> },
     ],
     location,

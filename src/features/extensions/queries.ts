@@ -8,6 +8,7 @@ import {
   type SkillInput,
 } from "@/bindings";
 import { mcpKeys } from "@/features/mcp/queries";
+import { pluginKeys } from "@/features/plugins/keys";
 import { unwrap } from "@/lib/api";
 
 export type ExtensionValues = Partial<Record<string, ExtensionValue>>;
@@ -44,6 +45,7 @@ function useExtensionMutation<V, R>(run: (v: V) => Promise<R>) {
       void qc.invalidateQueries({ queryKey: extensionKeys.all });
       void qc.invalidateQueries({ queryKey: mcpKeys.servers });
       void qc.invalidateQueries({ queryKey: mcpKeys.config });
+      void qc.invalidateQueries({ queryKey: pluginKeys.list });
     },
   });
 }
@@ -101,7 +103,11 @@ function useSkillMutation<V, R>(run: (v: V) => Promise<R>) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: run,
-    onSettled: () => void qc.invalidateQueries({ queryKey: extensionKeys.skills }),
+    onSettled: () =>
+      Promise.all([
+        qc.invalidateQueries({ queryKey: extensionKeys.skills }),
+        qc.invalidateQueries({ queryKey: pluginKeys.list }),
+      ]),
   });
 }
 

@@ -901,7 +901,7 @@ impl Skills {
             }
             if !s.enabled {
                 notes.push(
-                    "This skill is switched off in Settings → Skills; it stays off.".to_owned(),
+                    "This skill is switched off in Plugins → Skills; it stays off.".to_owned(),
                 );
             }
             if s.name != slug {
