@@ -613,6 +613,17 @@ const WHAT: Record<string, string> = {
   get_console: "read this page's console messages",
 };
 
+let builtinOverlays: Promise<string> | null = null;
+
+/** The overlay rules: the built-in overlays.css, then the user's own (from the popup). */
+async function overlayCss(): Promise<string> {
+  builtinOverlays ??= fetch(chrome.runtime.getURL("overlays.css"))
+    .then((r) => r.text())
+    .catch(() => "");
+  const own = (await stored()).overlayCss ?? "";
+  return `${await builtinOverlays}\n${own}`;
+}
+
 /** Gets the tab ready for a tool: content script, banner, and the site's permission. */
 async function prepare(s: Session, tab: chrome.tabs.Tab, tool: string) {
   if (tab.id === undefined) throw new ToolError("That tab can't be used.");
@@ -620,6 +631,8 @@ async function prepare(s: Session, tab: chrome.tabs.Tab, tool: string) {
   s.active = true;
   await workOn(s, tab.url);
   await page(tab.id, "banner", { on: true });
+  // Cookie and consent banners out of the way (and the page scrolling again).
+  await page(tab.id, "overlays", { css: await overlayCss() }).catch(() => undefined);
   void updateBadge();
   await allowSite(s, tab, WHAT[tool] ?? "work");
 }
@@ -735,12 +748,45 @@ async function afterAction(
   did: string,
   chars = AFTER_ACTION_CHARS,
 ): Promise<ToolResult> {
-  const now = await settle(s, tabId);
+  return report(s, tabId, await settle(s, tabId), did, chars);
+}
+
+/** What an action did, and the page after it (`now`: the tab it ended in). */
+async function report(
+  s: Session,
+  tabId: number,
+  now: number,
+  did: string,
+  chars = AFTER_ACTION_CHARS,
+): Promise<ToolResult> {
   let note = "";
   if (now !== tabId) note = " It opened a new tab, which Oxide works in now.";
   const tab = await chrome.tabs.get(now);
   await prepare(s, tab, "read_page");
   return text(`${did}.${note}\n\nThe page now:\n${await pageText(now, chars)}`);
+}
+
+/** Whether two addresses differ only in their #fragment (or not at all). */
+function sameDocument(a: string, b: string): boolean {
+  try {
+    const x = new URL(a);
+    const y = new URL(b);
+    x.hash = "";
+    y.hash = "";
+    return x.href === y.href;
+  } catch {
+    return a === b;
+  }
+}
+
+/** Opens a link's address in the chat's tab (when clicking the link didn't work). */
+async function openHref(s: Session, tabId: number, href: string, did: string) {
+  await checkBlocked(href);
+  await workOn(s, href);
+  await chrome.tabs.update(tabId, { url: href });
+  const t = await waitLoad(tabId, true);
+  await prepare(s, t, "navigate");
+  return text(`${did} (${href}).\n\nThe page now:\n${await pageText(tabId, AFTER_ACTION_CHARS)}`);
 }
 
 async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
@@ -874,7 +920,32 @@ async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
         out += `\n\nText on the page that mentions it:\n${lines.map((l) => `- ${l}`).join("\n")}`;
       return text(out);
     }
-    case "click":
+    case "click": {
+      const tab = await currentTab(s);
+      await prepare(s, tab, name);
+      const id = tab.id as number;
+      const before = (await chrome.tabs.get(id)).url ?? "";
+      const r = await page(id, "click", a);
+      const href = typeof r.href === "string" ? r.href : null;
+      // The click couldn't reach a real link: open its address instead.
+      if (typeof r.blocked === "string" && href) {
+        return openHref(s, id, href, `${r.blocked}, so Oxide opened the link's address instead`);
+      }
+      const did = String(r.did ?? "Done");
+      const now = await settle(s, id);
+      if (href && now === id && !sameDocument(href, before)) {
+        const after = (await chrome.tabs.get(id)).url ?? "";
+        if (after === before) {
+          return openHref(
+            s,
+            id,
+            href,
+            `${did}, but the page didn't go anywhere, so Oxide opened the link's address instead`,
+          );
+        }
+      }
+      return report(s, id, now, did);
+    }
     case "type":
     case "press_key":
     case "form_input":
@@ -883,7 +954,6 @@ async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
       await prepare(s, tab, name);
       const id = tab.id as number;
       const op = {
-        click: "click",
         type: "type",
         press_key: "key",
         form_input: "formInput",
@@ -986,6 +1056,7 @@ async function status(): Promise<PopupStatus> {
     oxideVersion,
     sites: s.sites ?? {},
     askSites: s.askSites ?? false,
+    overlayCss: s.overlayCss ?? "",
     working,
   };
 }
@@ -1027,6 +1098,9 @@ async function handle(req: Request, sender: chrome.runtime.MessageSender): Promi
     }
     case "setAskSites":
       await chrome.storage.local.set({ askSites: req.on });
+      return status();
+    case "setOverlayCss":
+      await chrome.storage.local.set({ overlayCss: req.css });
       return status();
     case "stopAll":
       await stopSessions(Object.keys(sessions).filter((k) => sessions[k]?.active));

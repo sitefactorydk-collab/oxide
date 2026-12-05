@@ -311,6 +311,45 @@
     else el.dispatchEvent(new MouseEvent("click", { ...opts, button: 0 }));
   };
 
+  /** Whether a point of the viewport lands on the element (or inside it). */
+  const lands = (el: Element, x: number, y: number) => {
+    const top = document.elementFromPoint(x, y);
+    return !!top && (top === el || el.contains(top) || top.contains(el));
+  };
+
+  /**
+   * A point where a click reaches the element. Its middle first; then the middles of its line
+   * boxes and of its children, because the middle of a link that wraps over lines or holds a
+   * block (a search result's title and address) can fall on a neighbour without anything
+   * covering the link.
+   */
+  const hitPoint = (el: Element): { x: number; y: number } | null => {
+    const w = innerWidth;
+    const h = innerHeight;
+    const rects: DOMRect[] = [el.getBoundingClientRect(), ...Array.from(el.getClientRects())];
+    for (const c of Array.from(el.querySelectorAll("*")).slice(0, 40)) {
+      rects.push(...Array.from(c.getClientRects()));
+    }
+    for (const r of rects) {
+      if (r.width < 1 || r.height < 1) continue;
+      const left = Math.max(r.left, 0);
+      const right = Math.min(r.right, w);
+      const top = Math.max(r.top, 0);
+      const bottom = Math.min(r.bottom, h);
+      if (right - left < 1 || bottom - top < 1) continue;
+      const x = (left + right) / 2;
+      const y = (top + bottom) / 2;
+      if (lands(el, x, y)) return { x, y };
+    }
+    return null;
+  };
+
+  /** The http(s) address of a real link (`<a href>`), for opening it directly. */
+  const linkHref = (el: Element): string | null => {
+    if (!(el instanceof HTMLAnchorElement) || !el.hasAttribute("href")) return null;
+    return /^https?:/i.test(el.href) ? el.href : null;
+  };
+
   const click: Op = async (a) => {
     if (typeof a.x === "number" && typeof a.y === "number") {
       // Screenshot pixels → CSS pixels of the viewport.
@@ -327,26 +366,89 @@
     if ((el as HTMLButtonElement).disabled) {
       return { error: `${describe(el)} is disabled; it can't be clicked now.` };
     }
+    const href = linkHref(el);
     el.scrollIntoView({ block: "center", inline: "center" });
     await sleep(60);
     const { x, y, r } = center(el);
     if (r.width === 0 && r.height === 0) {
+      if (href) return { ok: true, blocked: `${describe(el)} isn't visible`, href };
       return { error: `${describe(el)} isn't visible, so it can't be clicked.` };
     }
-    const top = document.elementFromPoint(x, y);
-    if (
-      top &&
-      top !== el &&
-      !el.contains(top) &&
-      !top.contains(el) &&
-      !top.closest("[data-oxide-ui]")
-    ) {
+    let at = hitPoint(el);
+    if (!at && hideOverlays().hidden > 0) {
+      await sleep(30);
+      at = hitPoint(el);
+    }
+    if (!at) {
+      const top = document.elementFromPoint(x, y);
+      const what = top && !top.closest("[data-oxide-ui]") ? describe(top) : "something";
+      // The service worker opens a real link's address instead.
+      if (href) return { ok: true, blocked: `${describe(el)} is covered by ${what}`, href };
       return {
-        error: `${describe(el)} is covered by ${describe(top)} (a banner or dialog?). Deal with that first (read_page shows it), rather than clicking through.`,
+        error: `${describe(el)} is covered by ${what} (a banner or dialog?). Deal with that first (read_page shows it), rather than clicking through.`,
       };
     }
-    clickAt(el, x, y);
-    return { ok: true, did: `Clicked ${describe(el)}` };
+    clickAt(el, at.x, at.y);
+    return { ok: true, did: `Clicked ${describe(el)}`, ...(href ? { href } : {}) };
+  };
+
+  // ---- Overlays (cookie and consent banners) ----------------------------------------------------
+  // The service worker sends the rules (the built-in overlays.css plus the user's own). They live
+  // in one <style> at the end of the document; when a rule matches something on the page, the
+  // scroll lock such banners put on <html>/<body> is undone too.
+
+  const OVERLAY_STYLE = "oxide-overlays";
+  let overlayCss = "";
+
+  /** The selectors of a sheet's style rules (also inside @media and the like). */
+  const selectorsOf = (rules: CSSRuleList | undefined, out: string[] = []): string[] => {
+    for (const rule of Array.from(rules ?? [])) {
+      if (rule instanceof CSSStyleRule) out.push(rule.selectorText);
+      else if ("cssRules" in rule) selectorsOf((rule as CSSGroupingRule).cssRules, out);
+    }
+    return out;
+  };
+
+  const unlockScroll = () => {
+    for (const el of [document.documentElement, document.body]) {
+      if (!el) continue;
+      const s = getComputedStyle(el);
+      if (["hidden", "clip"].includes(s.overflowY) || ["hidden", "clip"].includes(s.overflow)) {
+        el.style.setProperty("overflow-y", "auto", "important");
+      }
+      if (s.position === "fixed") {
+        el.style.setProperty("position", "static", "important");
+        el.style.setProperty("top", "auto", "important");
+      }
+      if (s.pointerEvents === "none") el.style.setProperty("pointer-events", "auto", "important");
+    }
+  };
+
+  /** Puts the overlay rules in place; answers how many overlays are on the page. */
+  const hideOverlays = (css?: string): { hidden: number } => {
+    if (typeof css === "string") overlayCss = css;
+    if (!overlayCss.trim()) return { hidden: 0 };
+    let style = document.getElementById(OVERLAY_STYLE) as HTMLStyleElement | null;
+    if (!style) {
+      style = document.createElement("style");
+      style.id = OVERLAY_STYLE;
+      style.setAttribute("data-oxide-ui", "");
+    }
+    if (style.textContent !== overlayCss) style.textContent = overlayCss;
+    // Last in the document, so it wins over the page's own rules of the same weight.
+    if (style.parentNode !== document.documentElement || style.nextSibling) {
+      document.documentElement.appendChild(style);
+    }
+    let hidden = 0;
+    for (const sel of selectorsOf(style.sheet?.cssRules)) {
+      try {
+        hidden += document.querySelectorAll(sel).length;
+      } catch {
+        // A selector this Chrome doesn't know.
+      }
+    }
+    if (hidden > 0) unlockScroll();
+    return { hidden };
   };
 
   const setValue = (el: HTMLInputElement | HTMLTextAreaElement, value: string) => {
@@ -752,6 +854,7 @@
     console: getConsole,
     banner,
     ask,
+    overlays: (a) => ({ ok: true, ...hideOverlays(typeof a.css === "string" ? a.css : undefined) }),
     info: () => ({ ok: true, url: location.href, title: document.title }),
   };
 

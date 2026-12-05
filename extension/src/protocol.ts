@@ -15,6 +15,8 @@ export interface Stored {
   sites?: Record<string, SiteChoice>;
   /** Ask in the tab before Oxide uses a site not chosen yet (off: every site but blocked ones). */
   askSites?: boolean;
+  /** The user's own overlay rules (CSS), used with the built-in overlays.css. */
+  overlayCss?: string;
 }
 
 export type SiteChoice = "allow" | "block";
@@ -35,6 +37,7 @@ export interface PopupStatus {
   oxideVersion: string | null;
   sites: Record<string, SiteChoice>;
   askSites: boolean;
+  overlayCss: string;
   /** Tabs Oxide is working in now. */
   working: { session: string; tabId: number | null; title: string }[];
 }
@@ -48,6 +51,7 @@ export type Request =
   | { type: "reconnect" }
   | { type: "setSite"; origin: string; choice: SiteChoice | null }
   | { type: "setAskSites"; on: boolean }
+  | { type: "setOverlayCss"; css: string }
   | { type: "stopAll" }
   /** From a tab's banner. */
   | { type: "stop" };

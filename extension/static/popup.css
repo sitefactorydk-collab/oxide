@@ -209,3 +209,20 @@ li button {
   flex: 1;
   margin: 0;
 }
+#overlay-css {
+  width: 100%;
+  resize: vertical;
+  font:
+    12px/1.4 ui-monospace,
+    Consolas,
+    monospace;
+  padding: 6px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--field);
+  color: var(--fg);
+}
+#overlay-form .row {
+  justify-content: space-between;
+  margin-top: 6px;
+}

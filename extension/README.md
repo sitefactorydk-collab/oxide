@@ -37,7 +37,7 @@ Oxide's models get these tools (as `chrome__<tool>`) while a paired Chrome is co
 | `navigate` | Opens an address (or searches Google for words), or goes `back` / `forward` / `reload`. |
 | `read_page` | The page as text, with links, buttons and fields numbered `[3] button "Search"`. |
 | `find` | Finds numbered elements matching words. |
-| `click` | Clicks an element by number, by its text, or at a spot of a screenshot. |
+| `click` | Clicks an element by number, by its text, or at a spot of a screenshot. A real link (`<a href>`) that can't be clicked (covered, or the page didn't go anywhere) is opened by its address instead. |
 | `type` | Types into a field (optionally pressing Enter). |
 | `press_key` | Presses a key or combination (`Enter`, `Escape`, `Tab`, `ctrl+a`). |
 | `scroll` | Scrolls the page or an element into view. |
@@ -64,6 +64,17 @@ Tabs Oxide opens go into an orange **Oxide** tab group.
   approvals (off by default).
 - The prompt and the banner live in closed shadow roots and only react to real clicks, so a page
   can't press them for you.
+
+## Overlays
+
+Before each step Oxide puts the rules in `static/overlays.css` (cookie and consent banners from
+the common consent tools, and a few hand-made ones) into the page, so they don't cover what the
+model clicks. When one of them is on the page, the scroll lock it put on `<html>`/`<body>`
+(`overflow: hidden`, `position: fixed`, `pointer-events: none`) is undone too. Nothing is
+accepted or refused: the banner is only hidden.
+
+Add your own rules in the popup under **Overlays** (whole rules, e.g.
+`#promo-popup { display: none !important; }`), or in `static/overlays.css` and rebuild.
 
 ## Limits
 

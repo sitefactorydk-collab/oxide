@@ -3,7 +3,7 @@
   "name": "Oxide",
   "short_name": "Oxide",
   "description": "Lets the Oxide desktop app read and act on tabs in this browser, after you pair it.",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "minimum_chrome_version": "120",
   "icons": { "32": "icons/32.png", "64": "icons/64.png", "128": "icons/128.png" },
   "action": {

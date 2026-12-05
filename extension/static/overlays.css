@@ -1,0 +1,79 @@
+/*
+ * Oxide hides these overlays in every tab it works in, so cookie and consent banners don't
+ * cover the page. When one of them is on a page, Oxide also undoes the scroll lock the banner
+ * put on <html>/<body> (overflow: hidden, position: fixed, pointer-events: none).
+ *
+ * Add your own rules here (then `npm run extension` and reload the extension), or, without a
+ * rebuild, under "Overlays" in the extension's popup. Write whole rules:
+ *     #my-banner, .some-popup { display: none !important; }
+ * Only plain selector rules count as "an overlay was found" for the scroll unlock.
+ */
+
+/* Sourcepoint */
+[id^="sp_message_container_"],
+.sp_veil,
+/* OneTrust */
+#onetrust-consent-sdk,
+#onetrust-banner-sdk,
+.onetrust-pc-dark-filter,
+/* Cookiebot */
+#CybotCookiebotDialog,
+#CybotCookiebotDialogBodyUnderlay,
+/* Cookie Information */
+#coiOverlay,
+#cookie-information-template-wrapper,
+/* Didomi */
+#didomi-host,
+.didomi-popup-backdrop,
+/* Quantcast Choice */
+#qc-cmp2-container,
+.qc-cmp2-container,
+/* Google Funding Choices */
+.fc-consent-root,
+.fc-dialog-overlay,
+/* TrustArc */
+#truste-consent-track,
+#consent_blackbar,
+.truste_overlay,
+.truste_box_overlay,
+/* Usercentrics */
+#usercentrics-root,
+#usercentrics-cmp-ui,
+/* CookieYes */
+.cky-consent-container,
+.cky-overlay,
+.cky-modal,
+/* Complianz */
+#cmplz-cookiebanner-container,
+.cmplz-cookiebanner,
+/* Osano */
+.osano-cm-window,
+.osano-cm-dialog,
+/* Borlabs */
+#BorlabsCookieBox,
+/* iubenda */
+#iubenda-cs-banner,
+/* consentmanager */
+#cmpbox,
+#cmpbox2,
+.cmpboxBG,
+/* Termly */
+#termly-code-snippet-support,
+/* Axeptio */
+#axeptio_overlay,
+/* Klaro */
+.klaro .cookie-modal,
+.klaro .cookie-notice,
+/* Google Translate's bar on sites that embed it */
+.goog-te-banner-frame,
+/* Common hand-made banners */
+#cookie-banner,
+#cookie-notice,
+#cookie-consent,
+#cookieConsent,
+#cookie-law-info-bar,
+.cookie-banner,
+.cookie-notice,
+.cookie-consent-banner {
+  display: none !important;
+}

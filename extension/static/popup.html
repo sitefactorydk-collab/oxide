@@ -63,6 +63,26 @@
       </form>
     </section>
 
+    <section>
+      <h2>Overlays</h2>
+      <p class="hint">
+        Oxide hides common cookie and consent banners in the tabs it works in. Add your own CSS
+        rules for other overlays, e.g. <code>#promo-popup { display: none !important; }</code>
+      </p>
+      <form id="overlay-form">
+        <textarea
+          id="overlay-css"
+          rows="4"
+          spellcheck="false"
+          placeholder=".newsletter-modal { display: none !important; }"
+        ></textarea>
+        <div class="row">
+          <span class="hint" id="overlay-saved"></span>
+          <button type="submit">Save</button>
+        </div>
+      </form>
+    </section>
+
     <script type="module" src="popup.js"></script>
   </body>
 </html>

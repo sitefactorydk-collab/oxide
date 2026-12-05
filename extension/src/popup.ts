@@ -20,6 +20,7 @@ const STATE_TEXT: Record<PopupStatus["state"], string> = {
 };
 
 let showPairing = false;
+let overlayDirty = false;
 
 function render(s: PopupStatus) {
   const state = $("state");
@@ -48,6 +49,10 @@ function render(s: PopupStatus) {
       return li;
     }),
   );
+
+  const css = $<HTMLTextAreaElement>("overlay-css");
+  // Not while the user is editing it (the popup refreshes every 1.5 s).
+  if (!overlayDirty && document.activeElement !== css) css.value = s.overlayCss;
 
   $<HTMLInputElement>("ask-sites").checked = s.askSites;
   $("sites-hint").textContent = s.askSites
@@ -148,6 +153,20 @@ $("site-form").addEventListener("submit", async (e) => {
   }
   input.value = "";
   render(r);
+});
+
+$("overlay-css").addEventListener("input", () => {
+  overlayDirty = true;
+  $("overlay-saved").textContent = "";
+});
+
+$("overlay-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const css = $<HTMLTextAreaElement>("overlay-css").value;
+  const s = await ask<PopupStatus>({ type: "setOverlayCss", css });
+  overlayDirty = false;
+  $("overlay-saved").textContent = "Saved. Used from the next step in a tab.";
+  render(s);
 });
 
 void refresh();
