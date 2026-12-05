@@ -646,7 +646,7 @@ Requested by the user on 2026-12-05, after comparing with Claude desktop's **Plu
 
 **Exit:** on Windows, a remote server with OAuth is added from the catalogue, signs in through the browser and lists its tools in a chat; a local npm server is added, asks before its first start, and runs; offline, the page shows the cached catalogue.
 
-*Built 2026-12-05* (see PROGRESS.md). Deviations: legacy SSE remotes, packages that serve HTTP, `.mcpb`, NuGet and Cargo packages are listed with why Oxide can't add them; registry icons aren't shown (the window's CSP allows no remote images), cards use letter tiles; a repeated argument takes one value; the CIMD document needs GitHub Pages on for the public repo (until then Oxide notices and registers instead); a client ID set by the user listens on the same fixed ports.
+*Done 2026-12-05* (see PROGRESS.md; `df1c5d9`, every manual check passed). Deviations: legacy SSE remotes, packages that serve HTTP, `.mcpb`, NuGet and Cargo packages are listed with why Oxide can't add them; registry icons aren't shown (the window's CSP allows no remote images), cards use letter tiles; a repeated argument takes one value; the CIMD document needs GitHub Pages on for the public repo (until then Oxide notices and registers instead); a client ID set by the user listens on the same fixed ports.
 
 ### Phase 28c — Plugin bundles and marketplaces (Claude Code format)
 **Goal:** install a bundle of skills and MCP servers in one go, from a marketplace the user adds.

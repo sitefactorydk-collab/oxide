@@ -66,7 +66,7 @@ export function ServerCard({
         </div>
       ) : (
         <>
-          <div className="flex items-start gap-3 p-4">
+          <div className="flex flex-wrap items-start gap-x-3 gap-y-2 p-4">
             <button
               type="button"
               aria-expanded={open}
@@ -76,7 +76,9 @@ export function ServerCard({
             >
               {open ? <ChevronDown className="size-4" /> : <ChevronRight className="size-4" />}
             </button>
-            <div className="min-w-0 flex-1">
+            {/* At least 12rem wide: in a narrow place (the Plugins panel) the buttons wrap
+                below instead of squeezing the name and command into a sliver. */}
+            <div className="min-w-[12rem] flex-1">
               <div className="flex flex-wrap items-center gap-2">
                 <StatusDot status={server.status} />
                 <h3 className="text-md font-medium text-fg">{server.name}</h3>
@@ -112,24 +114,8 @@ export function ServerCard({
               {server.error && server.status !== "running" && (
                 <p className="mt-1.5 text-sm text-danger">{server.error}</p>
               )}
-              {server.status === "needsTrust" && (
-                <div
-                  role="note"
-                  className="mt-2 rounded-lg border border-line bg-sunken px-3 py-2 text-sm text-fg-muted"
-                >
-                  <p className="font-medium text-fg">
-                    {server.trustChanged
-                      ? "This server’s command changed since you last allowed it."
-                      : "Oxide hasn’t run this command before."}
-                  </p>
-                  <p className="mt-0.5">
-                    It was added or changed outside Oxide’s settings. A local server runs with your
-                    rights, so start it only if you trust the command above.
-                  </p>
-                </div>
-              )}
             </div>
-            <div className="flex shrink-0 items-center gap-2">
+            <div className="ml-auto flex shrink-0 flex-wrap items-center gap-2">
               {server.status === "needsAuth" && (
                 <Button
                   primary
@@ -185,6 +171,25 @@ export function ServerCard({
               />
             </div>
           </div>
+          {server.status === "needsTrust" && (
+            <div
+              role="note"
+              className="mx-4 mb-4 rounded-lg border border-line bg-sunken px-3 py-2.5 text-sm text-fg-muted"
+            >
+              <p className="font-medium text-fg">
+                {server.trustChanged
+                  ? "This server’s command changed since you last allowed it."
+                  : "Oxide hasn’t run this command before."}
+              </p>
+              <pre className="my-1.5 whitespace-pre-wrap break-all font-mono text-sm text-fg">
+                {server.summary}
+              </pre>
+              <p>
+                A local server runs on your computer with your permissions. Start it only if you
+                trust this command.
+              </p>
+            </div>
+          )}
           {open && (
             <div className="border-t border-line">
               <ServerDetails server={server} />
