@@ -107,6 +107,9 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - MCP client for local (stdio) and remote (Streamable HTTP, OAuth) servers. It speaks both the 2026 stateless protocol and the older handshake.
 - `oxide_config.json` uses Claude desktop's `mcpServers` format, so entries can be pasted in as they are, or imported from Claude desktop in one click.
 - Desktop extensions (`.mcpb`) and Skills (folders with a `SKILL.md`). Models can create and edit skills, with your approval. **Always include** puts a skill's instructions into every chat, for models that forget to load it.
+- A **Plugins** page (Ctrl+Shift+P) with everything models can use in one list: connectors, extensions, skills, plugin bundles and the built-in tools, each with its own switch.
+- A connector catalogue: Oxide's suggestions and the official MCP Registry, added as hosted servers or npm, PyPI and Docker packages, with the exact command shown before a local server first runs. Remote servers sign in with Oxide's client metadata document where supported.
+- Plugin marketplaces in Claude Code's plugin format: add one by its GitHub repository, then install a plugin's skills and MCP servers in one go, after a preview of what it adds and the commands it runs. Parts Oxide has no equivalent for (hooks, slash commands, agents) are listed, not run.
 - Built-in web search (Brave, Tavily, SearXNG, or Anthropic's own) and web fetch.
 
 **Agentic work**
