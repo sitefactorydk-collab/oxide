@@ -6,6 +6,7 @@ export const SOURCE_LABEL: Record<PluginSource, string> = {
   extension: "Extension",
   skill: "Skill",
   included: "Included",
+  bundle: "Plugin",
 };
 
 const STATUS_LABEL: Record<PluginStatus, string> = {

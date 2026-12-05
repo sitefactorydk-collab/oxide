@@ -770,8 +770,8 @@ async setPluginEnabled(id: string, enabled: boolean) : Promise<Result<null, Comm
 }
 },
 /**
- * Removes a connector from the config, uninstalls an extension or deletes a skill. Built-in
- * tools can only be turned off.
+ * Removes a connector from the config, uninstalls an extension, deletes a skill or removes
+ * a plugin bundle with its skills and servers. Built-in tools can only be turned off.
  */
 async removePlugin(id: string) : Promise<Result<null, CommandError>> {
     try {
@@ -875,6 +875,131 @@ async mcpOauthClient(name: string) : Promise<string | null> {
 async mcpSetOauthClient(name: string, clientId: string | null, clientSecret: string | null) : Promise<Result<null, CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("mcp_set_oauth_client", { name, clientId, clientSecret }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The marketplaces the user added, with their plugins.
+ */
+async listMarketplaces() : Promise<Result<Marketplace[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_marketplaces") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Adds a marketplace: `owner/repo` (`@ref` for a branch, tag or commit), a GitHub address,
+ * or the https:// address of a `marketplace.json`.
+ */
+async addMarketplace(source: string) : Promise<Result<Marketplace, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_marketplace", { source }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Fetches a marketplace again (its plugin list and the plugins kept inside it).
+ */
+async refreshMarketplace(name: string) : Promise<Result<Marketplace, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("refresh_marketplace", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes a marketplace and every plugin installed from it.
+ */
+async removeMarketplace(name: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_marketplace", { name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The installed bundles.
+ */
+async listBundles() : Promise<Result<InstalledBundle[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_bundles") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Downloads a marketplace plugin and says what installing it will do.
+ */
+async previewMarketplacePlugin(marketplace: string, plugin: string) : Promise<Result<BundlePreview, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_marketplace_plugin", { marketplace, plugin }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * A dropped or picked `.zip` (or folder) with `.claude-plugin/plugin.json`: its preview.
+ * `null` when it isn't a plugin bundle (the page then adds it as a skill).
+ */
+async previewBundleFile(path: string) : Promise<Result<BundlePreview | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_bundle_file", { path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Checks the marketplace for a newer version of an installed bundle; the preview says
+ * `unchanged` when there's nothing new.
+ */
+async previewBundleUpdate(id: string) : Promise<Result<BundlePreview, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_bundle_update", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The installed bundle as a preview, to change its settings.
+ */
+async previewBundleSettings(id: string) : Promise<Result<BundlePreview, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("preview_bundle_settings", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Installs a previewed bundle (or replaces the installed one). Local servers start only
+ * when `install.start` says the user saw their commands and chose to run them.
+ */
+async installBundle(install: BundleInstall) : Promise<Result<InstalledBundle, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("install_bundle", { install }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Drops a preview the user cancelled.
+ */
+async discardBundle(stagingId: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("discard_bundle", { stagingId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2942,6 +3067,105 @@ export type BrowserStep =
  */
 "chromium"
 /**
+ * One `userConfig` option, as the install and Configure forms show it.
+ */
+export type BundleField = { key: string; title: string; description: string; kind: BundleFieldKind; required: boolean; 
+/**
+ * Kept in the system's keychain, never in a file; masked in the form.
+ */
+sensitive: boolean; 
+/**
+ * The default, written as text.
+ */
+default: string | null; 
+/**
+ * A fixed list of allowed values (a picker).
+ */
+options: string[]; 
+/**
+ * A list of strings, entered one per line.
+ */
+multiple: boolean; min: number | null; max: number | null; 
+/**
+ * The value saved last time (not for sensitive options).
+ */
+value: string | null; 
+/**
+ * A sensitive option that has a saved value (leave it empty to keep it).
+ */
+saved: boolean }
+/**
+ * The kind of value a `userConfig` option takes.
+ */
+export type BundleFieldKind = "string" | "number" | "boolean" | "directory" | "file"
+/**
+ * The answer to a preview: install it with these values.
+ */
+export type BundleInstall = { stagingId: string; 
+/**
+ * `userConfig` values by key (lists one per line). An empty sensitive value keeps the
+ * saved one.
+ */
+values: Partial<{ [key in string]: string }>; 
+/**
+ * The user saw the commands and chose to run them; otherwise local servers wait for
+ * **Trust and start**.
+ */
+start: boolean }
+/**
+ * What installing (or updating, or re-configuring) a bundle will do. Shown before anything
+ * is written; `stagingId` names the downloaded copy waiting for `install_bundle`.
+ */
+export type BundlePreview = { stagingId: string; 
+/**
+ * `<plugin>@<marketplace>`, or `<plugin>@file` for a bundle installed from a file.
+ */
+id: string; name: string; displayName: string; version: string | null; description: string; author: string | null; homepage: string | null; marketplace: string | null; 
+/**
+ * The skills it adds, by name.
+ */
+skills: string[]; servers: BundleServer[]; 
+/**
+ * Parts Oxide has no equivalent for ("Hooks (hooks/hooks.json)").
+ */
+unused: string[]; 
+/**
+ * Things worth knowing that don't stop the install.
+ */
+warnings: string[]; fields: BundleField[]; 
+/**
+ * Already installed: the version it replaces ("" when it had none).
+ */
+installedVersion: string | null; 
+/**
+ * An update with the same files as the installed copy: nothing new.
+ */
+unchanged: boolean }
+/**
+ * An MCP server a bundle adds, as it will be run.
+ */
+export type BundleServer = { 
+/**
+ * Its name in Oxide's connectors.
+ */
+name: string; 
+/**
+ * Its name inside the plugin.
+ */
+original: string; 
+/**
+ * Runs a command on this computer (otherwise it's reached over HTTP).
+ */
+local: boolean; 
+/**
+ * The command line or address, with secrets hidden.
+ */
+command: string; 
+/**
+ * Environment variable names it gets (values aren't shown).
+ */
+env: string[] }
+/**
  * A card in the catalogue.
  */
 export type CatalogueItem = { server: RegistryServer; 
@@ -3895,6 +4119,26 @@ export type InstalledBrowser = {
  */
 name: string; path: string }
 /**
+ * An installed bundle.
+ */
+export type InstalledBundle = { 
+/**
+ * `<plugin>@<marketplace>` (or `@file`).
+ */
+id: string; name: string; displayName: string; version: string | null; description: string; author: string | null; homepage: string | null; marketplace: string | null; enabled: boolean; 
+/**
+ * Its skills' folders in the skills folder.
+ */
+skills: string[]; 
+/**
+ * Its servers' names in the connectors.
+ */
+servers: string[]; unused: string[]; fields: BundleField[]; 
+/**
+ * Where its files are.
+ */
+path: string; installedAt: number; updatedAt: number }
+/**
  * One file in a project's knowledge. Its text lives in the database.
  */
 export type KnowledgeFile = { id: string; projectId: string; name: string; kind: KnowledgeKind; mediaType: string; 
@@ -3946,6 +4190,42 @@ export type KnowledgeMode =
  * A knowledge file with its text (the file viewer).
  */
 export type KnowledgeText = { file: KnowledgeFile; text: string }
+/**
+ * A marketplace the user added.
+ */
+export type Marketplace = { name: string; description: string; owner: string; 
+/**
+ * What the user typed, tidied (`acme/plugins`, `acme/plugins@v2`, or the URL).
+ */
+source: string; 
+/**
+ * A web page for it (the repository, or the file's address).
+ */
+url: string; plugins: MarketplacePlugin[]; addedAt: number; fetchedAt: number; 
+/**
+ * The last refresh failed; the list is the saved one.
+ */
+problem: string | null }
+/**
+ * One plugin a marketplace lists.
+ */
+export type MarketplacePlugin = { name: string; displayName: string; description: string; version: string | null; category: string | null; author: string | null; 
+/**
+ * Where it's fetched from, in words ("In this marketplace", "GitHub: acme/tools").
+ */
+source: string; 
+/**
+ * Oxide can fetch it.
+ */
+supported: boolean; whyNot: string | null; 
+/**
+ * Installed: its version ("" when it has none).
+ */
+installed: string | null; 
+/**
+ * Installed, and the marketplace has something newer.
+ */
+update: boolean }
 /**
  * The user's answer to an [`McpInteraction`].
  */
@@ -4489,7 +4769,11 @@ removable: boolean;
 /**
  * A connector added from the MCP Registry: which server and version (Phase 28b).
  */
-registry: RegistryRef | null }
+registry: RegistryRef | null; 
+/**
+ * Part of a plugin bundle: the bundle's entry id (`bundle:<plugin>@<marketplace>`).
+ */
+bundle: string | null }
 /**
  * What an entry is.
  */
@@ -4505,7 +4789,11 @@ export type PluginKind =
 /**
  * One of Oxide's own tools (Chrome, the browser agent, computer use, web search).
  */
-"builtIn"
+"builtIn" | 
+/**
+ * A plugin bundle (Claude Code's format): its skills and servers are listed under it.
+ */
+"bundle"
 /**
  * The small tag on a row: where an entry comes from.
  */
@@ -4521,7 +4809,11 @@ export type PluginSource =
 /**
  * Comes with Oxide.
  */
-"included"
+"included" | 
+/**
+ * A plugin bundle from a marketplace or a file.
+ */
+"bundle"
 /**
  * How an entry is doing, in the page's words.
  */

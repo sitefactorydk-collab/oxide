@@ -20,6 +20,7 @@
 pub mod apps;
 pub mod artifacts;
 pub mod attachments;
+pub mod bundles;
 mod chat;
 pub mod compaction;
 pub mod computer;

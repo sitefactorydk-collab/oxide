@@ -11,7 +11,7 @@ import {
   Wrench,
 } from "lucide-react";
 import { useState } from "react";
-import type { PluginEntry, RegistryUpdate } from "@/bindings";
+import { commands, type BundlePreview, type PluginEntry, type RegistryUpdate } from "@/bindings";
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
 import { ConfigureDialog } from "@/features/extensions/ExtensionsSection";
 import { useExtensions } from "@/features/extensions/queries";
@@ -19,9 +19,11 @@ import { useMcpServers, useMcpSignIn, useRestartMcpServer } from "@/features/mcp
 import { Button, Switch } from "@/features/mcp/ui";
 import { ConfirmDialog } from "@/features/projects/ProjectDialogs";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
+import { BundleInstallDialog, type BundleDialogMode } from "./bundles/BundleInstallDialog";
+import { discardBundle, useBundles, useMarketplaces } from "./bundles/queries";
 import { OauthClientDialog, RegistryConnectorDialog } from "./catalogue/ConnectorDialogs";
 import { idName, SOURCE_LABEL, statusDotClass, statusLabel, toolsLabel } from "./labels";
 import { PluginIcon } from "./PluginIcon";
@@ -32,6 +34,8 @@ const REMOVE_BODY: Record<PluginEntry["kind"], string> = {
   extension: "Its server stops, and its files, settings and saved keys are removed.",
   skill: "Its folder and every file in it are deleted.",
   builtIn: "",
+  bundle:
+    "Its skills and connectors are removed with it, and so are its files, its settings and the secrets it saved.",
 };
 
 const run = (p: Promise<unknown>, done?: string) =>
@@ -43,10 +47,16 @@ export function PluginRow({
   selected,
   attention,
   update,
+  nested,
+  partOf,
   onOpen,
 }: {
   entry: PluginEntry;
   selected: boolean;
+  /** Listed under its plugin bundle (indented). */
+  nested?: boolean;
+  /** Part of a bundle that isn't shown beside it: the bundle's name. */
+  partOf?: string;
   /** A connector from the MCP Registry with a newer version there. */
   update?: RegistryUpdate;
   /** Listed under "Needs attention": show the problem and its fix. */
@@ -65,6 +75,39 @@ export function PluginRow({
   /** The registry connector's dialog: its settings, or an update to this version. */
   const [registryDialog, setRegistryDialog] = useState<{ version?: string } | null>(null);
   const [oauth, setOauth] = useState(false);
+  const [bundleDialog, setBundleDialog] = useState<{
+    preview: BundlePreview;
+    mode: BundleDialogMode;
+  } | null>(null);
+  const [checking, setChecking] = useState(false);
+  const { data: bundles } = useBundles();
+  const { data: markets } = useMarketplaces();
+  const bundle =
+    entry.kind === "bundle" ? bundles.find((b) => `bundle:${b.id}` === entry.id) : undefined;
+  const bundleUpdate =
+    !!bundle?.marketplace &&
+    markets
+      .find((m) => m.name === bundle.marketplace)
+      ?.plugins.some((p) => p.name === bundle.name && p.update) === true;
+  const openBundle = (mode: BundleDialogMode) => {
+    if (!bundle) return;
+    setChecking(true);
+    unwrap(
+      mode === "settings"
+        ? commands.previewBundleSettings(bundle.id)
+        : commands.previewBundleUpdate(bundle.id),
+    )
+      .then((preview) => {
+        if (mode === "update" && preview.unchanged) {
+          discardBundle(preview.stagingId);
+          toast(`${entry.name} is up to date.`);
+          return;
+        }
+        setBundleDialog({ preview, mode });
+      })
+      .catch((e: unknown) => toast(errorMessage(e), "error"))
+      .finally(() => setChecking(false));
+  };
   const server = entry.server ? servers.find((s) => s.name === entry.server) : undefined;
   const ext =
     entry.kind === "extension" ? extensions.find((e) => e.name === idName(entry.id)) : undefined;
@@ -135,6 +178,7 @@ export function PluginRow({
       aria-label={entry.name}
       className={cn(
         "flex items-center gap-3 px-3 py-2.5 transition-colors",
+        nested && "py-2 pl-10",
         selected ? "bg-active" : "hover:bg-hover",
       )}
     >
@@ -145,7 +189,7 @@ export function PluginRow({
         aria-current={selected ? "true" : undefined}
         className="flex min-w-0 flex-1 items-center gap-3 text-left outline-none"
       >
-        <PluginIcon entry={entry} />
+        <PluginIcon entry={entry} className={nested ? "size-7" : undefined} />
         <span className="min-w-0 flex-1">
           <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
             <span className="truncate text-md font-medium text-fg">{entry.name}</span>
@@ -156,6 +200,9 @@ export function PluginRow({
           <span className="mt-0.5 block truncate text-sm text-fg-muted" title={entry.description}>
             {entry.description}
           </span>
+          {partOf && (
+            <span className="mt-0.5 block text-xs text-fg-subtle">Part of the plugin {partOf}</span>
+          )}
           {attention && entry.problem && (
             <span className="mt-0.5 block text-sm text-danger">{entry.problem}</span>
           )}
@@ -176,6 +223,16 @@ export function PluginRow({
         </span>
       </button>
       {fix}
+      {bundleUpdate && !fix && (
+        <Button
+          label={`Update ${entry.name}`}
+          disabled={checking}
+          onClick={() => openBundle("update")}
+        >
+          <ArrowUpCircle />
+          {checking ? "Downloading…" : "Update"}
+        </Button>
+      )}
       {update && !fix && (
         <Button
           label={`Update ${entry.name} to ${update.latest}`}
@@ -211,6 +268,18 @@ export function PluginRow({
             <MenuItem onSelect={() => setConfiguring(true)}>
               <Settings2 />
               Configure…
+            </MenuItem>
+          )}
+          {bundle && bundle.fields.length > 0 && (
+            <MenuItem onSelect={() => openBundle("settings")}>
+              <Settings2 />
+              Settings…
+            </MenuItem>
+          )}
+          {bundle?.marketplace && (
+            <MenuItem onSelect={() => openBundle("update")}>
+              <ArrowUpCircle />
+              {bundleUpdate ? "Update…" : "Check for updates"}
             </MenuItem>
           )}
           {entry.registry && (
@@ -275,6 +344,13 @@ export function PluginRow({
         />
       )}
       {oauth && <OauthClientDialog server={entry.name} onClose={() => setOauth(false)} />}
+      {bundleDialog && (
+        <BundleInstallDialog
+          preview={bundleDialog.preview}
+          mode={bundleDialog.mode}
+          onClose={() => setBundleDialog(null)}
+        />
+      )}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}

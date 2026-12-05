@@ -3,6 +3,8 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use oxide_agent::bundles::Bundles;
+use oxide_agent::bundles::fetch::HttpFetch;
 use oxide_agent::{
     AppBuilder, AppRuntime, AttachmentStore, ChatService, ComputerUse, EventSink, Generation,
     McpTools, ModelRegistry, Scheduler, SchedulerSink, Skills, Tools, UtilityApps,
@@ -54,6 +56,9 @@ pub struct AppState {
     /// The MCP Registry, read for the connector catalogue (Phase 28b), cached in
     /// `<data dir>/mcp-registry-cache.json`.
     pub registry: Arc<Registry>,
+    /// Plugin bundles and marketplaces (Phase 28c) under `<data dir>/plugins`: their skills go
+    /// to `skills`, their servers to `mcp`.
+    pub bundles: Bundles,
 }
 
 /// Where Oxide looks for its `uv`: next to the app (the bundled sidecar), then the folder
@@ -178,6 +183,12 @@ impl AppState {
             registry::REGISTRY_URL,
             Some(data_dir.join(registry::CACHE_FILE_NAME)),
         )?);
+        let bundles = Bundles::new(
+            data_dir.join("plugins"),
+            skills.clone(),
+            mcp.clone(),
+            Arc::new(HttpFetch::new()),
+        );
         let sandboxes = Sandboxes::new(
             data_dir.join("sandboxes"),
             Some(dirs.logs.clone()),
@@ -264,6 +275,7 @@ impl AppState {
             apps,
             builder,
             registry,
+            bundles,
         })
     }
 }

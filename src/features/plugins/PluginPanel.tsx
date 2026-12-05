@@ -14,6 +14,7 @@ import { ServerDetails } from "@/features/mcp/ServerDetails";
 import { Button } from "@/features/mcp/ui";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { errorMessage } from "@/lib/api";
+import { useBundles } from "./bundles/queries";
 import { idName, SOURCE_LABEL } from "./labels";
 import { PluginIcon } from "./PluginIcon";
 
@@ -51,6 +52,8 @@ function PanelBody({ entry }: { entry: PluginEntry }) {
       return <SkillBody entry={entry} />;
     case "builtIn":
       return <BuiltInBody entry={entry} />;
+    case "bundle":
+      return <BundleBody entry={entry} />;
   }
 }
 
@@ -140,6 +143,91 @@ function BuiltInBody({ entry }: { entry: PluginEntry }) {
           Open {entry.name} settings
         </Button>
       </div>
+    </div>
+  );
+}
+
+function BundleBody({ entry }: { entry: PluginEntry }) {
+  const { data: bundles, isPending } = useBundles();
+  const b = bundles.find((x) => `bundle:${x.id}` === entry.id);
+  if (!b) return <Missing what={isPending ? "Loading…" : "This plugin is gone."} />;
+  const row = "flex gap-3 py-1.5";
+  const key = "w-28 shrink-0 text-fg-subtle";
+  return (
+    <div className="flex flex-col gap-5 text-base">
+      {b.description && <p className="text-fg-muted">{b.description}</p>}
+      <dl className="divide-y divide-line rounded-xl border border-line bg-raised px-4 py-1 text-sm">
+        {b.version && (
+          <div className={row}>
+            <dt className={key}>Version</dt>
+            <dd className="text-fg">{b.version}</dd>
+          </div>
+        )}
+        {b.author && (
+          <div className={row}>
+            <dt className={key}>By</dt>
+            <dd className="text-fg">{b.author}</dd>
+          </div>
+        )}
+        <div className={row}>
+          <dt className={key}>From</dt>
+          <dd className="text-fg">
+            {b.marketplace ? `The ${b.marketplace} marketplace` : "A file"}
+          </dd>
+        </div>
+        <div className={row}>
+          <dt className={key}>Updated</dt>
+          <dd className="text-fg">{new Date(b.updatedAt).toLocaleString()}</dd>
+        </div>
+        <div className={row}>
+          <dt className={key}>Files</dt>
+          <dd className="break-all font-mono text-fg">{b.path}</dd>
+        </div>
+      </dl>
+      <section aria-label="Its parts">
+        <h3 className="mb-1.5 text-sm font-medium text-fg-muted">Its parts</h3>
+        <ul className="flex flex-col gap-1 text-sm text-fg">
+          {b.skills.map((s) => (
+            <li key={`skill:${s}`}>Skill: {s}</li>
+          ))}
+          {b.servers.map((s) => (
+            <li key={`server:${s}`}>Connector: {s}</li>
+          ))}
+        </ul>
+        <p className="mt-1.5 text-sm text-fg-subtle">
+          Each part has its own switch in the list; Remove takes them all.
+        </p>
+      </section>
+      {b.fields.length > 0 && (
+        <section aria-label="Settings">
+          <h3 className="mb-1.5 text-sm font-medium text-fg-muted">Settings</h3>
+          <ul className="flex flex-col gap-1 text-sm">
+            {b.fields.map((f) => (
+              <li key={f.key}>
+                <span className="text-fg">{f.title}</span>
+                <span className="text-fg-muted">
+                  {": "}
+                  {f.sensitive ? "kept in your keychain" : (f.value ?? f.default ?? "not set")}
+                </span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-1.5 text-sm text-fg-subtle">
+            Change them with ⋯ → Settings… in the list.
+          </p>
+        </section>
+      )}
+      {b.unused.length > 0 && (
+        <section aria-label="Not used by Oxide">
+          <h3 className="mb-1.5 text-sm font-medium text-fg-muted">Not used by Oxide</h3>
+          <ul className="list-disc space-y-0.5 pl-5 text-sm text-fg-muted">
+            {b.unused.map((u) => (
+              <li key={u}>{u}</li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {entry.problem && <p className="text-sm text-danger">{entry.problem}</p>}
     </div>
   );
 }

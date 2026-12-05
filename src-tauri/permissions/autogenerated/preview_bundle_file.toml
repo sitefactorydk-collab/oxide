@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-bundle-file"
+description = "Enables the preview_bundle_file command without any pre-configured scope."
+commands.allow = ["preview_bundle_file"]
+
+[[permission]]
+identifier = "deny-preview-bundle-file"
+description = "Denies the preview_bundle_file command without any pre-configured scope."
+commands.deny = ["preview_bundle_file"]

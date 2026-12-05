@@ -26,6 +26,8 @@ oxide-sandbox.workspace = true
 oxide-bridge.workspace = true
 reqwest.workspace = true
 url = "2"
+# Plugin bundles: checksums of downloaded zips and plugin folders (Phase 28c).
+sha2 = "0.10"
 uuid.workspace = true
 
 [dev-dependencies]

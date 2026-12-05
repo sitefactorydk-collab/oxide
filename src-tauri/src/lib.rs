@@ -36,9 +36,10 @@ const BINDINGS_HEADER: &str =
 /// Builds the specta registry of every command and event exposed to the frontend.
 fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
-        apps, artifacts, attachments, browser, builder, catalogue, chats, chrome, computer, data,
-        desktop, extensions, generation, insights, mcp, memory, models, plugins, projects,
-        providers, python, sandbox, schedule, settings, system, tools, updates, workspace,
+        apps, artifacts, attachments, browser, builder, bundles, catalogue, chats, chrome,
+        computer, data, desktop, extensions, generation, insights, mcp, memory, models, plugins,
+        projects, providers, python, sandbox, schedule, settings, system, tools, updates,
+        workspace,
     };
     Builder::<tauri::Wry>::new()
         .events(collect_events![
@@ -154,6 +155,17 @@ fn specta_builder() -> Builder<tauri::Wry> {
             catalogue::catalogue_updates,
             catalogue::mcp_oauth_client,
             catalogue::mcp_set_oauth_client,
+            bundles::list_marketplaces,
+            bundles::add_marketplace,
+            bundles::refresh_marketplace,
+            bundles::remove_marketplace,
+            bundles::list_bundles,
+            bundles::preview_marketplace_plugin,
+            bundles::preview_bundle_file,
+            bundles::preview_bundle_update,
+            bundles::preview_bundle_settings,
+            bundles::install_bundle,
+            bundles::discard_bundle,
             // Tool loop
             tools::answer_tool_approval,
             tools::pending_tool_approvals,

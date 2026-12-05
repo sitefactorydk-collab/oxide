@@ -1,0 +1,23 @@
+{
+  "name": "team-tools",
+  "displayName": "Team Tools",
+  "version": "1.0.0",
+  "description": "Team reports: a skill that writes them and a server that knows the team",
+  "author": { "name": "Oxide contributors" },
+  "license": "MIT",
+  "keywords": ["testing", "oxide"],
+  "userConfig": {
+    "team_name": {
+      "type": "string",
+      "title": "Team name",
+      "description": "The name the server and the skill use",
+      "default": "The Oxide testers"
+    },
+    "api_key": {
+      "type": "string",
+      "title": "API key",
+      "description": "Any text: the server only reports its length",
+      "sensitive": true
+    }
+  }
+}

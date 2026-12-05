@@ -5,8 +5,9 @@
 use std::collections::BTreeMap;
 
 use oxide_core::{
-    AppSettings, ChromeStatus, Extension, ExtensionStatus, McpServerState, McpStatus, McpTransport,
-    PluginEntry, PluginKind, PluginSource, PluginStatus, RegistryRef, Skill, WebSearchProvider,
+    AppSettings, ChromeStatus, Extension, ExtensionStatus, InstalledBundle, McpServerState,
+    McpStatus, McpTransport, PluginEntry, PluginKind, PluginSource, PluginStatus, RegistryRef,
+    Skill, WebSearchProvider,
 };
 
 /// Everything the list is built from.
@@ -23,6 +24,8 @@ pub struct PluginSources<'a> {
     pub computer_supported: bool,
     /// Connectors added from the MCP Registry, by name.
     pub registry: &'a BTreeMap<String, RegistryRef>,
+    /// Installed plugin bundles (Phase 28c); their skills and servers are listed under them.
+    pub bundles: &'a [InstalledBundle],
 }
 
 /// Oxide's own tools on the page.
@@ -62,6 +65,8 @@ pub enum PluginTarget {
     /// A skill, by folder.
     Skill(String),
     BuiltIn(BuiltIn),
+    /// A plugin bundle, by its id (`<plugin>@<marketplace>`).
+    Bundle(String),
 }
 
 impl PluginTarget {
@@ -74,6 +79,7 @@ impl PluginTarget {
             "connector" => Ok(Self::Server(rest.to_owned())),
             "extension" => Ok(Self::Extension(rest.to_owned())),
             "skill" => Ok(Self::Skill(rest.to_owned())),
+            "bundle" => Ok(Self::Bundle(rest.to_owned())),
             "builtIn" => BuiltIn::from_key(rest)
                 .map(Self::BuiltIn)
                 .ok_or_else(|| format!("there's no built-in tool called “{rest}”")),
@@ -87,6 +93,7 @@ impl PluginTarget {
             Self::Extension(n) => format!("extension:{n}"),
             Self::Skill(f) => format!("skill:{f}"),
             Self::BuiltIn(b) => format!("builtIn:{}", b.key()),
+            Self::Bundle(id) => format!("bundle:{id}"),
         }
     }
 
@@ -112,8 +119,17 @@ pub fn set_built_in(settings: &mut AppSettings, which: BuiltIn, on: bool) -> Res
     Ok(())
 }
 
-/// Connectors (config order), then extensions, skills and the built-in tools.
+/// Connectors (config order), then extensions, plugin bundles, skills and the built-in tools.
+/// A bundle's skills and servers keep their own entries (with `bundle` set) in their usual
+/// place; the page shows them under the bundle.
 pub fn build(src: &PluginSources<'_>) -> Vec<PluginEntry> {
+    let owner = |kind: PluginKind, name: &str| {
+        src.bundles.iter().find(|b| match kind {
+            PluginKind::Connector => b.servers.iter().any(|s| s == name),
+            PluginKind::Skill => b.skills.iter().any(|s| s == name),
+            _ => false,
+        })
+    };
     let mut out = Vec::new();
     for s in src.servers.iter().filter(|s| s.extension.is_none()) {
         let mut entry = connector(s, src.tool_names);
@@ -129,10 +145,93 @@ pub fn build(src: &PluginSources<'_>) -> Vec<PluginEntry> {
     for s in src.skills {
         out.push(skill(s));
     }
+    for e in &mut out {
+        let name = match e.kind {
+            PluginKind::Connector => e.server.clone(),
+            PluginKind::Skill => e.folder.clone(),
+            _ => None,
+        };
+        if let Some(b) = name.and_then(|n| owner(e.kind, &n)) {
+            e.bundle = Some(PluginTarget::Bundle(b.id.clone()).id());
+            // A part goes with its plugin: remove the plugin instead.
+            e.removable = false;
+        }
+    }
+    let bundles: Vec<PluginEntry> = src.bundles.iter().map(|b| bundle(b, &out)).collect();
+    let at = out
+        .iter()
+        .position(|e| e.kind == PluginKind::Skill)
+        .unwrap_or(out.len());
+    out.splice(at..at, bundles);
     for b in BuiltIn::ALL {
         out.push(built_in(b, src));
     }
     out
+}
+
+/// A bundle's row: on or off as a whole, ready unless a part is still starting.
+fn bundle(b: &InstalledBundle, parts: &[PluginEntry]) -> PluginEntry {
+    let id = PluginTarget::Bundle(b.id.clone()).id();
+    let mine: Vec<&PluginEntry> = parts
+        .iter()
+        .filter(|p| p.bundle.as_deref() == Some(id.as_str()))
+        .collect();
+    let missing = !std::path::Path::new(&b.path).is_dir();
+    let (status, problem) = if !b.enabled {
+        (PluginStatus::Off, None)
+    } else if missing {
+        (
+            PluginStatus::Failed,
+            Some("Its files are missing; remove it and install it again.".to_owned()),
+        )
+    } else if mine.iter().any(|p| p.status == PluginStatus::Starting) {
+        (PluginStatus::Starting, None)
+    } else {
+        (PluginStatus::Ready, None)
+    };
+    let skills = mine.iter().filter(|p| p.kind == PluginKind::Skill).count();
+    let servers = mine
+        .iter()
+        .filter(|p| p.kind == PluginKind::Connector)
+        .count();
+    let plural =
+        |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+    let mut note = Vec::new();
+    if let Some(v) = b.version.as_deref().filter(|v| !v.is_empty()) {
+        note.push(format!("Version {v}"));
+    }
+    if skills > 0 {
+        note.push(plural(skills, "skill", "skills"));
+    }
+    if servers > 0 {
+        note.push(plural(servers, "connector", "connectors"));
+    }
+    let mut tool_names: Vec<String> = Vec::new();
+    for p in &mine {
+        tool_names.push(p.name.clone());
+        tool_names.extend(p.tool_names.iter().cloned());
+    }
+    PluginEntry {
+        id,
+        kind: PluginKind::Bundle,
+        source: PluginSource::Bundle,
+        name: b.display_name.clone(),
+        description: b.description.clone(),
+        enabled: b.enabled,
+        status,
+        note: (!note.is_empty()).then(|| note.join(" · ")),
+        problem,
+        tools: mine.iter().map(|p| p.tools).sum(),
+        tool_names,
+        icon: None,
+        settings: None,
+        server: None,
+        folder: None,
+        can_toggle: true,
+        removable: true,
+        registry: None,
+        bundle: None,
+    }
 }
 
 /// A server's state as the page shows it.
@@ -212,6 +311,7 @@ fn connector(s: &McpServerState, names: &BTreeMap<String, Vec<String>>) -> Plugi
         can_toggle: true,
         removable: true,
         registry: None,
+        bundle: None,
     }
 }
 
@@ -291,6 +391,7 @@ fn extension(
         can_toggle: true,
         removable: true,
         registry: None,
+        bundle: None,
     }
 }
 
@@ -321,6 +422,7 @@ fn skill(s: &Skill) -> PluginEntry {
         can_toggle: true,
         removable: true,
         registry: None,
+        bundle: None,
     }
 }
 
@@ -444,6 +546,7 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
         can_toggle: which != BuiltIn::WebSearch,
         removable: false,
         registry: None,
+        bundle: None,
     }
 }
 

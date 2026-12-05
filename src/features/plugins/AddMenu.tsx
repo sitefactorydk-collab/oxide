@@ -4,6 +4,7 @@ import {
   LayoutGrid,
   FolderPlus,
   MessageSquarePlus,
+  Package,
   PenLine,
   Plug,
   Plus,
@@ -30,6 +31,10 @@ export function AddMenu({ flows }: { flows: AddFlows }) {
         <MenuItem onSelect={flows.browse}>
           <LayoutGrid />
           Browse connectors…
+        </MenuItem>
+        <MenuItem onSelect={flows.marketplaces}>
+          <Package />
+          Plugin marketplaces…
         </MenuItem>
         <MenuSeparator />
         <MenuItem onSelect={flows.upload}>
@@ -72,7 +77,7 @@ export function DropHint() {
     >
       <p className="flex items-center gap-2 rounded-xl bg-raised px-4 py-2.5 text-md text-fg shadow-sm">
         <FilePlus2 className="size-5 text-accent" />
-        Drop a .mcpb, a .skill or .zip, or a skill folder to add it
+        Drop a .mcpb, a plugin or skill .zip, or a skill folder to add it
       </p>
     </div>
   );

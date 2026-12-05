@@ -8,6 +8,7 @@ pub mod app_builder;
 pub mod artifact;
 pub mod attachment;
 pub mod browser;
+pub mod bundle;
 pub mod chat;
 pub mod chrome;
 pub mod computer;
@@ -50,6 +51,10 @@ pub use attachment::{
 };
 pub use browser::{
     BrowserFrame, BrowserSettings, BrowserSource, BrowserStatus, BrowserStep, InstalledBrowser,
+};
+pub use bundle::{
+    BundleField, BundleFieldKind, BundleInstall, BundlePreview, BundleServer, InstalledBundle,
+    Marketplace, MarketplacePlugin,
 };
 pub use chat::{
     ChatStreamEvent, ConversationChanged, GenerateOptions, StopReason, StreamEvent, Usage,

@@ -1,0 +1,18 @@
+{
+  "name": "oxide-test-plugins",
+  "description": "Plugins for testing Oxide's support of Claude Code's plugin format",
+  "owner": { "name": "Oxide contributors" },
+  "plugins": [
+    {
+      "name": "team-tools",
+      "source": "./plugins/team-tools",
+      "description": "A skill and an MCP server that work together, with settings",
+      "category": "testing"
+    },
+    {
+      "name": "from-npm",
+      "source": { "source": "npm", "package": "@example/not-a-real-plugin" },
+      "description": "Shows how Oxide lists a plugin it can't fetch"
+    }
+  ]
+}

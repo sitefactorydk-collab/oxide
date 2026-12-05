@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "team": {
+      "command": "node",
+      "args": ["${CLAUDE_PLUGIN_ROOT}/server/index.js"],
+      "env": {
+        "TEAM_NAME": "${user_config.team_name}",
+        "TEAM_API_KEY": "${user_config.api_key}"
+      }
+    }
+  }
+}

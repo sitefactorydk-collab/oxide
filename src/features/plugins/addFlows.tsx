@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
-import type { ExtensionPreview } from "@/bindings";
+import { commands, type BundlePreview, type ExtensionPreview } from "@/bindings";
 import { InstallDialog } from "@/features/extensions/ExtensionsSection";
 import {
   discardExtension,
@@ -14,8 +14,10 @@ import type { NewChatState } from "@/features/desktop/keys";
 import { ServerForm } from "@/features/mcp/ConnectorsSection";
 import { ImportDialog } from "@/features/mcp/ImportDialog";
 import { Modal } from "@/features/projects/ProjectDialogs";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, unwrap } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { BundleInstallDialog } from "./bundles/BundleInstallDialog";
+import { MarketplacesDialog } from "./bundles/MarketplacesDialog";
 import { CatalogueDialog } from "./catalogue/CatalogueDialog";
 import { droppedKind } from "./filter";
 
@@ -30,6 +32,8 @@ export interface AddFlows {
   addFolder: () => void;
   /** The connector catalogue: Oxide's suggestions and the MCP Registry (Phase 28b). */
   browse: () => void;
+  /** Plugin marketplaces in Claude Code's format (Phase 28c). */
+  marketplaces: () => void;
   addConnector: () => void;
   importClaude: () => void;
   writeSkill: () => void;
@@ -49,6 +53,9 @@ export function useAddFlows(): AddFlows {
   const [importing, setImporting] = useState(false);
   const [writing, setWriting] = useState(false);
   const [browsing, setBrowsing] = useState(false);
+  const [markets, setMarkets] = useState(false);
+  const [bundle, setBundle] = useState<BundlePreview | null>(null);
+  const [checking, setChecking] = useState(0);
   const pending = useExtensionDrop((s) => s.pending);
 
   const { mutate: openBundle } = preview;
@@ -68,11 +75,20 @@ export function useAddFlows(): AddFlows {
       for (const p of paths) {
         if (droppedKind(p) === "extension") {
           openExtension(p);
-        } else {
-          addSkillAt(p)
-            .then((s) => toast(`Added the skill “${s.name}”.`))
-            .catch((e: unknown) => toast(errorMessage(e), "error"));
+          continue;
         }
+        // A zip or folder with .claude-plugin/plugin.json is a plugin bundle; else a skill.
+        setChecking((n) => n + 1);
+        unwrap(commands.previewBundleFile(p))
+          .then((preview) => {
+            if (preview) {
+              setBundle(preview);
+              return;
+            }
+            return addSkillAt(p).then((s) => toast(`Added the skill “${s.name}”.`));
+          })
+          .catch((e: unknown) => toast(errorMessage(e), "error"))
+          .finally(() => setChecking((n) => n - 1));
       }
     },
     [openExtension, addSkillAt],
@@ -116,6 +132,14 @@ export function useAddFlows(): AddFlows {
       {importing && <ImportDialog onClose={() => setImporting(false)} />}
       {writing && <SkillDialog folder={null} onClose={() => setWriting(false)} />}
       {browsing && <CatalogueDialog onClose={() => setBrowsing(false)} />}
+      {markets && <MarketplacesDialog onClose={() => setMarkets(false)} />}
+      {bundle && (
+        <BundleInstallDialog
+          preview={bundle}
+          mode={bundle.installedVersion !== null ? "update" : "install"}
+          onClose={() => setBundle(null)}
+        />
+      )}
     </>
   );
 
@@ -124,6 +148,7 @@ export function useAddFlows(): AddFlows {
     upload: () => pick("plugin"),
     addFolder: () => pick("folder"),
     browse: () => setBrowsing(true),
+    marketplaces: () => setMarkets(true),
     addConnector: () => setConnector(true),
     importClaude: () => setImporting(true),
     writeSkill: () => setWriting(true),
@@ -131,7 +156,7 @@ export function useAddFlows(): AddFlows {
     // with save_skill, which always asks first.
     createWithOxide: () =>
       navigate("/new", { state: { draft: CREATE_SKILL_PROMPT } satisfies NewChatState }),
-    busy: preview.isPending || addSkill.isPending,
+    busy: preview.isPending || addSkill.isPending || checking > 0,
     dialogs,
   };
 }

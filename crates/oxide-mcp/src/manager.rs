@@ -504,7 +504,35 @@ impl McpManager {
         replace: Option<String>,
         trust: bool,
     ) -> Result<(), McpError> {
-        let name = built.config.name.trim().to_owned();
+        self.save_with_secrets(&built.config, &built.secrets, replace, trust, |c, name| {
+            c.set_registry_ref(name, Some(&reference));
+        })
+        .await
+    }
+
+    /// Adds or replaces a server that a plugin bundle brings (Phase 28c). `secrets` are the
+    /// values of its `${oxide-secret:…}` placeholders typed in this time; `trust` as for
+    /// [`McpManager::save_registry_server`].
+    pub async fn save_bundle_server(
+        &self,
+        config: &McpServerConfig,
+        secrets: &BTreeMap<String, String>,
+        replace: Option<String>,
+        trust: bool,
+    ) -> Result<(), McpError> {
+        self.save_with_secrets(config, secrets, replace, trust, |_, _| {})
+            .await
+    }
+
+    async fn save_with_secrets(
+        &self,
+        config: &McpServerConfig,
+        secrets: &BTreeMap<String, String>,
+        replace: Option<String>,
+        trust: bool,
+        extras: impl FnOnce(&mut OxideConfig, &str),
+    ) -> Result<(), McpError> {
+        let name = config.name.trim().to_owned();
         let before = self.config_snapshot();
         if before.is_extension(&name) {
             return Err(McpError::Config(format!(
@@ -520,12 +548,12 @@ impl McpManager {
             .as_deref()
             .map(|o| self.secret_keys_of(o))
             .unwrap_or_default();
-        let new_keys = crate::registry::secret_keys(&built.config);
+        let new_keys = crate::registry::secret_keys(config);
         let tokens = &self.inner.tokens;
         // A renamed connector takes its saved secrets along.
         if let Some(old) = replace.as_deref().filter(|o| *o != name) {
             for key in new_keys.iter().filter(|k| old_keys.contains(k)) {
-                if built.secrets.contains_key(key) {
+                if secrets.contains_key(key) {
                     continue;
                 }
                 if let Ok(Some(v)) = tokens.load(&secret_key(old, key)).await {
@@ -536,7 +564,7 @@ impl McpManager {
                 }
             }
         }
-        for (key, value) in &built.secrets {
+        for (key, value) in secrets {
             tokens
                 .save(&secret_key(&name, key), value.clone())
                 .await
@@ -545,8 +573,8 @@ impl McpManager {
         let trust_store = &self.inner.trust;
         let mut changed = false;
         self.edit(|c| {
-            c.upsert(&built.config, replace.as_deref())?;
-            c.set_registry_ref(&name, Some(&reference));
+            c.upsert(config, replace.as_deref())?;
+            extras(c, &name);
             if let Some(old) = replace.as_deref().filter(|o| *o != name) {
                 changed |= trust_store.forget(old);
             }

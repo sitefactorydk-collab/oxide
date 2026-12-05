@@ -18,6 +18,8 @@ pub enum PluginKind {
     Skill,
     /// One of Oxide's own tools (Chrome, the browser agent, computer use, web search).
     BuiltIn,
+    /// A plugin bundle (Claude Code's format): its skills and servers are listed under it.
+    Bundle,
 }
 
 /// The small tag on a row: where an entry comes from.
@@ -32,6 +34,8 @@ pub enum PluginSource {
     Skill,
     /// Comes with Oxide.
     Included,
+    /// A plugin bundle from a marketplace or a file.
+    Bundle,
 }
 
 /// How an entry is doing, in the page's words.
@@ -102,6 +106,8 @@ pub struct PluginEntry {
     pub removable: bool,
     /// A connector added from the MCP Registry: which server and version (Phase 28b).
     pub registry: Option<RegistryRef>,
+    /// Part of a plugin bundle: the bundle's entry id (`bundle:<plugin>@<marketplace>`).
+    pub bundle: Option<String>,
 }
 
 impl PluginEntry {

@@ -2,6 +2,7 @@ import {
   Compass,
   Globe,
   MonitorSmartphone,
+  Package,
   PanelTop,
   Sparkles,
   type LucideIcon,
@@ -24,9 +25,11 @@ export function PluginIcon({ entry, className }: { entry: PluginEntry; className
   const Icon =
     entry.kind === "skill"
       ? Sparkles
-      : entry.kind === "builtIn"
-        ? BUILT_IN[entry.settings ?? ""]
-        : undefined;
+      : entry.kind === "bundle"
+        ? Package
+        : entry.kind === "builtIn"
+          ? BUILT_IN[entry.settings ?? ""]
+          : undefined;
   if (Icon) {
     return (
       <span aria-hidden className={cn(box, "bg-accent-soft text-accent")}>

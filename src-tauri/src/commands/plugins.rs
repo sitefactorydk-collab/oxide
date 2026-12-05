@@ -35,6 +35,7 @@ pub async fn list_plugins(state: State<'_, AppState>) -> CmdResult<Vec<PluginEnt
         .registry_refs()
         .into_iter()
         .collect();
+    let bundles = state.bundles.list();
     Ok(plugins::build(&PluginSources {
         servers: &servers,
         tool_names: &tool_names,
@@ -44,6 +45,7 @@ pub async fn list_plugins(state: State<'_, AppState>) -> CmdResult<Vec<PluginEnt
         chrome: &chrome,
         computer_supported: state.computer.is_some(),
         registry: &registry,
+        bundles: &bundles,
     }))
 }
 
@@ -63,6 +65,11 @@ pub async fn set_plugin_enabled(
         PluginTarget::Skill(folder) => {
             skills_blocking(&state, move |s| s.set_enabled(&folder, enabled)).await
         }
+        PluginTarget::Bundle(id) => state
+            .bundles
+            .set_enabled(&id, enabled)
+            .await
+            .map_err(invalid),
         PluginTarget::BuiltIn(which) => {
             let mut settings = state.store.app_settings().await?;
             plugins::set_built_in(&mut settings, which, enabled).map_err(invalid)?;
@@ -72,15 +79,28 @@ pub async fn set_plugin_enabled(
     }
 }
 
-/// Removes a connector from the config, uninstalls an extension or deletes a skill. Built-in
-/// tools can only be turned off.
+/// Removes a connector from the config, uninstalls an extension, deletes a skill or removes
+/// a plugin bundle with its skills and servers. Built-in tools can only be turned off.
 #[tauri::command]
 #[specta::specta]
 pub async fn remove_plugin(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    match PluginTarget::parse(&id).map_err(invalid)? {
+    let target = PluginTarget::parse(&id).map_err(invalid)?;
+    let part_of = match &target {
+        PluginTarget::Server(n) => state.bundles.owner(Some(n), None),
+        PluginTarget::Skill(f) => state.bundles.owner(None, Some(f)),
+        _ => None,
+    };
+    if let Some(b) = part_of {
+        return Err(CommandError::Invalid(format!(
+            "It came with the plugin “{}”: remove the plugin instead, or turn this part off.",
+            b.display_name
+        )));
+    }
+    match target {
         PluginTarget::Server(name) => Ok(state.mcp.remove_server(&name).await?),
         PluginTarget::Extension(name) => Ok(state.extensions.uninstall(&name).await?),
         PluginTarget::Skill(folder) => skills_blocking(&state, move |s| s.remove(&folder)).await,
+        PluginTarget::Bundle(id) => state.bundles.remove(&id).await.map_err(invalid),
         PluginTarget::BuiltIn(_) => Err(CommandError::Invalid(
             "Built-in tools come with Oxide and can’t be removed. Turn them off instead.".into(),
         )),

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-preview-marketplace-plugin"
+description = "Enables the preview_marketplace_plugin command without any pre-configured scope."
+commands.allow = ["preview_marketplace_plugin"]
+
+[[permission]]
+identifier = "deny-preview-marketplace-plugin"
+description = "Denies the preview_marketplace_plugin command without any pre-configured scope."
+commands.deny = ["preview_marketplace_plugin"]

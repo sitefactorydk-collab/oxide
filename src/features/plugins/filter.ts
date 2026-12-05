@@ -18,6 +18,7 @@ export const SOURCES: Array<{ id: PluginSource; label: string }> = [
   { id: "remote", label: "Remote" },
   { id: "extension", label: "Extension" },
   { id: "included", label: "Included" },
+  { id: "bundle", label: "Plugin bundle" },
 ];
 
 const STATES: PluginState[] = ["any", "on", "off", "attention"];
@@ -92,7 +93,23 @@ export function applyFilter(list: PluginEntry[], f: PluginFilter): PluginEntry[]
   });
 }
 
-/** Files the page installs, by name: bundles, zipped skills; anything else is a folder. */
+/**
+ * Files the page installs, by name: desktop extensions; anything else (a zip, a `.skill`, a
+ * folder) may be a plugin bundle (Claude Code's format) or a skill, which the backend tells.
+ */
 export function droppedKind(path: string): "extension" | "skill" {
   return /\.(mcpb|dxt)$/i.test(path) ? "extension" : "skill";
+}
+
+/** A plugin bundle's parts come right after it; parts whose bundle isn't shown stand alone. */
+export function groupParts(
+  entries: readonly PluginEntry[],
+): Array<{ entry: PluginEntry; parts: PluginEntry[] }> {
+  const shown = new Set(entries.filter((e) => e.kind === "bundle").map((e) => e.id));
+  return entries
+    .filter((e) => !(e.bundle && shown.has(e.bundle)))
+    .map((entry) => ({
+      entry,
+      parts: entry.kind === "bundle" ? entries.filter((p) => p.bundle === entry.id) : [],
+    }));
 }

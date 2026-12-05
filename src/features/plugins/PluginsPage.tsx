@@ -1,5 +1,5 @@
 import { AlertTriangle, Blocks, ListFilter, Search } from "lucide-react";
-import { useEffect, useMemo, useState } from "react";
+import { Fragment, useEffect, useMemo, useState } from "react";
 import { useSearchParams } from "react-router";
 import type { PluginEntry, RegistryUpdate } from "@/bindings";
 import { PageHeader } from "@/components/PageHeader";
@@ -25,6 +25,7 @@ import { useRegistryUpdates } from "./catalogue/queries";
 import { AddMenu, DropHint } from "./AddMenu";
 import {
   applyFilter,
+  groupParts,
   isUnfiltered,
   needsAttention,
   readFilter,
@@ -85,6 +86,10 @@ export function PluginsPage() {
     [updateList],
   );
   const toggle = (id: string) => setSelected((s) => (s === id ? null : id));
+  const bundleNames = useMemo(
+    () => new Map(list.filter((e) => e.kind === "bundle").map((e) => [e.id, e.name])),
+    [list],
+  );
 
   return (
     <div className="relative flex min-h-0 flex-1">
@@ -92,8 +97,8 @@ export function PluginsPage() {
         <div className="mx-auto w-full max-w-page px-6 py-10">
           <PageHeader title="Plugins" action={<AddMenu flows={flows} />} />
           <p className="-mt-3 mb-5 text-base text-fg-muted">
-            Everything your models can use: connectors (MCP servers), desktop extensions, skills and
-            the tools that come with Oxide. Each one can be switched off here.
+            Everything your models can use: connectors (MCP servers), desktop extensions, plugin
+            bundles, skills and the tools that come with Oxide. Each one can be switched off here.
           </p>
 
           <div className="mb-4 flex flex-wrap items-center gap-2">
@@ -158,6 +163,7 @@ export function PluginsPage() {
                   <PluginList
                     label="Needs attention"
                     entries={attention}
+                    bundleNames={bundleNames}
                     selected={selected}
                     onOpen={toggle}
                     updates={updates}
@@ -178,6 +184,7 @@ export function PluginsPage() {
                   <PluginList
                     label="Your plugins"
                     entries={rest}
+                    bundleNames={bundleNames}
                     selected={selected}
                     onOpen={toggle}
                     updates={updates}
@@ -190,7 +197,8 @@ export function PluginsPage() {
             Connectors are kept in <span className="font-mono">oxide_config.json</span> (the same{" "}
             <span className="font-mono">mcpServers</span> format as Claude desktop). Local servers
             and extensions run on your computer with your permissions: add only ones you trust. Drop
-            a .mcpb, a .skill or a skill folder on this page to add it.
+            a .mcpb, a plugin .zip (Claude Code’s format), a .skill or a skill folder on this page
+            to add it.
           </p>
         </div>
       </div>
@@ -205,6 +213,7 @@ export function PluginsPage() {
 function PluginList({
   label,
   entries,
+  bundleNames,
   selected,
   onOpen,
   updates,
@@ -212,6 +221,8 @@ function PluginList({
 }: {
   label: string;
   entries: PluginEntry[];
+  /** Bundle names by entry id, for parts shown away from their bundle. */
+  bundleNames: ReadonlyMap<string, string>;
   selected: string | null;
   onOpen: (id: string) => void;
   updates: ReadonlyMap<string, RegistryUpdate>;
@@ -225,15 +236,28 @@ function PluginList({
         attention ? "border-danger/40" : "border-line",
       )}
     >
-      {entries.map((e) => (
-        <PluginRow
-          key={e.id}
-          entry={e}
-          selected={selected === e.id}
-          attention={attention}
-          update={e.kind === "connector" ? updates.get(e.name) : undefined}
-          onOpen={() => onOpen(e.id)}
-        />
+      {groupParts(entries).map(({ entry: e, parts }) => (
+        <Fragment key={e.id}>
+          <PluginRow
+            entry={e}
+            selected={selected === e.id}
+            attention={attention}
+            update={e.kind === "connector" ? updates.get(e.name) : undefined}
+            partOf={e.bundle ? bundleNames.get(e.bundle) : undefined}
+            onOpen={() => onOpen(e.id)}
+          />
+          {parts.map((p) => (
+            <PluginRow
+              key={p.id}
+              entry={p}
+              nested
+              selected={selected === p.id}
+              attention={attention}
+              update={p.kind === "connector" ? updates.get(p.name) : undefined}
+              onOpen={() => onOpen(p.id)}
+            />
+          ))}
+        </Fragment>
       ))}
     </ul>
   );
@@ -362,6 +386,10 @@ function NoConnectorsHint({ flows }: { flows: AddFlows }) {
         {", "}
         <button type="button" className={link} onClick={flows.upload}>
           install a .mcpb extension
+        </button>
+        {", "}
+        <button type="button" className={link} onClick={flows.marketplaces}>
+          get plugins from a marketplace
         </button>
         {", or "}
         <button type="button" className={link} onClick={flows.importClaude}>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-install-bundle"
+description = "Enables the install_bundle command without any pre-configured scope."
+commands.allow = ["install_bundle"]
+
+[[permission]]
+identifier = "deny-install-bundle"
+description = "Denies the install_bundle command without any pre-configured scope."
+commands.deny = ["install_bundle"]

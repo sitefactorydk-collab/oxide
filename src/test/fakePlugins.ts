@@ -10,6 +10,7 @@ import type {
   Skill,
   commands as RealCommands,
 } from "@/bindings";
+import { fakeBundleState, fakeRemoveBundle, fakeSetBundleEnabled } from "./fakeBundles";
 import { fakeRegistryRef } from "./fakeCatalogue";
 
 /**
@@ -53,7 +54,51 @@ function base(id: string): Omit<PluginEntry, "kind" | "source" | "name" | "statu
     canToggle: true,
     removable: true,
     registry: null,
+    bundle: null,
   };
+}
+
+/** Marks a bundle's parts and puts a row for each bundle before the skills. */
+function withBundles(list: PluginEntry[]): PluginEntry[] {
+  const installed = fakeBundleState().installed.map((i) => i.bundle);
+  const out = list.map((e) => {
+    const owner = installed.find((b) =>
+      e.kind === "connector"
+        ? b.servers.includes(e.server ?? "")
+        : e.kind === "skill" && b.skills.includes(e.folder ?? ""),
+    );
+    return owner ? { ...e, bundle: `bundle:${owner.id}`, removable: false } : e;
+  });
+  const rows = installed.map((b): PluginEntry => {
+    const id = `bundle:${b.id}`;
+    const parts = out.filter((p) => p.bundle === id);
+    const skills = parts.filter((p) => p.kind === "skill").length;
+    const servers = parts.filter((p) => p.kind === "connector").length;
+    const note = [
+      b.version ? `Version ${b.version}` : null,
+      skills ? `${skills} skill${skills === 1 ? "" : "s"}` : null,
+      servers ? `${servers} connector${servers === 1 ? "" : "s"}` : null,
+    ].filter(Boolean);
+    return {
+      ...base(id),
+      kind: "bundle",
+      source: "bundle",
+      name: b.displayName,
+      description: b.description,
+      enabled: b.enabled,
+      status: !b.enabled
+        ? "off"
+        : parts.some((p) => p.status === "starting")
+          ? "starting"
+          : "ready",
+      note: note.length ? note.join(" · ") : null,
+      tools: parts.reduce((n, p) => n + p.tools, 0),
+      toolNames: parts.flatMap((p) => [p.name, ...p.toolNames]),
+    };
+  });
+  const at = out.findIndex((e) => e.kind === "skill");
+  const i = at < 0 ? out.length : at;
+  return [...out.slice(0, i), ...rows, ...out.slice(i)];
 }
 
 function serverStatus(s: McpServerState): [PluginStatus, string | null] {
@@ -258,7 +303,7 @@ export function fakePluginCommands(
       const settings = data(await c.getSettings());
       const chrome = data(await c.chromeStatus());
       const computer = data(await c.computerStatus());
-      const list: PluginEntry[] = [
+      const list: PluginEntry[] = withBundles([
         ...servers.filter((s) => s.extension === null).map((s) => connector(s, names)),
         ...[...extensions]
           .sort((a, b) =>
@@ -274,8 +319,7 @@ export function fakePluginCommands(
             ),
           ),
         ...skills.map(skill),
-        ...BUILT_INS.map((b) => builtIn(b, settings, chrome, computer.supported)),
-      ];
+      ]).concat(BUILT_INS.map((b) => builtIn(b, settings, chrome, computer.supported)));
       return ok(list);
     },
     setPluginEnabled: async (id, enabled) => {
@@ -289,6 +333,10 @@ export function fakePluginCommands(
           return c.setExtensionEnabled(t.name, enabled);
         case "skill":
           return c.setSkillEnabled(t.name, enabled);
+        case "bundle":
+          return (await fakeSetBundleEnabled(c, t.name, enabled))
+            ? ok(null)
+            : fail(`there's no plugin “${t.name}”`);
         case "builtIn": {
           const s = data(await c.getSettings());
           let next: AppSettings;
@@ -307,11 +355,25 @@ export function fakePluginCommands(
           return fail(`“${id}” isn't a plugin`);
       }
     },
-    removePlugin: (id) => {
+    removePlugin: async (id) => {
       const c = cmds();
       const t = parse(id);
       if (!t) return fail(`“${id}” isn't a plugin`);
+      const part = fakeBundleState().installed.find((i) =>
+        t.kind === "connector"
+          ? i.bundle.servers.includes(t.name)
+          : t.kind === "skill" && i.bundle.skills.includes(t.name),
+      );
+      if (part) {
+        return fail(
+          `It came with the plugin “${part.bundle.displayName}”: remove the plugin instead, or turn this part off.`,
+        );
+      }
       switch (t.kind) {
+        case "bundle":
+          return (await fakeRemoveBundle(c, t.name))
+            ? ok(null)
+            : fail(`there's no plugin “${t.name}”`);
         case "connector":
           return c.mcpRemoveServer(t.name);
         case "extension":

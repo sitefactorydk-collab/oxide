@@ -126,6 +126,7 @@ impl Fixture {
             chrome: &self.chrome,
             computer_supported: self.computer_supported,
             registry: &self.registry,
+            bundles: &[],
         })
     }
 }
@@ -465,4 +466,12 @@ fn connectors_from_the_registry_say_so() {
     let list = f.build();
     assert_eq!(find(&list, "connector:docs").registry, Some(r));
     assert_eq!(find(&list, "connector:mine").registry, None);
+}
+
+#[test]
+fn bundle_ids_round_trip() {
+    let t = PluginTarget::parse("bundle:tools@acme-tools").expect("parses");
+    assert_eq!(t, PluginTarget::Bundle("tools@acme-tools".into()));
+    assert_eq!(t.id(), "bundle:tools@acme-tools");
+    assert!(t.removable());
 }

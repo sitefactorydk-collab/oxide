@@ -623,6 +623,70 @@ impl Skills {
         Ok(self.read_skill(&slug, &self.state()))
     }
 
+    /// Whether the skills folder has a folder called `folder` (any skill, on or off).
+    pub fn has_folder(&self, folder: &str) -> bool {
+        self.folder_of(folder).is_ok()
+    }
+
+    /// Where a skill came from (`settings`, `chat`, `folder`, `zip`, `plugin:<id>`).
+    pub fn origin(&self, folder: &str) -> Option<String> {
+        self.state().origins.get(folder).cloned()
+    }
+
+    /// Copies a skill that a plugin bundle brings into the skills folder as `folder`, which
+    /// must be free (Phase 28c). Markdown files go through `fill` (the plugin's root and its
+    /// settings are filled in there); other files are copied as they are.
+    pub fn add_from_bundle(
+        &self,
+        src: &Path,
+        folder: &str,
+        origin: &str,
+        fill: &dyn Fn(&str) -> String,
+    ) -> SkillResult<Skill> {
+        let rel = archive::safe_path(folder)
+            .ok()
+            .flatten()
+            .filter(|p| p.components().count() == 1)
+            .ok_or_else(|| format!("\"{folder}\" can't be a skill's folder"))?;
+        let target = self.root.join(rel);
+        if target.exists() {
+            return Err(format!("there's already a skill called \"{folder}\""));
+        }
+        if !src.join(SKILL_FILE).is_file() {
+            return Err(format!("the plugin's skill has no {SKILL_FILE}"));
+        }
+        let files = walk(src);
+        if files.len() > MAX_FILES {
+            return Err(format!("the skill has more than {MAX_FILES} files"));
+        }
+        if files.iter().map(|(_, n)| n).sum::<u64>() > MAX_BYTES {
+            return Err("the skill's files are larger than 50 MB".into());
+        }
+        let copy = || -> SkillResult<()> {
+            for (rel, _) in &files {
+                let from = src.join(rel);
+                let to = target.join(rel);
+                if let Some(p) = to.parent() {
+                    std::fs::create_dir_all(p)
+                        .map_err(|e| format!("couldn't copy the skill: {e}"))?;
+                }
+                let markdown = rel.to_ascii_lowercase().ends_with(".md");
+                match std::fs::read_to_string(&from) {
+                    Ok(text) if markdown => std::fs::write(&to, fill(&text)),
+                    _ => std::fs::copy(&from, &to).map(|_| ()),
+                }
+                .map_err(|e| format!("couldn't copy {rel}: {e}"))?;
+            }
+            Ok(())
+        };
+        if let Err(e) = copy() {
+            let _ = std::fs::remove_dir_all(&target);
+            return Err(e);
+        }
+        self.set_origin(folder, origin);
+        Ok(self.read_skill(folder, &self.state()))
+    }
+
     /// Unpacks a zipped skill (`.zip` or `.skill`) into the skills folder.
     pub fn add_archive(&self, file: &Path) -> SkillResult<Skill> {
         let staging = self.root.join(".staging").join(format!(
