@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-check-name"
+description = "Enables the github_check_name command without any pre-configured scope."
+commands.allow = ["github_check_name"]
+
+[[permission]]
+identifier = "deny-github-check-name"
+description = "Denies the github_check_name command without any pre-configured scope."
+commands.deny = ["github_check_name"]

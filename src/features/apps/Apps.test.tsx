@@ -214,7 +214,9 @@ describe("Utility Apps", () => {
       false,
     );
     const { location } = renderApp("/apps");
-    fireEvent.click(await screen.findByRole("button", { name: /Import app/ }));
+    const trigger = await screen.findByRole("button", { name: /^Import/ });
+    fireEvent.keyDown(trigger, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: /Import from file/ }));
     const dialog = await screen.findByRole("dialog", { name: "Import app" });
     expect(dialog).toHaveTextContent("Shared tool");
     expect(dialog).toHaveTextContent("search the web");

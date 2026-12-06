@@ -550,6 +550,8 @@ impl DeleteAll<'_> {
             );
         }
         names.extend(app_secret_names(&app_ids));
+        // Signed-in GitHub accounts' tokens (Phase 29).
+        names.extend(crate::apps::github::GitHub::secret_names(self.store).await);
         removed += delete_secrets(self.secrets, names).await;
 
         self.store.close().await;
@@ -846,6 +848,14 @@ mod tests {
         secrets
             .set("websearch:tavily", &Secret::new("tv"))
             .expect("set");
+        // A signed-in GitHub account (Phase 29).
+        store
+            .save_github_account("octo", None, None, oxide_core::GitHubAuthKind::Token)
+            .await
+            .expect("account");
+        secrets
+            .set("github:octo", &Secret::new("ghp_x"))
+            .expect("set");
         store
             .start_conversation(oxide_core::StartConversation {
                 text: "hello".into(),
@@ -912,6 +922,7 @@ mod tests {
         assert!(done.leftovers.is_empty(), "{done:?}");
         assert!(secrets.get(&key).expect("get").is_none());
         assert!(secrets.get("websearch:tavily").expect("get").is_none());
+        assert!(secrets.get("github:octo").expect("get").is_none());
         for root in [&d.data, &d.config, &d.logs] {
             assert_eq!(
                 std::fs::read_dir(root).expect("read").count(),

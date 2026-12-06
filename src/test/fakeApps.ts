@@ -270,6 +270,25 @@ export function modelWritesDraftFile(id: string, path: string, content: string):
   hooks?.draftChanged(id);
 }
 
+/**
+ * Replaces a draft's files from outside the builder (a pull from GitHub), with a checkpoint
+ * before and after, and tells the window.
+ */
+export function replaceDraftFiles(id: string, files: AppFile[], label: string): string | null {
+  const d = f.drafts.get(id);
+  if (!d) throw new Error(`no draft ${id}`);
+  checkpoint(id, "Before pulling from GitHub", "manual");
+  f.drafts.set(id, { ...d, files: files.map((x) => ({ ...x })) });
+  checkpoint(id, label, "manual");
+  hooks?.draftChanged(id);
+  return f.checkpoints.get(id)?.[0]?.id ?? null;
+}
+
+/** Adds a checkpoint the way a builder reply does (`After: …`). */
+export function fakeModelCheckpoint(id: string, label: string): void {
+  checkpoint(id, label, "model");
+}
+
 /** The draft's text for a path. */
 export function draftFile(id: string, path: string): string | undefined {
   return f.drafts.get(id)?.files.find((x) => x.path === path)?.content;

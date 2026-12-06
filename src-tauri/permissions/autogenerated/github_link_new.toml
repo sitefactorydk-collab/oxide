@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-link-new"
+description = "Enables the github_link_new command without any pre-configured scope."
+commands.allow = ["github_link_new"]
+
+[[permission]]
+identifier = "deny-github-link-new"
+description = "Denies the github_link_new command without any pre-configured scope."
+commands.deny = ["github_link_new"]

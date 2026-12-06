@@ -63,6 +63,7 @@ export const da: Catalog = {
   "section.desktop": "Skrivebord",
   "section.extensions": "Udvidelser",
   "section.skills": "Færdigheder",
+  "section.github": "GitHub",
   "section.permissions": "Tilladelser",
   "section.sandbox": "Sandkasse",
   "section.browser": "Browser",

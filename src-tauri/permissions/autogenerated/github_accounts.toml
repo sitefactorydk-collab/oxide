@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-accounts"
+description = "Enables the github_accounts command without any pre-configured scope."
+commands.allow = ["github_accounts"]
+
+[[permission]]
+identifier = "deny-github-accounts"
+description = "Denies the github_accounts command without any pre-configured scope."
+commands.deny = ["github_accounts"]

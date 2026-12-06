@@ -37,8 +37,8 @@ const BINDINGS_HEADER: &str =
 fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         apps, artifacts, attachments, browser, builder, bundles, catalogue, chats, chrome,
-        computer, data, desktop, extensions, generation, insights, mcp, memory, models, plugins,
-        projects, providers, python, sandbox, schedule, settings, system, tools, updates,
+        computer, data, desktop, extensions, generation, github, insights, mcp, memory, models,
+        plugins, projects, providers, python, sandbox, schedule, settings, system, tools, updates,
         workspace,
     };
     Builder::<tauri::Wry>::new()
@@ -166,6 +166,26 @@ fn specta_builder() -> Builder<tauri::Wry> {
             bundles::preview_bundle_settings,
             bundles::install_bundle,
             bundles::discard_bundle,
+            github::github_accounts,
+            github::github_sign_in_start,
+            github::github_sign_in_poll,
+            github::github_sign_in_cancel,
+            github::github_sign_in_token,
+            github::github_sign_out,
+            github::github_owners,
+            github::github_repos,
+            github::github_branches,
+            github::github_check_name,
+            github::github_inspect,
+            github::github_link_new,
+            github::github_link_existing,
+            github::github_set_account,
+            github::github_unlink,
+            github::github_status,
+            github::github_file_diff,
+            github::github_push,
+            github::github_pull,
+            github::github_import,
             // Tool loop
             tools::answer_tool_approval,
             tools::pending_tool_approvals,

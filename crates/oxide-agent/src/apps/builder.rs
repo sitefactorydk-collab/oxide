@@ -583,6 +583,11 @@ impl AppBuilder {
         lock(&self.inner.sink).clone()
     }
 
+    /// Tells the builder's window the draft changed outside the builder (a pull from GitHub).
+    pub(crate) fn notify_draft_changed(&self, id: &str) {
+        self.sink().draft_changed(id);
+    }
+
     pub fn apps(&self) -> &UtilityApps {
         &self.inner.apps
     }
@@ -801,6 +806,7 @@ impl AppBuilder {
         if !apps.is_published(id) {
             self.store().delete_builder_data(id).await?;
             self.store().delete_app_data(id).await?;
+            self.store().delete_app_github(id).await?;
         }
         Ok(())
     }

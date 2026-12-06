@@ -1,10 +1,22 @@
 import { Dialog } from "radix-ui";
-import { Download, LayoutGrid, Lock, Plus, TriangleAlert, X } from "lucide-react";
+import {
+  ChevronDown,
+  Download,
+  FileArchive,
+  GitBranch,
+  LayoutGrid,
+  Lock,
+  Plus,
+  TriangleAlert,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { AppImportPreview, UtilityApp } from "@/bindings";
 import { PageHeader, PrimaryButton, SearchField } from "@/components/PageHeader";
 import { IconButton } from "@/components/ui/IconButton";
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/Menu";
+import { ImportFromGitHub } from "@/features/github/ImportFromGitHub";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatBytes } from "@/lib/time";
@@ -25,6 +37,7 @@ export function AppsPage() {
   const [model] = useNewChatModel();
   const navigate = useNavigate();
   const [preview, setPreview] = useState<AppImportPreview | null>(null);
+  const [fromGitHub, setFromGitHub] = useState(false);
 
   const categories = useMemo(
     () => [...new Set((apps ?? []).map((a) => a.manifest.category ?? "Other"))].sort(),
@@ -71,15 +84,27 @@ export function AppsPage() {
           title="Utility Apps"
           action={
             <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={startImport}
-                disabled={pick.isPending}
-                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4"
-              >
-                <Download />
-                Import app
-              </button>
+              <MenuRoot>
+                <MenuTrigger asChild>
+                  <button
+                    type="button"
+                    disabled={pick.isPending}
+                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4"
+                  >
+                    <Download />
+                    Import
+                    <ChevronDown className="text-fg-subtle" />
+                  </button>
+                </MenuTrigger>
+                <MenuContent align="end">
+                  <MenuItem onSelect={startImport}>
+                    <FileArchive /> Import from file…
+                  </MenuItem>
+                  <MenuItem onSelect={() => setFromGitHub(true)}>
+                    <GitBranch /> Import from GitHub…
+                  </MenuItem>
+                </MenuContent>
+              </MenuRoot>
               <PrimaryButton onClick={newApp} disabled={openBuilder.isPending}>
                 <Plus />
                 New app
@@ -122,6 +147,7 @@ export function AppsPage() {
         )}
       </div>
       <ImportDialog preview={preview} onClose={() => setPreview(null)} />
+      <ImportFromGitHub open={fromGitHub} onOpenChange={setFromGitHub} onPreview={setPreview} />
     </div>
   );
 }

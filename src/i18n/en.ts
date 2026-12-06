@@ -70,6 +70,7 @@ export const en = {
   "section.desktop": "Desktop",
   "section.extensions": "Extensions",
   "section.skills": "Skills",
+  "section.github": "GitHub",
   "section.permissions": "Permissions",
   "section.sandbox": "Sandbox",
   "section.browser": "Browser",

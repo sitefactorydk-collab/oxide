@@ -3928,6 +3928,7 @@ version = "1.0.12"
 dependencies = [
  "serde",
  "serde_json",
+ "sha1",
  "specta",
 ]
 

@@ -66,6 +66,7 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 **Share.**
 - Clone any app (built-in ones too) to change it.
 - Export an app as a single `.oxideapp` file and import it on another computer. Its capabilities are shown before it installs.
+- **GitHub.** The builder's **GitHub** panel keeps an app in a repository: sign in (Settings → GitHub), create a repository or link one, see the changed files with their diffs, and **Push changes to GitHub** with a message made from the builder's checkpoints. Changes made on GitHub come back with **Pull** as a checkpoint you can restore. **Import → Import from GitHub** installs an app from a repository (public ones need no sign-in). There is no git on your computer: Oxide uses GitHub's API, never force-pushes, and only pushes or pulls when you click.
 
 ## Local models, first-class
 

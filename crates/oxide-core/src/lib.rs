@@ -19,6 +19,7 @@ pub mod desktop;
 pub mod edit;
 pub mod extension;
 pub mod generation;
+pub mod github;
 pub mod mcp;
 pub mod memory;
 pub mod message;
@@ -83,6 +84,13 @@ pub use extension::{
 pub use generation::{
     GENERATE_IMAGE, GENERATE_MUSIC, GENERATE_VIDEO, GENERATION_SWITCH, GenerationEndpoint,
     GenerationKind, GenerationSettings, GenerationTest, ToolProgress,
+};
+pub use github::{
+    GITHUB_API_VERSION, GITHUB_README, GITHUB_SCOPES, GitHubAccount, GitHubAuthKind, GitHubBranch,
+    GitHubBranchInfo, GitHubDeviceCode, GitHubFileDiff, GitHubFiles, GitHubKeyHit, GitHubLink,
+    GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest, GitHubPushed,
+    GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, git_blob_sha, github_app_path,
+    github_commit_message, github_readme, github_repo_name, github_secret_name, parse_github_repo,
 };
 pub use mcp::{
     ChatTools, ImportCandidate, ImportPreview, ImportStatus, McpAnswer, McpAsk, McpCapabilities,

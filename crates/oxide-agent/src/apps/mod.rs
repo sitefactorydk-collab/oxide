@@ -11,6 +11,7 @@ pub mod builder;
 pub mod builtin;
 pub mod crawl;
 pub mod folder;
+pub mod github;
 pub mod runtime;
 mod text_edit;
 
@@ -449,6 +450,8 @@ impl UtilityApps {
         self.remove_draft(id).await?;
         self.inner.store.delete_builder_data(id).await?;
         self.inner.store.delete_app_data(id).await?;
+        // Its link to GitHub (Phase 29); the repository stays.
+        self.inner.store.delete_app_github(id).await?;
         self.forget_keys(id).await;
         Ok(())
     }
@@ -494,6 +497,15 @@ impl UtilityApps {
             .await
             .map_err(|e| invalid(format!("reading the file failed: {e}")))?
             .map_err(|e| invalid(format!("This isn't an app Oxide can import: {e}.")))?;
+        self.preview_files(files)
+    }
+
+    /// Keeps an app's files until [`UtilityApps::install_import`] and says what they hold
+    /// (an `.oxideapp`, or a repository read from GitHub).
+    pub(crate) fn preview_files(
+        &self,
+        files: Vec<(String, Vec<u8>)>,
+    ) -> Result<AppImportPreview, AgentError> {
         let manifest = manifest_of(&files)
             .map_err(|e| invalid(format!("This isn't an app Oxide can import: {e}.")))?;
         let renamed_from = Self::is_builtin(&manifest.id).then(|| manifest.id.clone());

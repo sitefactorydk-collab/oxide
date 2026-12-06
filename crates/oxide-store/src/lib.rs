@@ -11,6 +11,7 @@ mod chat_tools;
 mod compactions;
 mod conversations;
 mod dump;
+mod github;
 mod knowledge;
 mod memory;
 mod messages;

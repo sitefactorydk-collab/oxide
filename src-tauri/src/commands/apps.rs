@@ -164,7 +164,10 @@ pub async fn install_app_import(
     state: State<'_, AppState>,
     token: String,
 ) -> CmdResult<UtilityApp> {
-    Ok(state.apps.apps().install_import(&token).await?)
+    let app = state.apps.apps().install_import(&token).await?;
+    // An import from GitHub is linked to its repository (Phase 29).
+    state.github.finish_import(&token, &app.manifest.id).await?;
+    Ok(app)
 }
 
 /// An app's settings dialog.

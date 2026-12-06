@@ -12,6 +12,7 @@ import { UpdatesCard } from "@/features/data/UpdatesCard";
 import { SandboxSection } from "@/features/sandbox/SandboxSection";
 import { VoiceSection } from "@/features/dictation/VoiceSection";
 import { GenerationSection } from "@/features/generation/GenerationSection";
+import { GitHubSection } from "@/features/github/GitHubSection";
 import { UsageSection } from "@/features/usage/UsageSection";
 import { useT, type MessageKey, type T } from "@/i18n";
 import type { ToolSteps, UiLanguage } from "@/bindings";
@@ -162,6 +163,8 @@ function SectionBody({ section }: { section: SettingsSection }) {
       return <ComputerSection />;
     case "data":
       return <DataSection />;
+    case "github":
+      return <GitHubSection />;
     case "about":
       return <AboutSection />;
     default:

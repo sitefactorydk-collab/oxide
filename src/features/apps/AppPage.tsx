@@ -1,7 +1,9 @@
-import { Copy, Download, RotateCw, Settings, Trash2, WandSparkles } from "lucide-react";
+import { Copy, Download, GitBranch, RotateCw, Settings, Trash2, WandSparkles } from "lucide-react";
 import { useState } from "react";
 import { Link, useNavigate, useParams } from "react-router";
+import { GitHubPanel } from "@/features/github/GitHubPanel";
 import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { AppFrame } from "./AppFrame";
 import { AppIcon } from "./AppIcon";
@@ -22,6 +24,7 @@ export function AppPage() {
   const [reloadKey, setReloadKey] = useState(0);
   const [settings, setSettings] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [github, setGitHub] = useState(false);
 
   if (error) {
     return (
@@ -86,6 +89,25 @@ export function AppPage() {
           )}
           <button
             type="button"
+            className={cn(button, github && "bg-active")}
+            aria-pressed={github}
+            title={
+              app.builtin
+                ? "Built-in apps can't go to GitHub: clone the app first"
+                : "Push the app to a GitHub repository, or pull changes from it"
+            }
+            onClick={() => {
+              if (app.builtin) {
+                toast("Built-in apps can't go to GitHub. Clone the app first, then link the copy.");
+                return;
+              }
+              setGitHub((g) => !g);
+            }}
+          >
+            <GitBranch /> GitHub
+          </button>
+          <button
+            type="button"
             className={button}
             disabled={exportApp.isPending}
             onClick={() =>
@@ -121,7 +143,19 @@ export function AppPage() {
           )}
         </div>
       </header>
-      <AppFrame bundle={bundle} reloadKey={reloadKey} />
+      <div className="flex min-h-0 flex-1">
+        <div className="flex min-w-0 flex-1 flex-col">
+          <AppFrame bundle={bundle} reloadKey={reloadKey} />
+        </div>
+        {github && !app.builtin && (
+          <GitHubPanel
+            appId={m.id}
+            appName={m.name}
+            description={m.description ?? ""}
+            onClose={() => setGitHub(false)}
+          />
+        )}
+      </div>
       <AppSettingsDialog app={app} open={settings} onOpenChange={setSettings} />
     </div>
   );

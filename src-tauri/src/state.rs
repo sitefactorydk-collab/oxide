@@ -3,6 +3,7 @@
 use std::path::PathBuf;
 use std::sync::Arc;
 
+use oxide_agent::apps::github::GitHub;
 use oxide_agent::bundles::Bundles;
 use oxide_agent::bundles::fetch::HttpFetch;
 use oxide_agent::{
@@ -59,6 +60,8 @@ pub struct AppState {
     /// Plugin bundles and marketplaces (Phase 28c) under `<data dir>/plugins`: their skills go
     /// to `skills`, their servers to `mcp`.
     pub bundles: Bundles,
+    /// Utility Apps on GitHub (Phase 29): accounts, links, push, pull and import.
+    pub github: GitHub,
 }
 
 /// Where Oxide looks for its `uv`: next to the app (the bundled sidecar), then the folder
@@ -226,6 +229,7 @@ impl AppState {
             .with_protected(vec![dirs.config.clone(), dirs.logs.clone()]);
         let builder = AppBuilder::new(utility_apps.clone());
         let tools = tools.with_builder(builder.clone());
+        let github = GitHub::new(builder.clone(), secrets.clone());
         // Computer use: the real screen, mouse and keyboard, where Oxide can control them.
         let computer = oxide_computer::Desktop::supported().then(|| {
             ComputerUse::new(
@@ -276,6 +280,7 @@ impl AppState {
             builder,
             registry,
             bundles,
+            github,
         })
     }
 }

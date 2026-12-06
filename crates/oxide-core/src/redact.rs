@@ -179,6 +179,33 @@ fn redact_tokens(text: &str) -> Cow<'_, str> {
     }
 }
 
+/// The prefix of the first API key or token with a well-known prefix in `text` (`ghp_`,
+/// `sk-`, …), if any: what Utility Apps on GitHub warns about before a push (Phase 29).
+pub fn find_key_prefix(text: &str) -> Option<&'static str> {
+    let bytes = text.as_bytes();
+    let mut i = 0usize;
+    while i < bytes.len() {
+        let at_word_start = i == 0 || !is_token_char(bytes[i - 1]);
+        if at_word_start && bytes[i].is_ascii_alphanumeric() {
+            for prefix in KEY_PREFIXES {
+                if bytes[i..].starts_with(prefix.as_bytes()) {
+                    let start = i + prefix.len();
+                    let mut end = start;
+                    while end < bytes.len() && is_token_char(bytes[end]) {
+                        end += 1;
+                    }
+                    if end - start >= MIN_KEY_BODY {
+                        return Some(prefix);
+                    }
+                    break;
+                }
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
 fn is_secret_name(name: &str) -> bool {
     let norm: String = name
         .chars()
@@ -307,6 +334,20 @@ fn redact_named(text: &str) -> Cow<'_, str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn key_prefixes_are_found_in_code() {
+        assert_eq!(
+            find_key_prefix("const KEY = \"ghp_abcdefghijklmnop1234\";"),
+            Some("ghp_")
+        );
+        assert_eq!(
+            find_key_prefix("apiKey: 'sk-proj-abcdefghijklmnopqrst'"),
+            Some("sk-proj-")
+        );
+        assert_eq!(find_key_prefix("const ask-me = 1; // sk-short"), None);
+        assert_eq!(find_key_prefix("mask_abcdefghijklmnopqrstu"), None);
+    }
 
     fn r(s: &str) -> String {
         redact_secrets(s).into_owned()

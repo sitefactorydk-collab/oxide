@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-inspect"
+description = "Enables the github_inspect command without any pre-configured scope."
+commands.allow = ["github_inspect"]
+
+[[permission]]
+identifier = "deny-github-inspect"
+description = "Denies the github_inspect command without any pre-configured scope."
+commands.deny = ["github_inspect"]

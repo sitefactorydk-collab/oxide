@@ -1006,6 +1006,222 @@ async discardBundle(stagingId: string) : Promise<Result<null, CommandError>> {
 }
 },
 /**
+ * The signed-in GitHub accounts (never their tokens).
+ */
+async githubAccounts() : Promise<Result<GitHubAccount[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_accounts") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Starts a device sign-in: the code to type at github.com/login/device.
+ */
+async githubSignInStart() : Promise<Result<GitHubDeviceCode, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_sign_in_start") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Asks GitHub once whether the user approved; call again after `interval` seconds.
+ */
+async githubSignInPoll(flow: string) : Promise<Result<GitHubSignInPoll, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_sign_in_poll", { flow }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Forgets a device sign-in the user closed.
+ */
+async githubSignInCancel(flow: string) : Promise<void> {
+    await TAURI_INVOKE("github_sign_in_cancel", { flow });
+},
+/**
+ * Signs in with a personal access token.
+ */
+async githubSignInToken(token: string) : Promise<Result<GitHubAccount, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_sign_in_token", { token }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Removes an account's token from the keychain. Linked apps keep their links.
+ */
+async githubSignOut(login: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_sign_out", { login }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Where the account can make repositories: itself and its organizations.
+ */
+async githubOwners(account: string) : Promise<Result<GitHubOwner[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_owners", { account }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The account's repositories, filtered by `query`.
+ */
+async githubRepos(account: string, query: string) : Promise<Result<GitHubRepo[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_repos", { account, query }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * A repository's branches.
+ */
+async githubBranches(account: string, owner: string, repo: string) : Promise<Result<GitHubBranch[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_branches", { account, owner, repo }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Why a new repository can't have this name, or `None` when it can.
+ */
+async githubCheckName(account: string, owner: string, name: string) : Promise<Result<string | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_check_name", { account, owner, name }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What a branch holds, before an app is linked to it.
+ */
+async githubInspect(appId: string, account: string, owner: string, repo: string, branch: string) : Promise<Result<GitHubBranchInfo, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_inspect", { appId, account, owner, repo, branch }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Makes a repository for the app and links it.
+ */
+async githubLinkNew(appId: string, repo: GitHubNewRepo) : Promise<Result<GitHubStatus, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_link_new", { appId, repo }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Links the app to a branch of an existing repository.
+ */
+async githubLinkExisting(appId: string, account: string, owner: string, repo: string, branch: string) : Promise<Result<GitHubStatus, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_link_existing", { appId, account, owner, repo, branch }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Changes the account an app's link uses.
+ */
+async githubSetAccount(appId: string, account: string) : Promise<Result<GitHubStatus, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_set_account", { appId, account }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Forgets the app's link (the repository stays on GitHub).
+ */
+async githubUnlink(appId: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_unlink", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The app's sync status; `refresh` asks GitHub for the branch's latest commit.
+ */
+async githubStatus(appId: string, refresh: boolean) : Promise<Result<GitHubStatus, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_status", { appId, refresh }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One changed file: the last pushed version against the app's.
+ */
+async githubFileDiff(appId: string, path: string) : Promise<Result<GitHubFileDiff, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_file_diff", { appId, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Pushes the app (never forced).
+ */
+async githubPush(appId: string, request: GitHubPushRequest) : Promise<Result<GitHubPushOutcome, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_push", { appId, request }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Pulls GitHub's latest commit into the app (the builder's draft as a checkpoint).
+ */
+async githubPull(appId: string) : Promise<Result<GitHubPulled, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_pull", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Reads an app from GitHub for the import preview; `install_app_import` installs it and
+ * links it to the repository.
+ */
+async githubImport(repo: string) : Promise<Result<AppImportPreview, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_import", { repo }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Answers a tool call that waits for approval. Returns whether it was still waiting.
  */
 async answerToolApproval(conversationId: string, toolUseId: string, decision: ApprovalDecision) : Promise<Result<boolean, CommandError>> {
@@ -4085,6 +4301,212 @@ music: GenerationEndpoint }
  * The result of Test in Settings → Media generation.
  */
 export type GenerationTest = { ok: boolean; message: string }
+/**
+ * A signed-in GitHub account (its token is in the keychain, never here).
+ */
+export type GitHubAccount = { login: string; name: string | null; 
+/**
+ * The avatar as a `data:` URL (the window loads no remote images).
+ */
+avatarUrl: string | null; kind: GitHubAuthKind; addedAt: number }
+/**
+ * How an account signed in.
+ */
+export type GitHubAuthKind = 
+/**
+ * GitHub's device flow with Oxide's OAuth App.
+ */
+"device" | 
+/**
+ * A personal access token the user pasted.
+ */
+"token"
+export type GitHubBranch = { name: string; sha: string }
+/**
+ * What a branch holds, before an app is linked to it.
+ */
+export type GitHubBranchInfo = { 
+/**
+ * Files Oxide would treat as the app's (others, like `.github/`, are left alone).
+ */
+files: number; 
+/**
+ * The id in the branch's `oxide-app.json`, if it has a valid one.
+ */
+appId: string | null; 
+/**
+ * Pulling the branch into this app is possible (its manifest has this app's id).
+ */
+canPull: boolean; 
+/**
+ * The repository has no commits yet.
+ */
+empty: boolean }
+/**
+ * The code the user types at github.com/login/device.
+ */
+export type GitHubDeviceCode = { 
+/**
+ * Pass it to the poll command (the device code itself stays in Oxide).
+ */
+flow: string; userCode: string; verificationUri: string; expiresIn: number; 
+/**
+ * Seconds to wait between polls.
+ */
+interval: number }
+/**
+ * One file's last pushed version against the app's.
+ */
+export type GitHubFileDiff = { path: string; 
+/**
+ * The version on GitHub at the last sync (`None`: the file is new).
+ */
+before: string | null; 
+/**
+ * The app's version (`None`: the file was deleted).
+ */
+after: string | null; 
+/**
+ * One side isn't text.
+ */
+binary: boolean }
+/**
+ * Something in the app's files that looks like a key or a token.
+ */
+export type GitHubKeyHit = { path: string; line: number; 
+/**
+ * The key's kind, by its prefix (`ghp_`, `sk-`, …).
+ */
+prefix: string }
+/**
+ * An app's repository on GitHub, as Oxide last synced it.
+ */
+export type GitHubLink = { appId: string; 
+/**
+ * The signed-in account used for this app (empty: none yet, e.g. a public import).
+ */
+account: string; owner: string; repo: string; branch: string; 
+/**
+ * The commit Oxide last pushed or pulled.
+ */
+headSha: string | null; syncedAt: number | null }
+/**
+ * A new repository for an app.
+ */
+export type GitHubNewRepo = { account: string; 
+/**
+ * The account's login or one of its organizations.
+ */
+owner: string; name: string; description: string; private: boolean }
+/**
+ * Where a new repository can be made: the account itself or one of its organizations.
+ */
+export type GitHubOwner = { login: string; organization: boolean; avatarUrl: string | null }
+/**
+ * What a pull did.
+ */
+export type GitHubPulled = { sha: string; 
+/**
+ * Files written into the app.
+ */
+files: number; 
+/**
+ * Files on GitHub that aren't the app's, with why (`.github/ (not an app file)`).
+ */
+skipped: string[]; 
+/**
+ * The checkpoint the pull made in the builder (Restore undoes it).
+ */
+checkpoint: string | null; status: GitHubStatus }
+/**
+ * What a push did: pushed, or stopped because the files look like they hold keys.
+ */
+export type GitHubPushOutcome = { pushed: GitHubPushed | null; keys: GitHubKeyHit[]; status: GitHubStatus }
+/**
+ * A push request.
+ */
+export type GitHubPushRequest = { message: string; 
+/**
+ * Push on top of GitHub's latest commit (when GitHub has changes made elsewhere).
+ */
+onTop: boolean; 
+/**
+ * Push even though the files look like they hold keys.
+ */
+anyway: boolean }
+export type GitHubPushed = { sha: string; url: string; 
+/**
+ * Files sent (added or changed) and deleted.
+ */
+files: number }
+/**
+ * A repository the account can reach.
+ */
+export type GitHubRepo = { owner: string; name: string; private: boolean; description: string | null; defaultBranch: string; htmlUrl: string }
+/**
+ * One poll of a device sign-in.
+ */
+export type GitHubSignInPoll = { 
+/**
+ * The account, once the user approved.
+ */
+account: GitHubAccount | null; 
+/**
+ * Seconds to wait before the next poll (GitHub can ask for longer).
+ */
+interval: number }
+/**
+ * The GitHub panel's state for one app.
+ */
+export type GitHubStatus = { link: GitHubLink | null; htmlUrl: string | null; state: GitHubSyncState; 
+/**
+ * Files added, changed and deleted since the last sync (what a push sends).
+ */
+changes: CheckpointChange[]; 
+/**
+ * GitHub's latest commit on the branch, when it was asked.
+ */
+remoteSha: string | null; 
+/**
+ * A commit message made from the builder's checkpoints since the last sync.
+ */
+message: string; 
+/**
+ * Why GitHub couldn't be reached, in plain words.
+ */
+problem: string | null; 
+/**
+ * The files come from the builder's draft (else from the saved app).
+ */
+fromDraft: boolean }
+/**
+ * How the app and its repository compare.
+ */
+export type GitHubSyncState = 
+/**
+ * Not linked to a repository.
+ */
+"notLinked" | "upToDate" | 
+/**
+ * The app changed since the last sync: ready to push.
+ */
+"ahead" | 
+/**
+ * GitHub has commits Oxide hasn't seen.
+ */
+"behind" | 
+/**
+ * Both changed.
+ */
+"diverged" | 
+/**
+ * GitHub couldn't be reached (or wasn't asked); the changes are still listed.
+ */
+"unknown" | 
+/**
+ * The link's account isn't signed in (or its token stopped working).
+ */
+"signedOut"
 export type ImportCandidate = { config: McpServerConfig; status: ImportStatus }
 /**
  * What "Import from Claude desktop" would do.

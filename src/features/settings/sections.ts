@@ -5,6 +5,7 @@ import {
   Brain,
   Compass,
   Database,
+  GitBranch,
   Globe,
   Info,
   KeyRound,
@@ -99,6 +100,13 @@ export const SETTINGS_SECTIONS: SettingsSection[] = [
     label: "Skills",
     icon: Sparkles,
     blurb: "Skills are on the Plugins page now.",
+  },
+  {
+    id: "github",
+    label: "GitHub",
+    icon: GitBranch,
+    blurb:
+      "Keep Utility Apps in GitHub repositories: push, pull and import. Tokens live in the system keychain.",
   },
   {
     id: "permissions",

@@ -5,6 +5,7 @@ import {
   Code2,
   Download,
   Eye,
+  GitBranch,
   History,
   Loader2,
   MoreHorizontal,
@@ -26,6 +27,8 @@ import {
   MenuTrigger,
 } from "@/components/ui/Menu";
 import { AppIcon } from "@/features/apps/AppIcon";
+import { GitHubPanel } from "@/features/github/GitHubPanel";
+import { githubKeys, useGitHubStatus } from "@/features/github/queries";
 import { useExportApp } from "@/features/apps/queries";
 import { useBranches } from "@/features/chat/branches";
 import { ChatView } from "@/features/chat/ChatPage";
@@ -132,6 +135,7 @@ function Builder({ id }: { id: string }) {
   const { data: chat } = useBuilderChat(cid);
   const [tab, setTab] = useState<"preview" | "code">("preview");
   const [details, setDetails] = useState(false);
+  const [github, setGitHub] = useState(false);
   const filesKey = useFilesKey(draft);
 
   // The model changed files or a reply ended (with a checkpoint).
@@ -180,6 +184,8 @@ function Builder({ id }: { id: string }) {
     <div className="flex min-h-0 flex-1 flex-col">
       <BuilderHeader
         draft={draft}
+        github={github}
+        onGitHub={() => setGitHub((g) => !g)}
         onDetails={() => setDetails(true)}
         onLeave={() => navigate(draft.published ? `/apps/${id}` : "/apps")}
       />
@@ -255,6 +261,14 @@ function Builder({ id }: { id: string }) {
             )}
           </div>
         </section>
+        {github && (
+          <GitHubPanel
+            appId={id}
+            appName={m.name}
+            description={m.description ?? ""}
+            onClose={() => setGitHub(false)}
+          />
+        )}
       </div>
       <DetailsDialog draft={draft} open={details} onOpenChange={setDetails} />
     </div>
@@ -322,10 +336,14 @@ function BuilderWelcome({ name }: { name: string }) {
 
 function BuilderHeader({
   draft,
+  github,
+  onGitHub,
   onDetails,
   onLeave,
 }: {
   draft: AppDraft;
+  github: boolean;
+  onGitHub: () => void;
   onDetails: () => void;
   onLeave: () => void;
 }) {
@@ -357,6 +375,7 @@ function BuilderHeader({
           <span className={cn(status !== "Saved" && "text-accent")}>{status}</span>
         </span>
       </button>
+      <GitHubButton draft={draft} open={github} onToggle={onGitHub} />
       <CheckpointsMenu id={m.id} />
       {draft.published && !draft.unsaved ? (
         <span
@@ -427,6 +446,44 @@ function BuilderHeader({
         </MenuContent>
       </MenuRoot>
     </header>
+  );
+}
+
+/**
+ * The header's **GitHub** button (Phase 29), with a dot when the app is linked and has
+ * changes to push (worked out without asking GitHub).
+ */
+function GitHubButton({
+  draft,
+  open,
+  onToggle,
+}: {
+  draft: AppDraft;
+  open: boolean;
+  onToggle: () => void;
+}) {
+  const qc = useQueryClient();
+  const id = draft.app.manifest.id;
+  const { data } = useGitHubStatus(id, false);
+  // The draft's files changed: what there is to push may have too.
+  useEffect(() => {
+    void qc.invalidateQueries({ queryKey: githubKeys.status(id, false) });
+  }, [draft.files, id, qc]);
+  const dot = Boolean(data?.link) && (data?.changes.length ?? 0) > 0;
+  return (
+    <button
+      type="button"
+      className={cn(headerButton, open && "bg-active")}
+      aria-pressed={open}
+      aria-label={dot ? "GitHub: changes to push" : "GitHub"}
+      onClick={onToggle}
+    >
+      <GitBranch />
+      GitHub
+      {dot && (
+        <span aria-hidden data-testid="github-dot" className="size-2 rounded-full bg-accent" />
+      )}
+    </button>
   );
 }
 

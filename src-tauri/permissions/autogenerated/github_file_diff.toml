@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-file-diff"
+description = "Enables the github_file_diff command without any pre-configured scope."
+commands.allow = ["github_file_diff"]
+
+[[permission]]
+identifier = "deny-github-file-diff"
+description = "Denies the github_file_diff command without any pre-configured scope."
+commands.deny = ["github_file_diff"]

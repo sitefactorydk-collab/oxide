@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-owners"
+description = "Enables the github_owners command without any pre-configured scope."
+commands.allow = ["github_owners"]
+
+[[permission]]
+identifier = "deny-github-owners"
+description = "Denies the github_owners command without any pre-configured scope."
+commands.deny = ["github_owners"]

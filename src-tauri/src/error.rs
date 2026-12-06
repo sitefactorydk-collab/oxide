@@ -51,6 +51,18 @@ impl From<SecretError> for CommandError {
     }
 }
 
+impl From<oxide_agent::apps::github::GitHubError> for CommandError {
+    fn from(e: oxide_agent::apps::github::GitHubError) -> Self {
+        use oxide_agent::apps::github::GitHubError;
+        match e {
+            GitHubError::Agent(a) => a.into(),
+            GitHubError::Store(s) => s.into(),
+            // Written for users; tokens never appear in them.
+            other => CommandError::Invalid(other.to_string()),
+        }
+    }
+}
+
 impl From<AgentError> for CommandError {
     fn from(e: AgentError) -> Self {
         match e {
