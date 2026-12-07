@@ -127,6 +127,10 @@ describe("Settings list (Phase 32)", () => {
     ).toEqual(["Web search", "Browser", "Chrome", "Computer use", "Sandbox"]);
 
     const jump = within(dialog).getByRole("navigation", { name: "On this page" });
+    expect(within(jump).getByRole("button", { name: "Chrome" })).toHaveAttribute(
+      "aria-current",
+      "location",
+    );
     fireEvent.click(within(jump).getByRole("button", { name: "Sandbox" }));
     await waitFor(() => expect(location.pathname).toBe("/settings/capabilities/sandbox"));
     await waitFor(() => expect(seen).toContain("part-sandbox"));

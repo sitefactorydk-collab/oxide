@@ -17,7 +17,7 @@ import { GitHubSection } from "@/features/github/GitHubSection";
 import { UsageSection } from "@/features/usage/UsageSection";
 import { useT, type MessageKey } from "@/i18n";
 import type { ToolSteps, UiLanguage } from "@/bindings";
-import { ArrowUpRight, Monitor, Moon, Search, Sun, X } from "lucide-react";
+import { ArrowDown, ArrowUpRight, Monitor, Moon, Search, Sun, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import {
   useEffect,
@@ -183,6 +183,7 @@ export function SettingsDialog({
               ) : (
                 <PageParts
                   page={page}
+                  current={part}
                   flash={flash}
                   onJump={(partId) => onSelect(`${page.id}/${partId}`)}
                 />
@@ -334,10 +335,13 @@ function SearchResults({ query, onOpen }: { query: string; onOpen: (hit: Setting
  */
 function PageParts({
   page,
+  current,
   flash,
   onJump,
 }: {
   page: SettingsPage;
+  /** The part the page was opened at (its chip in the jump row is marked). */
+  current: string | undefined;
   flash: string | null;
   onJump: (part: string) => void;
 }) {
@@ -346,20 +350,33 @@ function PageParts({
   return (
     <>
       {page.parts.length > 2 && (
-        <nav
-          aria-label={t("settings.onThisPage")}
-          className="-mt-5 mb-8 flex flex-wrap gap-x-4 gap-y-1"
-        >
-          {page.parts.map((p) => (
-            <button
-              key={p.id}
-              type="button"
-              onClick={() => onJump(p.id)}
-              className="text-base text-accent hover:underline"
-            >
-              {t(partLabelKey(p.id))}
-            </button>
-          ))}
+        <nav aria-label={t("settings.onThisPage")} className="-mt-3 mb-10 flex flex-wrap gap-2">
+          {page.parts.map((p) => {
+            const here = p.id === current;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-current={here ? "location" : undefined}
+                onClick={() => onJump(p.id)}
+                className={cn(
+                  "group inline-flex h-8 items-center gap-1.5 rounded-full border px-3.5 text-sm font-medium transition-colors",
+                  here
+                    ? "border-line-strong bg-active text-fg"
+                    : "border-line bg-raised text-fg-muted hover:border-line-strong hover:bg-hover hover:text-fg",
+                )}
+              >
+                {t(partLabelKey(p.id))}
+                <ArrowDown
+                  aria-hidden
+                  className={cn(
+                    "size-3.5 transition-transform group-hover:translate-y-px",
+                    here ? "text-fg-muted" : "text-fg-subtle group-hover:text-fg-muted",
+                  )}
+                />
+              </button>
+            );
+          })}
         </nav>
       )}
       {page.parts.map((p) => (
