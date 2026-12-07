@@ -10,7 +10,9 @@ import { memoryKeys } from "@/features/memory/queries";
 import { toolKeys } from "@/features/tools/queries";
 import { setTaskListData } from "@/features/workspace/queries";
 import { useSessionPanelStore } from "@/features/workspace/store";
+import { translate, resolveLanguage } from "@/i18n";
 import { toast } from "@/lib/toast";
+import { useUi } from "@/stores/ui";
 import { addMessageToCache, chatKeys, replaceConversation } from "@/features/chats/queries";
 import { useStreams } from "./streams";
 
@@ -79,6 +81,17 @@ export function useChatEvents(): void {
         }
         if (e.type === "compacted" || e.type === "done" || e.type === "failed") {
           void qc.invalidateQueries({ queryKey: contextKeys.chat(cid) });
+        }
+        // A note sent as the next message (the reply ended before it was read).
+        if (e.type === "noteSentAfter") {
+          addMessageToCache(qc, e.message);
+          // A refetch started by "done" may predate it: fetch again.
+          void qc.invalidateQueries({ queryKey: chatKeys.messages(cid) });
+        }
+        // Stopped or failed with a note waiting: it's back in the message box.
+        if (e.type === "noteRemoved" && e.why !== "removed") {
+          const lang = resolveLanguage(useUi.getState().language);
+          toast(translate(lang, "notes.returned"));
         }
         if (e.type === "done" || e.type === "failed") {
           if (e.message) addMessageToCache(qc, e.message);

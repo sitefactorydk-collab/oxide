@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-pending-chat-note"
+description = "Enables the pending_chat_note command without any pre-configured scope."
+commands.allow = ["pending_chat_note"]
+
+[[permission]]
+identifier = "deny-pending-chat-note"
+description = "Denies the pending_chat_note command without any pre-configured scope."
+commands.deny = ["pending_chat_note"]

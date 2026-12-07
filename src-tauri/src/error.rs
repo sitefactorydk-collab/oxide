@@ -70,9 +70,10 @@ impl From<AgentError> for CommandError {
             AgentError::NotFound(what) => CommandError::NotFound(format!("{what} not found")),
             // Provider errors are written for users and never contain keys.
             AgentError::Llm(l) => CommandError::Invalid(l.to_string()),
-            AgentError::Busy | AgentError::Invalid(_) | AgentError::Attachment(_) => {
-                CommandError::Invalid(e.to_string())
-            }
+            AgentError::Busy
+            | AgentError::NotRunning
+            | AgentError::Invalid(_)
+            | AgentError::Attachment(_) => CommandError::Invalid(e.to_string()),
         }
     }
 }

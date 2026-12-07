@@ -5,7 +5,9 @@ import type { ToolCallView } from "@/features/chat/streams";
 export type ReplySegment =
   | { kind: "text"; text: string }
   | { kind: "thinking"; text: string; seconds: number }
-  | { kind: "tool"; call: ToolCallView };
+  | { kind: "tool"; call: ToolCallView }
+  /** A note the user added while the reply ran, where the model read it (Phase 30). */
+  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number };
 
 /** A short summary of a provider tool result (Anthropic's web search). */
 export function providerResultBlocks(rawJson: string): {
@@ -57,6 +59,14 @@ export function replySegments(content: ContentBlock[]): ReplySegment[] {
           kind: "thinking",
           text: b.text,
           seconds: Math.max(1, Math.round((b.durationMs ?? 0) / 1000)),
+        });
+        break;
+      case "userNote":
+        out.push({
+          kind: "note",
+          text: b.text,
+          attachments: b.attachments ?? [],
+          sentAt: b.sentAt,
         });
         break;
       case "toolUse": {

@@ -152,6 +152,15 @@ export const en = {
   "common.cancel": "Cancel",
   "common.save": "Save",
   "common.close": "Close",
+  "notes.placeholder": "Add something while Oxide works…",
+  "notes.add": "Add to the reply",
+  "notes.label": "Your note",
+  "notes.waiting": "Waiting — Oxide reads it after the current step",
+  "notes.edit": "Edit note",
+  "notes.remove": "Remove note",
+  "notes.editLabel": "Edit your note",
+  "notes.sentWhileWorking": "Sent while Oxide was working",
+  "notes.returned": "Your note wasn’t sent — it’s back in the message box.",
 } as const;
 
 export type MessageKey = keyof typeof en;

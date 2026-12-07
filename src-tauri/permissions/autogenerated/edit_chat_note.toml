@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-edit-chat-note"
+description = "Enables the edit_chat_note command without any pre-configured scope."
+commands.allow = ["edit_chat_note"]
+
+[[permission]]
+identifier = "deny-edit-chat-note"
+description = "Denies the edit_chat_note command without any pre-configured scope."
+commands.deny = ["edit_chat_note"]

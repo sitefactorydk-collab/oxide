@@ -4,7 +4,7 @@ use serde::{Deserialize, Serialize};
 use specta::Type;
 
 use crate::{
-    Compaction, ContentBlock, ContextUsage, Conversation, Effort, Message, Timestamp,
+    Attachment, Compaction, ContentBlock, ContextUsage, Conversation, Effort, Message, Timestamp,
     ToolApprovalRequest,
 };
 
@@ -194,6 +194,30 @@ pub enum StreamEvent {
     Compacted {
         compaction: Compaction,
     },
+    /// The user added a note while the reply runs (Phase 30); it waits for the next step.
+    NoteQueued {
+        note: PendingNote,
+    },
+    /// The waiting note changed (edited, or more text added to it).
+    NoteUpdated {
+        note: PendingNote,
+    },
+    /// The waiting note was taken back without being sent: its text and files go back to
+    /// the message box.
+    NoteRemoved {
+        note: PendingNote,
+        why: NoteRemoval,
+    },
+    /// The model read the waiting note between two steps: `block` (a
+    /// [`ContentBlock::UserNote`]) is now the reply's newest block.
+    NoteRead {
+        block: ContentBlock,
+    },
+    /// The reply ended before the note could be read: it was sent as the next message
+    /// (`message`), and its reply starts next.
+    NoteSentAfter {
+        message: Message,
+    },
     /// The reply is saved. `message` is `None` when it was stopped before any output.
     Done {
         message: Option<Message>,
@@ -203,6 +227,60 @@ pub enum StreamEvent {
         error: String,
         message: Option<Message>,
     },
+}
+
+/// A note the user added while a reply runs, waiting for the model's next step (Phase 30).
+/// One per chat: sending again adds to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PendingNote {
+    pub conversation_id: String,
+    pub text: String,
+    pub attachments: Vec<Attachment>,
+    pub queued_at: Timestamp,
+    /// Goes up with every change (edits, added text).
+    pub revision: u32,
+}
+
+impl PendingNote {
+    /// Adds more text (after a blank line) and files to the note.
+    pub fn append(&mut self, text: &str, attachments: Vec<Attachment>) {
+        let text = text.trim();
+        if !text.is_empty() {
+            if self.text.trim().is_empty() {
+                self.text = text.to_owned();
+            } else {
+                self.text = format!("{}\n\n{text}", self.text.trim_end());
+            }
+        }
+        for a in attachments {
+            if !self.attachments.iter().any(|b| b.path == a.path) {
+                self.attachments.push(a);
+            }
+        }
+        self.revision = self.revision.saturating_add(1);
+    }
+
+    /// The block the reply keeps once the model has read the note.
+    pub fn to_block(&self, sent_at: Timestamp) -> ContentBlock {
+        ContentBlock::UserNote {
+            text: self.text.trim().to_owned(),
+            attachments: self.attachments.iter().map(Attachment::to_block).collect(),
+            sent_at,
+        }
+    }
+}
+
+/// Why a waiting note was taken back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum NoteRemoval {
+    /// The user removed it.
+    Removed,
+    /// The user stopped the reply before the note was read.
+    Stopped,
+    /// The reply failed before the note was read.
+    Failed,
 }
 
 /// A [`StreamEvent`] for one conversation.
@@ -280,5 +358,56 @@ mod tests {
         })
         .expect("serializes");
         assert_eq!(json["messageId"], "m");
+    }
+
+    fn file(path: &str) -> Attachment {
+        Attachment {
+            id: path.into(),
+            name: path.into(),
+            kind: crate::AttachmentKind::Image,
+            media_type: "image/png".into(),
+            path: path.into(),
+            size: 1,
+            original_size: 1,
+            width: None,
+            height: None,
+            pages: None,
+            thumbnail: None,
+            note: None,
+        }
+    }
+
+    #[test]
+    fn notes_add_up_and_become_blocks() {
+        let mut note = PendingNote {
+            conversation_id: "c".into(),
+            text: "only under 300 euros".into(),
+            attachments: vec![file("a.png")],
+            queued_at: 1,
+            revision: 0,
+        };
+        note.append("  and in stock ", vec![file("a.png"), file("b.png")]);
+        assert_eq!(note.text, "only under 300 euros\n\nand in stock");
+        assert_eq!(note.attachments.len(), 2);
+        assert_eq!(note.revision, 1);
+        let ContentBlock::UserNote {
+            text,
+            attachments,
+            sent_at,
+        } = note.to_block(9)
+        else {
+            panic!("a note block");
+        };
+        assert_eq!(text, note.text);
+        assert_eq!(attachments.len(), 2);
+        assert_eq!(sent_at, 9);
+        let json = serde_json::to_value(StreamEvent::NoteRemoved {
+            note,
+            why: NoteRemoval::Stopped,
+        })
+        .expect("serializes");
+        assert_eq!(json["type"], "noteRemoved");
+        assert_eq!(json["why"], "stopped");
+        assert_eq!(json["note"]["conversationId"], "c");
     }
 }

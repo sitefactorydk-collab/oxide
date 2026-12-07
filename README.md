@@ -95,6 +95,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Markdown with tables, maths (KaTeX) and highlighted code.
 - Voice dictation through an OpenAI-compatible speech-to-text endpoint.
 - Context management: a context meter, and automatic compaction of long chats and long agentic replies.
+- Add something while Oxide works: type while a reply runs and press Enter. The note waits (edit or remove it), then the model reads it after its current step, or it goes out as the next message when the reply ends first.
 
 **Projects and memory**
 - Projects with their own instructions, knowledge files and chats. Large knowledge is searched (SQLite FTS5) instead of sent in full.

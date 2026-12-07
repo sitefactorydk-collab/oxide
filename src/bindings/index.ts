@@ -170,6 +170,54 @@ async stopGeneration(conversationId: string) : Promise<Result<boolean, CommandEr
 }
 },
 /**
+ * Adds a note to the reply running in a chat (Phase 30): the model reads it after its
+ * current step, or it's sent as the next message when the reply ends first. Sending again
+ * while a note waits adds to it. `None` when no reply is running any more: send the text as
+ * an ordinary message then.
+ */
+async queueChatNote(conversationId: string, text: string, attachments: Attachment[]) : Promise<Result<PendingNote | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("queue_chat_note", { conversationId, text, attachments }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Changes the text of the note waiting in a chat (before the model reads it).
+ */
+async editChatNote(conversationId: string, text: string) : Promise<Result<PendingNote, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("edit_chat_note", { conversationId, text }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Takes the waiting note back; its text and files return to the message box (a
+ * `noteRemoved` event says so too).
+ */
+async removeChatNote(conversationId: string) : Promise<Result<PendingNote, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_chat_note", { conversationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The note waiting in a chat, if any (a window opened while the reply runs).
+ */
+async pendingChatNote(conversationId: string) : Promise<Result<PendingNote | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("pending_chat_note", { conversationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * How full a chat's context is for the thread ending at `leaf_id` (the composer's meter).
  */
 async chatContext(conversationId: string, leafId: string | null) : Promise<Result<ContextUsage, CommandError>> {
@@ -3802,7 +3850,13 @@ export type ContentBlock = { type: "text"; text: string } | { type: "image"; med
  * The result of a [`ContentBlock::ServerToolUse`], kept exactly as the provider sent it
  * (`raw_json`), because it must be sent back unchanged while the reply continues.
  */
-{ type: "serverToolResult"; toolUseId: string; rawJson: string } | { type: "artifactRef"; artifactId: string; title: string; version: number }
+{ type: "serverToolResult"; toolUseId: string; rawJson: string } | { type: "artifactRef"; artifactId: string; title: string; version: number } | 
+/**
+ * Something the user added while the reply was being written, read by the model between
+ * two steps (Phase 30). It sits in the reply where it was read; `attachments` are its
+ * files (image and document blocks) and `sent_at` when the model got it.
+ */
+{ type: "userNote"; text: string; attachments?: ContentBlock[]; sentAt: number }
 /**
  * Context management (Settings → Models).
  */
@@ -5069,6 +5123,22 @@ images: ModelImagesOverride[] }
 export type NewMemory = { projectId: string | null; text: string }
 export type NewProject = { name: string; description: string }
 /**
+ * Why a waiting note was taken back.
+ */
+export type NoteRemoval = 
+/**
+ * The user removed it.
+ */
+"removed" | 
+/**
+ * The user stopped the reply before the note was read.
+ */
+"stopped" | 
+/**
+ * The reply failed before the note was read.
+ */
+"failed"
+/**
  * A Chrome that was paired with Oxide (its token is in the keychain).
  */
 export type PairedBrowser = { 
@@ -5093,6 +5163,15 @@ export type PairingCode = {
  * Six words separated by spaces.
  */
 code: string; expiresAt: number }
+/**
+ * A note the user added while a reply runs, waiting for the model's next step (Phase 30).
+ * One per chat: sending again adds to it.
+ */
+export type PendingNote = { conversationId: string; text: string; attachments: Attachment[]; queuedAt: number; 
+/**
+ * Goes up with every change (edits, added text).
+ */
+revision: number }
 /**
  * How a chat handles tool calls that would ask for approval.
  */
@@ -6145,6 +6224,29 @@ export type StreamEvent =
  * A summary now stands in for the start of the conversation (also saved with the chat).
  */
 { type: "compacted"; compaction: Compaction } | 
+/**
+ * The user added a note while the reply runs (Phase 30); it waits for the next step.
+ */
+{ type: "noteQueued"; note: PendingNote } | 
+/**
+ * The waiting note changed (edited, or more text added to it).
+ */
+{ type: "noteUpdated"; note: PendingNote } | 
+/**
+ * The waiting note was taken back without being sent: its text and files go back to
+ * the message box.
+ */
+{ type: "noteRemoved"; note: PendingNote; why: NoteRemoval } | 
+/**
+ * The model read the waiting note between two steps: `block` (a
+ * [`ContentBlock::UserNote`]) is now the reply's newest block.
+ */
+{ type: "noteRead"; block: ContentBlock } | 
+/**
+ * The reply ended before the note could be read: it was sent as the next message
+ * (`message`), and its reply starts next.
+ */
+{ type: "noteSentAfter"; message: Message } | 
 /**
  * The reply is saved. `message` is `None` when it was stopped before any output.
  */

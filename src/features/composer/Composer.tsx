@@ -1,5 +1,6 @@
 import { ArrowUp, Upload } from "lucide-react";
 import {
+  useEffect,
   useLayoutEffect,
   useMemo,
   useRef,
@@ -22,8 +23,11 @@ import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { useFolderControls } from "@/features/workspace/folders";
 import { FolderChips } from "@/features/workspace/FolderChips";
 import { useT } from "@/i18n";
+import { useStreams } from "@/features/chat/streams";
+import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { inTauri } from "@/lib/platform";
+import { toast } from "@/lib/toast";
 import { EffortMenu, ThinkingToggle } from "./ReasoningControls";
 import { ModelPicker } from "./ModelPicker";
 import { PlusMenu } from "./PlusMenu";
@@ -40,6 +44,10 @@ const MAX_HEIGHT = 320;
  * Files can be added with the "+" menu (native picker), by dropping them anywhere on the
  * window, or by pasting (screenshots). They're prepared by the backend straight away; Send
  * waits until every file is ready.
+ *
+ * While a reply runs in `conversationId`, the box stays usable (Phase 30): Enter adds what's
+ * typed as a note the model reads after its current step (or as the next message, when the
+ * reply ends first). A note taken back (Remove, Stop) comes back into the box.
  */
 export function Composer({
   value,
@@ -114,9 +122,60 @@ export function Composer({
 
   const hasContent = value.trim().length > 0 || files.ready.length > 0;
   const canSend = hasContent && !files.busy;
+  // Notes while a reply runs: only in a chat (not on the new chat screens).
+  const notes = streaming && conversationId !== undefined;
+
+  // A note taken back (Remove, Stop, a failed reply) returns to the box, before what's there.
+  const valueRef = useRef(value);
+  const submitRef = useRef(onSubmit);
+  useLayoutEffect(() => {
+    valueRef.current = value;
+    submitRef.current = onSubmit;
+  });
+  const returned = useStreams((s) => (conversationId ? s.returned[conversationId] : undefined));
+  useEffect(() => {
+    if (!conversationId || !returned) return;
+    const r = useStreams.getState().takeReturned(conversationId);
+    if (!r) return;
+    const current = valueRef.current.trim();
+    const text = r.note.text.trim();
+    onChange(text && current ? `${text}\n\n${current}` : text || current);
+    if (r.note.attachments.length > 0) {
+      const attachments = r.note.attachments;
+      files.addPrepared(attachments[0]?.name ?? "note", () => Promise.resolve(attachments));
+    }
+    textareaRef.current?.focus();
+    // `files` and `onChange` change identity on every render; only a new note matters.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [returned, conversationId]);
+
+  const queueNote = (cid: string, text: string) => {
+    const attachments = files.ready;
+    void commands
+      .queueChatNote(cid, text, attachments)
+      .then((res) => {
+        if (res.status === "error") {
+          toast(res.error.message, "error");
+          return;
+        }
+        if (res.data === null) {
+          // The reply ended meanwhile: an ordinary message then, once the window has the
+          // finished reply (so the message goes under it).
+          void afterReply(cid).then(() => submitRef.current(text, attachments));
+        } else {
+          onChange("");
+        }
+        files.clear();
+      })
+      .catch((e: unknown) => toast(errorMessage(e), "error"));
+  };
 
   const submit = () => {
-    if (!canSend || streaming) return;
+    if (!canSend) return;
+    if (streaming) {
+      if (notes) queueNote(conversationId, value.trim());
+      return;
+    }
     onSubmit(value.trim(), files.ready);
     files.clear();
   };
@@ -157,8 +216,10 @@ export function Composer({
       value={value}
       autoFocus={autoFocus}
       placeholder={
-        placeholder ??
-        (variant === "home" ? t("composer.homePlaceholder") : t("composer.replyPlaceholder"))
+        notes
+          ? t("notes.placeholder")
+          : (placeholder ??
+            (variant === "home" ? t("composer.homePlaceholder") : t("composer.replyPlaceholder")))
       }
       onChange={(e) => onChange(e.target.value)}
       onKeyDown={onKeyDown}
@@ -171,9 +232,27 @@ export function Composer({
   );
 
   const sendButton = streaming ? (
-    <IconButton label={t("composer.stop")} onClick={onStop} className="text-fg">
-      <span className="size-3 rounded-[3px] bg-current" />
-    </IconButton>
+    <div className="flex items-center gap-1">
+      {notes && hasContent && (
+        <Tooltip
+          label={files.busy ? sendLabel : t("notes.add")}
+          shortcut={files.busy ? undefined : "Enter"}
+        >
+          <button
+            type="button"
+            aria-label={t("notes.add")}
+            disabled={!canSend}
+            onClick={submit}
+            className="inline-flex size-7 shrink-0 items-center justify-center rounded-lg bg-accent text-accent-fg transition-colors hover:bg-accent-hover disabled:opacity-35"
+          >
+            <ArrowUp className="size-4" strokeWidth={2.25} />
+          </button>
+        </Tooltip>
+      )}
+      <IconButton label={t("composer.stop")} onClick={onStop} className="text-fg">
+        <span className="size-3 rounded-[3px] bg-current" />
+      </IconButton>
+    </div>
   ) : (
     <Tooltip label={sendLabel} shortcut={files.busy ? undefined : "Enter"}>
       <button
@@ -289,6 +368,25 @@ export function Composer({
       {dragging && createPortal(<DropOverlay hint={limitsSummary(files.limits)} />, document.body)}
     </div>
   );
+}
+
+/** Resolves once no reply runs in `cid` (at most a few seconds), and the view has caught up. */
+function afterReply(cid: string): Promise<void> {
+  return new Promise((resolve) => {
+    const done = () => setTimeout(resolve, 50);
+    if (!useStreams.getState().live[cid]) return done();
+    const timer = setTimeout(() => {
+      stop();
+      done();
+    }, 5000);
+    const stop = useStreams.subscribe((s) => {
+      if (!s.live[cid]) {
+        clearTimeout(timer);
+        stop();
+        done();
+      }
+    });
+  });
 }
 
 function DropOverlay({ hint }: { hint: string }) {

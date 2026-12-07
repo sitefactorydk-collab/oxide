@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-queue-chat-note"
+description = "Enables the queue_chat_note command without any pre-configured scope."
+commands.allow = ["queue_chat_note"]
+
+[[permission]]
+identifier = "deny-queue-chat-note"
+description = "Denies the queue_chat_note command without any pre-configured scope."
+commands.deny = ["queue_chat_note"]

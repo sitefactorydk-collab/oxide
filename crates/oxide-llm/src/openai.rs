@@ -398,7 +398,9 @@ async fn user_messages(
 ) -> Result<(), LlmError> {
     let mut parts: Vec<Value> = Vec::new();
     let mut has_media = false;
-    for block in content {
+    // Notes the user added while the model worked are text (and files) like any other.
+    let content = oxide_core::message::expand_notes(content);
+    for block in &content {
         match block {
             ContentBlock::ToolResult {
                 tool_use_id,
@@ -948,6 +950,63 @@ mod tests {
         assert!(body.get("tools").is_none());
         assert!(body.get("chat_template_kwargs").is_none());
         assert!(body.get("reasoning_effort").is_none());
+    }
+
+    #[tokio::test]
+    async fn notes_after_tool_results_become_tool_then_user_messages() {
+        let req = ChatRequest::new(
+            "m",
+            vec![
+                ChatMessage::user("find monitors"),
+                ChatMessage {
+                    role: Role::Assistant,
+                    content: vec![ContentBlock::ToolUse {
+                        id: "c1".into(),
+                        name: "web_search".into(),
+                        input_json: "{}".into(),
+                        server: None,
+                        tool: None,
+                    }],
+                },
+                ChatMessage {
+                    role: Role::User,
+                    content: vec![
+                        ContentBlock::ToolResult {
+                            tool_use_id: "c1".into(),
+                            content: vec![ContentBlock::text("results")],
+                            is_error: false,
+                            duration_ms: None,
+                        },
+                        ContentBlock::UserNote {
+                            text: "only under 300 euros".into(),
+                            attachments: vec![ContentBlock::Image {
+                                media_type: "image/png".into(),
+                                source: MediaSource::Base64 { data: "AAA".into() },
+                            }],
+                            sent_at: 1,
+                        },
+                    ],
+                },
+            ],
+        );
+        let body = request_body(ProviderKind::LmStudio, &req)
+            .await
+            .expect("builds");
+        let m = body["messages"].as_array().expect("messages");
+        assert_eq!(m.len(), 4);
+        assert_eq!(
+            m[2],
+            json!({"role":"tool","tool_call_id":"c1","content":"results"})
+        );
+        assert_eq!(m[3]["role"], "user");
+        assert_eq!(
+            m[3]["content"][0]["text"],
+            format!("{} only under 300 euros", oxide_core::message::NOTE_PREFIX)
+        );
+        assert_eq!(
+            m[3]["content"][1]["image_url"]["url"],
+            "data:image/png;base64,AAA"
+        );
     }
 
     #[tokio::test]

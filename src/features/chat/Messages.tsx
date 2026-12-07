@@ -31,6 +31,7 @@ import {
   type TranscriptItem,
 } from "@/features/tools/toolGroups";
 import { replySegments } from "@/features/tools/toolView";
+import { ReadNote } from "./Notes";
 import { useStreams } from "./streams";
 import { attachmentsOf, messageText, thinkingOf, type ThinkingInfo } from "./thread";
 
@@ -417,6 +418,8 @@ function Entry({
       );
     case "compaction":
       return <CompactionDivider compaction={entry.compaction} />;
+    case "note":
+      return <ReadNote text={entry.text} attachments={entry.attachments} />;
     case "outside":
       return <ToolCallBlock call={entry.call} />;
     case "group":
@@ -474,6 +477,8 @@ export function LiveReplyView({ conversationId }: { conversationId: string }) {
     live.compacting ||
     last === undefined ||
     last.kind === "compaction" ||
+    // The model is taking in a note the user added.
+    last.kind === "note" ||
     (last.kind === "tool" && (last.call.status === "done" || last.call.status === "error"));
   const entries = groupItems(
     live.blocks.map((b): TranscriptItem => {

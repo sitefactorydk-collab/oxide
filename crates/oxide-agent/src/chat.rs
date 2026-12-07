@@ -32,6 +32,7 @@ use oxide_core::{
     ModelInfo, ProviderKind, Role, StopReason, StreamEvent, TaskItem, TaskList, TaskStatus,
     ThinkingStyle, ToolApprovalRequest, ToolUsageKind, Usage,
 };
+use oxide_core::{Attachment, NoteRemoval, PendingNote};
 use oxide_core::{AutoMark, GENERATION_SWITCH, GenerationKind, MediaSource, PermissionMode};
 use oxide_llm::capabilities::{anthropic_computer_flavor, anthropic_curated};
 use oxide_llm::{
@@ -47,8 +48,8 @@ use crate::artifacts::run_artifact;
 use crate::compaction::{
     Budget, KEEP_RESULT_TURNS, KEEP_STEPS, SUMMARY_SYSTEM, anchor_before, chunks, clear_results,
     cleared_calls, cleared_count, default_window, fit_output, history_for, messages_tokens,
-    overhead_tokens, result_turns, summary_prompt, summary_text, text_tokens, transcript,
-    with_latest_request,
+    note_texts, overhead_tokens, result_turns, summary_prompt, summary_text, text_tokens,
+    transcript, with_latest_request, with_notes,
 };
 use crate::context::{PromptContext, SandboxPrompt, plan_request, request_messages, system_prompt};
 use crate::knowledge::{
@@ -93,6 +94,17 @@ const STOPPED_NOTE: &str = "The user stopped the reply before this tool ran.";
 const FAILED_NOTE: &str = "The reply ended before this tool ran.";
 /// How long one stage of Auto's safety check may take before Oxide asks instead.
 const SAFETY_TIMEOUT: Duration = Duration::from_secs(60);
+/// Files one waiting note may carry (a message's limit).
+const MAX_NOTE_FILES: usize = 20;
+
+/// What happens to a note still waiting when its reply ends.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NoteFate {
+    /// The reply ended on its own: the note is the next message.
+    SendAfter,
+    /// Stopped or failed: back to the message box.
+    GiveBack(NoteRemoval),
+}
 
 /// The chat's own model, for Auto's safety check when Settings names none.
 struct ChatModel {
@@ -165,6 +177,9 @@ pub struct ChatService {
     auto_marks: Mutex<HashMap<String, AutoMark>>,
     /// How long each stage of Auto's safety check may take.
     safety_timeout: Mutex<Duration>,
+    /// Notes the user added while a reply runs, by chat id (Phase 30). Locked before
+    /// `running` when both are needed; never held across `.await`.
+    pending_notes: Mutex<HashMap<String, PendingNote>>,
 }
 
 /// A chat's last request: its prompt overhead (system prompt, tools), how the provider's own
@@ -317,6 +332,7 @@ impl ChatService {
             signals: broadcast::channel(256).0,
             auto_marks: Mutex::new(HashMap::new()),
             safety_timeout: Mutex::new(SAFETY_TIMEOUT),
+            pending_notes: Mutex::new(HashMap::new()),
         })
     }
 
@@ -428,6 +444,7 @@ impl ChatService {
     /// so nothing keeps asking for a chat that's gone.
     pub fn forget(&self, conversation_id: &str) {
         self.stop(conversation_id);
+        lock(&self.pending_notes).remove(conversation_id);
         lock(&self.approvals).retain(|_, p| p.request.conversation_id != conversation_id);
         // Its Python working folder goes too.
         if let Some(python) = self.tools.python().cloned()
@@ -522,6 +539,181 @@ impl ChatService {
             }
         }
         p.answer.send(decision).is_ok()
+    }
+
+    /// Adds a note to the reply running in `conversation_id` (Phase 30): the model reads it
+    /// after its current step, or, when no step is left, it's sent as the next message once
+    /// the reply ends. A note already waiting gets the new text (after a blank line) and
+    /// files. Refused when no reply is running (send an ordinary message then).
+    pub fn queue_note(
+        &self,
+        conversation_id: &str,
+        text: &str,
+        attachments: Vec<Attachment>,
+    ) -> Result<PendingNote, AgentError> {
+        if text.trim().is_empty() && attachments.is_empty() {
+            return Err(AgentError::Invalid("the note is empty".into()));
+        }
+        let (note, added) = {
+            let mut notes = lock(&self.pending_notes);
+            if !self.is_running(conversation_id) {
+                return Err(AgentError::NotRunning);
+            }
+            match notes.get_mut(conversation_id) {
+                Some(n) => {
+                    if n.attachments.len() + attachments.len() > MAX_NOTE_FILES {
+                        return Err(AgentError::Invalid(format!(
+                            "a note can carry at most {MAX_NOTE_FILES} files"
+                        )));
+                    }
+                    n.append(text, attachments);
+                    (n.clone(), true)
+                }
+                None => {
+                    if attachments.len() > MAX_NOTE_FILES {
+                        return Err(AgentError::Invalid(format!(
+                            "a note can carry at most {MAX_NOTE_FILES} files"
+                        )));
+                    }
+                    let n = PendingNote {
+                        conversation_id: conversation_id.to_owned(),
+                        text: text.trim().to_owned(),
+                        attachments,
+                        queued_at: now_ms(),
+                        revision: 0,
+                    };
+                    notes.insert(conversation_id.to_owned(), n.clone());
+                    (n, false)
+                }
+            }
+        };
+        self.emit(
+            conversation_id,
+            if added {
+                StreamEvent::NoteUpdated { note: note.clone() }
+            } else {
+                StreamEvent::NoteQueued { note: note.clone() }
+            },
+        );
+        Ok(note)
+    }
+
+    /// Replaces the text of the waiting note (before the model reads it).
+    pub fn edit_note(&self, conversation_id: &str, text: &str) -> Result<PendingNote, AgentError> {
+        let note = {
+            let mut notes = lock(&self.pending_notes);
+            let Some(n) = notes.get_mut(conversation_id) else {
+                return Err(AgentError::NotFound("waiting note"));
+            };
+            if text.trim().is_empty() && n.attachments.is_empty() {
+                return Err(AgentError::Invalid(
+                    "the note is empty: remove it instead".into(),
+                ));
+            }
+            n.text = text.trim().to_owned();
+            n.revision = n.revision.saturating_add(1);
+            n.clone()
+        };
+        self.emit(
+            conversation_id,
+            StreamEvent::NoteUpdated { note: note.clone() },
+        );
+        Ok(note)
+    }
+
+    /// Takes the waiting note back (its text and files return to the message box).
+    pub fn remove_note(&self, conversation_id: &str) -> Result<PendingNote, AgentError> {
+        let note = lock(&self.pending_notes)
+            .remove(conversation_id)
+            .ok_or(AgentError::NotFound("waiting note"))?;
+        self.emit(
+            conversation_id,
+            StreamEvent::NoteRemoved {
+                note: note.clone(),
+                why: NoteRemoval::Removed,
+            },
+        );
+        Ok(note)
+    }
+
+    /// The note waiting in `conversation_id`, if any (a window opened mid-reply).
+    pub fn pending_note(&self, conversation_id: &str) -> Option<PendingNote> {
+        lock(&self.pending_notes).get(conversation_id).cloned()
+    }
+
+    /// At a step boundary: the waiting note becomes part of the reply, so the next request
+    /// carries it after the tool results. Returns whether there was one.
+    fn read_note(&self, cid: &str, reply: &mut ReplyBuilder, setup: &mut Setup) -> bool {
+        let Some(note) = lock(&self.pending_notes).remove(cid) else {
+            return false;
+        };
+        let block = note.to_block(now_ms());
+        if let ContentBlock::UserNote { text, .. } = &block
+            && !text.trim().is_empty()
+        {
+            // Auto's safety check sees it like the user's other messages.
+            setup
+                .check_lines
+                .push(crate::permissions::CheckLine::User(text.clone()));
+        }
+        reply.push_note(block.clone());
+        tracing::info!(conversation = %cid, "the model read a note added while it worked");
+        self.emit(cid, StreamEvent::NoteRead { block });
+        true
+    }
+
+    /// The reply ended without reading the waiting note: [`NoteFate::SendAfter`] sends it as
+    /// the next message (under `reply`, with the same options); otherwise it goes back to the
+    /// message box.
+    // Boxed: it starts a reply, whose task ends here again (a cycle `Send` can't see
+    // through otherwise).
+    fn settle_note(
+        self: &Arc<Self>,
+        cid: &str,
+        note: PendingNote,
+        reply: Option<&Message>,
+        options: GenerateOptions,
+        fate: NoteFate,
+    ) -> futures_util::future::BoxFuture<'static, ()> {
+        let this = Arc::clone(self);
+        let cid = cid.to_owned();
+        let reply_id = reply.map(|m| m.id.clone());
+        Box::pin(async move {
+            let give_back = |note: PendingNote, why: NoteRemoval| {
+                this.emit(&cid, StreamEvent::NoteRemoved { note, why });
+            };
+            let reply_id = match (fate, reply_id) {
+                (NoteFate::SendAfter, Some(r)) => r,
+                (NoteFate::SendAfter, None) => return give_back(note, NoteRemoval::Failed),
+                (NoteFate::GiveBack(why), _) => return give_back(note, why),
+            };
+            let mut content: Vec<ContentBlock> =
+                note.attachments.iter().map(Attachment::to_block).collect();
+            if !note.text.trim().is_empty() {
+                content.push(ContentBlock::text(note.text.trim()));
+            }
+            let message = match this
+                .store
+                .add_message(&cid, Some(&reply_id), Role::User, content, None)
+                .await
+            {
+                Ok(m) => m,
+                Err(e) => {
+                    tracing::warn!("couldn't send the note as a message: {e}");
+                    return give_back(note, NoteRemoval::Failed);
+                }
+            };
+            this.emit(
+                &cid,
+                StreamEvent::NoteSentAfter {
+                    message: message.clone(),
+                },
+            );
+            if let Err(e) = this.reply(&cid, &message.id, options).await {
+                // The message is saved; the chat shows it unanswered, with "Answer this message".
+                tracing::warn!("couldn't answer the note sent after the reply: {e}");
+            }
+        })
     }
 
     /// Saves a user message under `parent_id` and starts the reply.
@@ -623,11 +815,19 @@ impl ChatService {
     }
 
     /// Marks the chat idle, then sends the final event, so a reply can be started as soon
-    /// as the UI hears this one is over.
-    fn finish(&self, conversation_id: &str, event: StreamEvent) {
-        self.running().remove(conversation_id);
+    /// as the UI hears this one is over. Returns the note still waiting (taken together with
+    /// marking the chat idle, so no note can slip in between and be lost).
+    #[must_use]
+    fn finish(&self, conversation_id: &str, event: StreamEvent) -> Option<PendingNote> {
+        let note = {
+            let mut notes = lock(&self.pending_notes);
+            let note = notes.remove(conversation_id);
+            self.running().remove(conversation_id);
+            note
+        };
         lock(&self.approvals).retain(|_, p| p.request.conversation_id != conversation_id);
         self.emit(conversation_id, event);
+        note
     }
 
     fn emit(&self, conversation_id: &str, event: StreamEvent) {
@@ -681,6 +881,23 @@ impl ChatService {
             Err(e) => Outcome::Failed(e.to_string()),
         };
 
+        // A note still waiting when the reply ended on its own goes out as the next message;
+        // after Stop or an error it goes back to the message box.
+        // A Stop that came while the last step was finishing still counts: the user stopped.
+        let stopped_by_user = *cancelled.borrow();
+        let fate = match &outcome {
+            _ if stopped_by_user => NoteFate::GiveBack(NoteRemoval::Stopped),
+            Outcome::Finished(StopReason::Stopped) | Outcome::Stopped => {
+                NoteFate::GiveBack(NoteRemoval::Stopped)
+            }
+            Outcome::Finished(StopReason::ContextFull | StopReason::Error) => {
+                NoteFate::GiveBack(NoteRemoval::Failed)
+            }
+            Outcome::Finished(_) | Outcome::Repeating => NoteFate::SendAfter,
+            Outcome::Failed(_) | Outcome::ContextFull { .. } => {
+                NoteFate::GiveBack(NoteRemoval::Failed)
+            }
+        };
         let (stop_reason, error) = match outcome {
             Outcome::Finished(r) => (r, None),
             Outcome::Stopped => (StopReason::Stopped, None),
@@ -769,13 +986,23 @@ impl ChatService {
                 Ok(m) => Some(m),
                 Err(e) => {
                     tracing::error!("couldn't save the reply: {e}");
-                    self.finish(
+                    let note = self.finish(
                         &cid,
                         StreamEvent::Failed {
                             error: "The reply couldn't be saved.".into(),
                             message: None,
                         },
                     );
+                    if let Some(note) = note {
+                        self.settle_note(
+                            &cid,
+                            note,
+                            None,
+                            options,
+                            NoteFate::GiveBack(NoteRemoval::Failed),
+                        )
+                        .await;
+                    }
                     return;
                 }
             }
@@ -786,13 +1013,17 @@ impl ChatService {
         match error {
             Some(error) => {
                 tracing::info!(conversation = %cid, "reply failed: {error}");
-                self.finish(
+                let note = self.finish(
                     &cid,
                     StreamEvent::Failed {
                         error,
-                        message: saved,
+                        message: saved.clone(),
                     },
                 );
+                if let Some(note) = note {
+                    self.settle_note(&cid, note, saved.as_ref(), options, fate)
+                        .await;
+                }
             }
             None => {
                 let first_exchange = saved.is_some()
@@ -800,12 +1031,16 @@ impl ChatService {
                     && thread.iter().filter(|m| m.role == Role::User).count() == 1;
                 // A scheduled run's chat keeps the task's name (asked before the run ends).
                 let scheduled = self.is_unattended(&cid);
-                self.finish(
+                let note = self.finish(
                     &cid,
                     StreamEvent::Done {
                         message: saved.clone(),
                     },
                 );
+                if let Some(note) = note {
+                    self.settle_note(&cid, note, saved.as_ref(), options, fate)
+                        .await;
+                }
                 if first_exchange
                     && !scheduled
                     && builder_app.is_none()
@@ -1151,6 +1386,8 @@ impl ChatService {
                 .any(|e| e.kind == ToolKind::Builtin(Builtin::SaveSkill)),
             context_notes: settings.context.compaction && !tool_set.is_empty(),
             scheduled_task: unattended.as_ref().map(|u| u.task_name.as_str()),
+            // Notes are read between tool steps; without tools they come as the next message.
+            user_notes: !tool_set.is_empty(),
         });
         let system = match (&app_builder, self.tools.builder()) {
             (Some(app), Some(b)) => {
@@ -1415,6 +1652,8 @@ impl ChatService {
                     {
                         return Ok(Outcome::Stopped);
                     }
+                    // A step boundary: a note the user added meanwhile goes in now.
+                    self.read_note(cid, reply, &mut setup);
                 }
                 // The provider ran its own tools and wants to go on.
                 Outcome::Finished(StopReason::PauseTurn) => {
@@ -1422,6 +1661,7 @@ impl ChatService {
                     if steps > max_steps {
                         return Ok(Outcome::Finished(StopReason::StepLimit));
                     }
+                    self.read_note(cid, reply, &mut setup);
                 }
                 Outcome::Finished(StopReason::ToolUse) => {
                     return Ok(Outcome::Finished(StopReason::EndTurn));
@@ -1733,6 +1973,11 @@ impl ChatService {
         };
         let (text, model) = summary;
         let text = with_latest_request(&text, &text_blocks(&last_user.content));
+        // Notes the user added in the summarized steps stay word for word too.
+        let text = match cut {
+            Some(c) => with_notes(&text, &note_texts(&reply.blocks[..c])),
+            None => text,
+        };
         let (message_id, anchor) = match cut {
             Some(c) => (reply_id.to_owned(), anchor_before(&reply.blocks, c)),
             None => (last_user.id.clone(), None),
@@ -4037,6 +4282,12 @@ impl ReplyBuilder {
         });
     }
 
+    /// A note the user added, read at a step boundary.
+    fn push_note(&mut self, block: ContentBlock) {
+        self.end_thinking();
+        self.blocks.push(block);
+    }
+
     /// Gives every open call an error result. Returns them for the UI.
     fn close_open_calls(&mut self, note: &str) -> Vec<(String, ToolOutput)> {
         let open = self.open_calls();
@@ -4320,7 +4571,12 @@ pub(crate) mod tests {
                 };
                 return async move { Err(e) }.boxed();
             }
-            let gate = self.fake.gate.lock().expect("lock").take();
+            // The gate goes to the first script that waits on it.
+            let gate = if script.iter().any(|s| matches!(s, Step::Gate)) {
+                self.fake.gate.lock().expect("lock").take()
+            } else {
+                None
+            };
             async move {
                 let state = (script.into_iter(), gate);
                 let s = futures_util::stream::unfold(state, |(mut steps, mut gate)| async move {
@@ -4403,7 +4659,10 @@ pub(crate) mod tests {
         async fn wait_for(&self, pred: impl Fn(&Recorder) -> bool) {
             tokio::time::timeout(Duration::from_secs(30), async {
                 loop {
-                    let notified = self.notify.notified();
+                    // Registered before the check, so an event recorded in between still
+                    // wakes us (`notify_waiters` keeps no permit for later waiters).
+                    let mut notified = std::pin::pin!(self.notify.notified());
+                    notified.as_mut().enable();
                     if pred(self) {
                         return;
                     }
@@ -4411,7 +4670,14 @@ pub(crate) mod tests {
                 }
             })
             .await
-            .expect("event arrives in time");
+            .unwrap_or_else(|_| {
+                let kinds: Vec<String> = self
+                    .events()
+                    .iter()
+                    .map(|e| format!("{e:?}").chars().take(60).collect())
+                    .collect();
+                panic!("event didn't arrive in time; recorded: {kinds:#?}")
+            });
         }
 
         async fn wait_finished(&self) {
@@ -4822,6 +5088,468 @@ pub(crate) mod tests {
         send(service.regenerate("m", o));
         send(registry.list(false));
         send(registry.find("a/b"));
+    }
+
+    // ---- Notes added while a reply runs (Phase 30) ---------------------------------------
+
+    fn note_file(path: &str) -> Attachment {
+        Attachment {
+            id: path.into(),
+            name: path.into(),
+            kind: oxide_core::AttachmentKind::Image,
+            media_type: "image/png".into(),
+            path: path.into(),
+            size: 1,
+            original_size: 1,
+            width: None,
+            height: None,
+            pages: None,
+            thumbnail: None,
+            note: None,
+        }
+    }
+
+    /// A fixture whose chat was renamed, so no title request competes for the scripts.
+    async fn note_fixture(scripts: Vec<Vec<Step>>, mcp: Option<Arc<FakeMcp>>) -> Fixture {
+        let f = fixture_with(scripts, mcp).await;
+        f.store
+            .rename_conversation(&f.chat.id, "Monitors")
+            .await
+            .expect("renames");
+        f
+    }
+
+    fn note_events(f: &Fixture) -> Vec<StreamEvent> {
+        f.sink
+            .events()
+            .into_iter()
+            .filter(|e| {
+                matches!(
+                    e,
+                    StreamEvent::NoteQueued { .. }
+                        | StreamEvent::NoteUpdated { .. }
+                        | StreamEvent::NoteRemoved { .. }
+                        | StreamEvent::NoteRead { .. }
+                        | StreamEvent::NoteSentAfter { .. }
+                )
+            })
+            .collect()
+    }
+
+    fn dones(f: &Fixture) -> Vec<Option<Message>> {
+        f.sink
+            .events()
+            .into_iter()
+            .filter_map(|e| match e {
+                StreamEvent::Done { message } => Some(message),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn a_note_added_during_a_step_is_read_after_the_tool_results() {
+        let mut first = vec![Step::Gate, text("Searching.")];
+        first.extend(call("c1", "task_list", "{}"));
+        let f = note_fixture(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(vec![text("Under 300 euros: three.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        // No reply running: refused, so the window sends an ordinary message instead.
+        assert!(matches!(
+            f.service.queue_note(&f.chat.id, "early", vec![]),
+            Err(AgentError::NotRunning)
+        ));
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        assert!(matches!(
+            f.service.queue_note(&f.chat.id, "  ", vec![]),
+            Err(AgentError::Invalid(_))
+        ));
+        let n = f
+            .service
+            .queue_note(&f.chat.id, "only monitors", vec![note_file("a.png")])
+            .expect("queues");
+        assert_eq!(n.revision, 0);
+        // Sending again adds to the waiting note; Edit replaces its text.
+        let n = f
+            .service
+            .queue_note(&f.chat.id, "under 400 euros", vec![])
+            .expect("adds");
+        assert_eq!(n.text, "only monitors\n\nunder 400 euros");
+        let n = f
+            .service
+            .edit_note(&f.chat.id, "only monitors under 300 euros")
+            .expect("edits");
+        assert_eq!(n.revision, 2);
+        assert_eq!(
+            f.service.pending_note(&f.chat.id).map(|n| n.text),
+            Some("only monitors under 300 euros".to_owned())
+        );
+        f.fake.open_gate();
+        f.sink.wait_finished().await;
+
+        assert!(f.service.pending_note(&f.chat.id).is_none());
+        let m = saved(&f);
+        assert_eq!(m.stop_reason, Some(StopReason::EndTurn));
+        let kinds: Vec<&str> = m
+            .content
+            .iter()
+            .map(|b| match b {
+                ContentBlock::Text { .. } => "text",
+                ContentBlock::ToolUse { .. } => "use",
+                ContentBlock::ToolResult { .. } => "result",
+                ContentBlock::UserNote { .. } => "note",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, vec!["text", "use", "result", "note", "text"]);
+        assert!(
+            matches!(&m.content[3], ContentBlock::UserNote { text, attachments, .. }
+            if text == "only monitors under 300 euros" && attachments.len() == 1)
+        );
+        // Search finds the note's words.
+        let hits = f.store.search("euros", 10).await.expect("search");
+        assert!(!hits.is_empty());
+
+        // The next request has the note after the tool results, in the same user turn.
+        let reqs = f.fake.requests();
+        assert_eq!(reqs.len(), 2);
+        assert!(
+            reqs[0]
+                .system
+                .as_deref()
+                .is_some_and(|s| s.contains("The user may add notes while you work"))
+        );
+        let last = reqs[1].messages.last().expect("a turn");
+        assert_eq!(last.role, Role::User);
+        assert!(matches!(last.content[0], ContentBlock::ToolResult { .. }));
+        assert_eq!(
+            last.content[1],
+            ContentBlock::text(format!(
+                "{} only monitors under 300 euros",
+                oxide_core::message::NOTE_PREFIX
+            ))
+        );
+        assert!(matches!(last.content[2], ContentBlock::Image { .. }));
+
+        let kinds: Vec<&str> = note_events(&f)
+            .iter()
+            .map(|e| match e {
+                StreamEvent::NoteQueued { .. } => "queued",
+                StreamEvent::NoteUpdated { .. } => "updated",
+                StreamEvent::NoteRead { .. } => "read",
+                _ => "other",
+            })
+            .collect();
+        assert_eq!(kinds, vec!["queued", "updated", "updated", "read"]);
+
+        // A later reply sees the note in its history, as the user's words.
+        let history = crate::context::build_messages(&[f.first.clone(), m.clone()]);
+        assert_eq!(history.len(), 4);
+        assert_eq!(history[2].role, Role::User);
+        // Regenerating starts from the question, without the note.
+        assert_eq!(m.parent_id.as_deref(), Some(f.first.id.as_str()));
+    }
+
+    #[tokio::test]
+    async fn a_note_added_during_the_final_answer_is_sent_afterwards() {
+        let f = note_fixture(
+            vec![
+                turn(
+                    vec![Step::Gate, text("Here are five.")],
+                    StopReason::EndTurn,
+                ),
+                turn(vec![text("Noted: under 300.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.service
+            .queue_note(&f.chat.id, "only under 300 euros", vec![note_file("b.png")])
+            .expect("queues");
+        f.fake.open_gate();
+        f.sink.wait_for(|_| dones(&f).len() >= 2).await;
+
+        let done = dones(&f);
+        let first = done[0].clone().expect("first reply saved");
+        let second = done[1].clone().expect("second reply saved");
+        assert_eq!(first.content, vec![ContentBlock::text("Here are five.")]);
+        let sent = note_events(&f)
+            .into_iter()
+            .find_map(|e| match e {
+                StreamEvent::NoteSentAfter { message } => Some(message),
+                _ => None,
+            })
+            .expect("sent after");
+        assert_eq!(sent.role, Role::User);
+        assert_eq!(sent.parent_id.as_deref(), Some(first.id.as_str()));
+        assert!(matches!(sent.content[0], ContentBlock::Image { .. }));
+        assert_eq!(sent.content[1], ContentBlock::text("only under 300 euros"));
+        assert_eq!(second.parent_id.as_deref(), Some(sent.id.as_str()));
+        assert_eq!(
+            second.content,
+            vec![ContentBlock::text("Noted: under 300.")]
+        );
+        // The new reply started right after the note was sent.
+        let events = f.sink.events();
+        let at_sent = events
+            .iter()
+            .position(|e| matches!(e, StreamEvent::NoteSentAfter { .. }))
+            .expect("sent");
+        assert!(
+            matches!(&events[at_sent + 1], StreamEvent::Started { parent_id, .. }
+            if *parent_id == sent.id)
+        );
+        // Its request is an ordinary next message.
+        let reqs = f.fake.requests();
+        let last = reqs[1].messages.last().expect("a turn");
+        assert_eq!(last.role, Role::User);
+        assert!(
+            last.content
+                .iter()
+                .any(|b| *b == ContentBlock::text("only under 300 euros"))
+        );
+        assert!(f.service.pending_note(&f.chat.id).is_none());
+    }
+
+    #[tokio::test]
+    async fn stop_and_remove_give_the_note_back() {
+        let f = note_fixture(
+            vec![turn(vec![Step::Gate, text("Working")], StopReason::EndTurn)],
+            None,
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        // Remove: nothing is sent and the text comes back.
+        f.service
+            .queue_note(&f.chat.id, "forget this", vec![])
+            .expect("queues");
+        let back = f.service.remove_note(&f.chat.id).expect("removes");
+        assert_eq!(back.text, "forget this");
+        assert!(matches!(
+            f.service.remove_note(&f.chat.id),
+            Err(AgentError::NotFound(_))
+        ));
+        assert!(matches!(
+            f.service.edit_note(&f.chat.id, "x"),
+            Err(AgentError::NotFound(_))
+        ));
+        // Stop with a note waiting: the note comes back, nothing is sent.
+        f.service
+            .queue_note(&f.chat.id, "and this", vec![])
+            .expect("queues");
+        assert!(f.service.stop(&f.chat.id));
+        f.fake.open_gate();
+        f.sink.wait_finished().await;
+        f.sink
+            .wait_for(|_| {
+                note_events(&f)
+                    .iter()
+                    .filter(|e| matches!(e, StreamEvent::NoteRemoved { .. }))
+                    .count()
+                    == 2
+            })
+            .await;
+        let notes = note_events(&f);
+        let removed: Vec<(String, NoteRemoval)> = notes
+            .iter()
+            .filter_map(|e| match e {
+                StreamEvent::NoteRemoved { note, why } => Some((note.text.clone(), *why)),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(
+            removed,
+            vec![
+                ("forget this".to_owned(), NoteRemoval::Removed),
+                ("and this".to_owned(), NoteRemoval::Stopped),
+            ]
+        );
+        assert!(
+            !notes
+                .iter()
+                .any(|e| matches!(e, StreamEvent::NoteSentAfter { .. }))
+        );
+        assert!(f.service.pending_note(&f.chat.id).is_none());
+        assert_eq!(f.fake.requests().len(), 1);
+        assert!(matches!(
+            f.service.queue_note(&f.chat.id, "late", vec![]),
+            Err(AgentError::NotRunning)
+        ));
+    }
+
+    #[tokio::test]
+    async fn a_note_added_while_an_approval_waits_is_read_after_it() {
+        let f = note_fixture(
+            vec![
+                turn(
+                    call("w1", "fs__write", "{\"path\":\"a.txt\"}"),
+                    StopReason::ToolUse,
+                ),
+                turn(vec![text("Skipped the write.")], StopReason::EndTurn),
+            ],
+            Some(fs_mcp()),
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        wait_approval(&f, "w1").await;
+        f.service
+            .queue_note(&f.chat.id, "don't write files", vec![])
+            .expect("queues");
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "w1", ApprovalDecision::Deny)
+        );
+        f.sink.wait_finished().await;
+        let reqs = f.fake.requests();
+        let last = reqs[1].messages.last().expect("a turn");
+        assert!(matches!(
+            &last.content[0],
+            ContentBlock::ToolResult { is_error: true, .. }
+        ));
+        assert_eq!(
+            last.content[1],
+            ContentBlock::text(format!(
+                "{} don't write files",
+                oxide_core::message::NOTE_PREFIX
+            ))
+        );
+        let m = saved(&f);
+        assert!(
+            m.content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::UserNote { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn a_note_waiting_at_the_step_limit_is_sent_afterwards() {
+        let mut second = vec![Step::Gate];
+        second.extend(call("c2", "task_list", "{}"));
+        let f = note_fixture(
+            vec![
+                turn(call("c1", "task_list", "{}"), StopReason::ToolUse),
+                turn(second, StopReason::ToolUse),
+                turn(vec![text("OK, cheaper ones.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.tools.max_steps = 1;
+        f.store.save_app_settings(settings).await.expect("saves");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        // Wait until the second step's request went out (past the first step's boundary,
+        // where a note would be read), while it waits on the gate.
+        tokio::time::timeout(Duration::from_secs(30), async {
+            while f.fake.requests().len() < 2 {
+                tokio::time::sleep(Duration::from_millis(10)).await;
+            }
+        })
+        .await
+        .expect("the second step starts");
+        f.service
+            .queue_note(&f.chat.id, "cheaper", vec![])
+            .expect("queues");
+        f.fake.open_gate();
+        f.sink.wait_for(|_| dones(&f).len() >= 2).await;
+        let done = dones(&f);
+        let first = done[0].clone().expect("saved");
+        assert_eq!(first.stop_reason, Some(StopReason::StepLimit));
+        assert!(
+            !first
+                .content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::UserNote { .. }))
+        );
+        assert!(
+            note_events(&f)
+                .iter()
+                .any(|e| matches!(e, StreamEvent::NoteSentAfter { .. }))
+        );
+    }
+
+    #[tokio::test]
+    async fn notes_reach_a_scheduled_run_and_its_safety_check() {
+        let mut first = vec![Step::Gate];
+        first.extend(call("c1", "task_list", "{}"));
+        let f = note_fixture(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(vec![text("Report done.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        f.service.set_unattended(
+            &f.chat.id,
+            "Morning brief",
+            oxide_core::ApprovalMode::AllowAll,
+        );
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.service
+            .queue_note(&f.chat.id, "add the weather", vec![])
+            .expect("queues");
+        f.fake.open_gate();
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        assert!(m.content.iter().any(
+            |b| matches!(b, ContentBlock::UserNote { text, .. } if text == "add the weather")
+        ));
+        // Auto's safety check reads notes as the user's words.
+        let lines = crate::permissions::call_lines(&m.content, None);
+        assert!(lines.iter().any(
+            |l| matches!(l, crate::permissions::CheckLine::User(t) if t == "add the weather")
+        ));
+        f.service.clear_unattended(&f.chat.id);
+    }
+
+    #[tokio::test]
+    async fn deleting_a_chat_drops_its_waiting_note() {
+        let f = note_fixture(
+            vec![turn(vec![Step::Gate, text("x")], StopReason::EndTurn)],
+            None,
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.service
+            .queue_note(&f.chat.id, "n", vec![])
+            .expect("queues");
+        f.service.forget(&f.chat.id);
+        assert!(f.service.pending_note(&f.chat.id).is_none());
+        f.fake.open_gate();
+        f.sink.wait_finished().await;
+        assert!(
+            !note_events(&f)
+                .iter()
+                .any(|e| matches!(e, StreamEvent::NoteSentAfter { .. }))
+        );
     }
 
     // ---- The tool loop ----------------------------------------------------------------

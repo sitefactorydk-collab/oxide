@@ -153,6 +153,16 @@ pub enum ContentBlock {
         title: String,
         version: u32,
     },
+    /// Something the user added while the reply was being written, read by the model between
+    /// two steps (Phase 30). It sits in the reply where it was read; `attachments` are its
+    /// files (image and document blocks) and `sent_at` when the model got it.
+    #[serde(rename_all = "camelCase")]
+    UserNote {
+        text: String,
+        #[serde(default)]
+        attachments: Vec<ContentBlock>,
+        sent_at: Timestamp,
+    },
 }
 
 impl ContentBlock {
@@ -160,6 +170,27 @@ impl ContentBlock {
     pub fn text(text: impl Into<String>) -> Self {
         ContentBlock::Text { text: text.into() }
     }
+}
+
+/// How models are told a [`ContentBlock::UserNote`] came in while they worked.
+pub const NOTE_PREFIX: &str = "[The user added this while you were working:]";
+
+/// `content` with each [`ContentBlock::UserNote`] replaced by what a model reads: its text
+/// (after [`NOTE_PREFIX`]), then its files. Other blocks are unchanged.
+pub fn expand_notes(content: &[ContentBlock]) -> Vec<ContentBlock> {
+    let mut out = Vec::with_capacity(content.len());
+    for b in content {
+        match b {
+            ContentBlock::UserNote {
+                text, attachments, ..
+            } => {
+                out.push(ContentBlock::text(format!("{NOTE_PREFIX} {}", text.trim())));
+                out.extend(attachments.iter().cloned());
+            }
+            other => out.push(other.clone()),
+        }
+    }
+    out
 }
 
 /// The searchable text of some content: text blocks and tool-result text, joined by blank lines.
@@ -175,6 +206,7 @@ fn collect_text<'a>(content: &'a [ContentBlock], out: &mut Vec<&'a str>) {
         match block {
             ContentBlock::Text { text } if !text.trim().is_empty() => out.push(text),
             ContentBlock::ToolResult { content, .. } => collect_text(content, out),
+            ContentBlock::UserNote { text, .. } if !text.trim().is_empty() => out.push(text),
             _ => {}
         }
     }
@@ -248,6 +280,59 @@ mod tests {
             },
         ];
         assert_eq!(plain_text(&content), "Visible answer\n\ntool output");
+    }
+
+    #[test]
+    fn notes_expand_to_text_then_files() {
+        let content = vec![
+            ContentBlock::text("before"),
+            ContentBlock::UserNote {
+                text: " cheaper please ".into(),
+                attachments: vec![ContentBlock::Image {
+                    media_type: "image/png".into(),
+                    source: MediaSource::Path {
+                        path: "a.png".into(),
+                    },
+                }],
+                sent_at: 1,
+            },
+        ];
+        let out = expand_notes(&content);
+        assert_eq!(out.len(), 3);
+        assert_eq!(
+            out[1],
+            ContentBlock::text(format!("{NOTE_PREFIX} cheaper please"))
+        );
+        assert!(matches!(out[2], ContentBlock::Image { .. }));
+    }
+
+    #[test]
+    fn user_notes_round_trip_and_are_searchable() {
+        let note = ContentBlock::UserNote {
+            text: "only under 300 euros".into(),
+            attachments: vec![ContentBlock::Image {
+                media_type: "image/png".into(),
+                source: MediaSource::Path {
+                    path: "a.png".into(),
+                },
+            }],
+            sent_at: 5,
+        };
+        let json = serde_json::to_value(&note).expect("serializes");
+        assert_eq!(json["type"], "userNote");
+        assert_eq!(json["sentAt"], 5);
+        let back: ContentBlock = serde_json::from_value(json).expect("parses");
+        assert_eq!(back, note);
+        // A note without files.
+        let bare: ContentBlock =
+            serde_json::from_str(r#"{"type":"userNote","text":"hi","sentAt":1}"#).expect("parses");
+        assert!(
+            matches!(bare, ContentBlock::UserNote { attachments, .. } if attachments.is_empty())
+        );
+        assert_eq!(
+            plain_text(&[ContentBlock::text("Answer"), note]),
+            "Answer\n\nonly under 300 euros"
+        );
     }
 
     #[test]

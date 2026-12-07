@@ -69,6 +69,16 @@ pub fn export_markdown(conversation: &Conversation, thread: &[Message], now_ms: 
                 ContentBlock::ArtifactRef { title, version, .. } => {
                     parts.push(format!("> Artifact: {title} (version {version})"));
                 }
+                ContentBlock::UserNote {
+                    text, attachments, ..
+                } => {
+                    let mut lines = vec!["> **You (sent while Oxide was working):**".to_owned()];
+                    lines.extend(text.trim().lines().map(|l| format!("> {l}")));
+                    if !attachments.is_empty() {
+                        lines.push(format!("> _{} attached file(s)_", attachments.len()));
+                    }
+                    parts.push(lines.join("\n"));
+                }
                 _ => {}
             }
         }
@@ -180,6 +190,21 @@ pub fn export_html(
                     ));
                     wrote = true;
                 }
+                ContentBlock::UserNote {
+                    text, attachments, ..
+                } => {
+                    let files = if attachments.is_empty() {
+                        String::new()
+                    } else {
+                        format!(" · {} attached file(s)", attachments.len())
+                    };
+                    out.push_str(&format!(
+                        "<div class=\"user\"><div class=\"who\">You · sent while Oxide was \
+                         working{files}</div><div class=\"body\">{}</div></div>\n",
+                        render(text)
+                    ));
+                    wrote = true;
+                }
                 _ => {}
             }
         }
@@ -281,6 +306,40 @@ mod tests {
         assert!(md.contains("## Oxide (anthropic/claude-y)\n\nBecause of"));
         assert!(md.contains("```rust\nfn f() {}\n```\n"));
         assert!(!md.contains("secret"));
+    }
+
+    #[test]
+    fn notes_sent_while_working_are_exported() {
+        let thread = vec![
+            msg(
+                "1",
+                Role::User,
+                vec![ContentBlock::text("Find monitors")],
+                None,
+            ),
+            msg(
+                "2",
+                Role::Assistant,
+                vec![
+                    ContentBlock::text("Searching."),
+                    ContentBlock::UserNote {
+                        text: "only under 300 euros".into(),
+                        attachments: vec![],
+                        sent_at: 1,
+                    },
+                    ContentBlock::text("Here are three."),
+                ],
+                None,
+            ),
+        ];
+        let md = export_markdown(&convo(), &thread, 1_793_880_000_000);
+        assert!(md.contains(
+            "Searching.\n\n> **You (sent while Oxide was working):**\n> only under 300 \
+             euros\n\nHere are three."
+        ));
+        let html = export_html(&convo(), &thread, 1_793_880_000_000, &|_| None);
+        assert!(html.contains("sent while Oxide was working"));
+        assert!(html.contains("only under 300 euros"));
     }
 
     #[test]

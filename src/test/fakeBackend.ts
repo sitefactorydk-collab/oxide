@@ -42,6 +42,7 @@ import type {
   TaskList,
   ToolApprovalRequest,
   ToolUsage,
+  PendingNote,
   PermissionMode,
   UpdateStatus,
   WebSearchKeys,
@@ -97,6 +98,9 @@ interface HeldReply {
   parentId: string;
   model: string;
   text: string;
+  /** Notes the "model" read while this reply ran (Phase 30), in order. */
+  notes: ContentBlock[];
+  options: GenerateOptions;
 }
 
 interface FakeState {
@@ -112,6 +116,8 @@ interface FakeState {
   models: ProviderModels[];
   replies: ReplyMode;
   held: Map<string, HeldReply>;
+  /** Notes waiting for a held reply's next step, by chat (Phase 30). */
+  notes: Map<string, PendingNote>;
   /** Options of every reply started, in order. */
   replyOptions: GenerateOptions[];
   /** Attachments prepared so far, by path. */
@@ -311,6 +317,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     models: seedModels(),
     replies: seed.replies ?? "auto",
     held: new Map(),
+    notes: new Map(),
     replyOptions: [],
     attachments: new Map(),
     exports: [],
@@ -749,6 +756,8 @@ function startReply(conversationId: string, parentId: string, options: GenerateO
     parentId,
     model: c?.model ?? "",
     text: `Reply to: ${question ? textOf(question) : ""}`,
+    notes: [],
+    options,
   };
   state.replyOptions.push(options);
   emitStream(conversationId, {
@@ -779,16 +788,46 @@ function startReply(conversationId: string, parentId: string, options: GenerateO
   return r.messageId;
 }
 
-/** Ends a held reply normally. */
+/** Ends a held reply normally. A note still waiting goes out as the next message. */
 export function finishReply(conversationId: string): void {
   const r = state.held.get(conversationId);
   if (!r) throw new Error(`no held reply in ${conversationId}`);
   state.held.delete(conversationId);
   emitStream(conversationId, { type: "textDelta", text: r.text });
-  emitStream(conversationId, {
-    type: "done",
-    message: saveReply(r, `Partial ${r.text}`, "endTurn"),
-  });
+  const content: ContentBlock[] = [
+    { type: "text", text: "Partial " },
+    ...r.notes,
+    { type: "text", text: r.text },
+  ];
+  const saved = saveReply(r, `Partial ${r.text}`, "endTurn", r.notes.length ? content : undefined);
+  const note = state.notes.get(conversationId);
+  state.notes.delete(conversationId);
+  emitStream(conversationId, { type: "done", message: saved });
+  if (note) {
+    const m = newMessage(conversationId, saved.id, note.text, note.attachments);
+    emitStream(conversationId, { type: "noteSentAfter", message: m });
+    startReply(conversationId, m.id, r.options);
+  }
+}
+
+/**
+ * The held reply reaches a step boundary: a waiting note is read (it becomes a block of the
+ * reply), as the backend does after a step's tools. Returns whether there was one.
+ */
+export function readNote(conversationId: string): boolean {
+  const r = state.held.get(conversationId);
+  const note = state.notes.get(conversationId);
+  if (!r || !note) return false;
+  state.notes.delete(conversationId);
+  const block: ContentBlock = {
+    type: "userNote",
+    text: note.text,
+    attachments: note.attachments.map(blockOf),
+    sentAt: Date.now(),
+  };
+  r.notes.push(block);
+  emitStream(conversationId, { type: "noteRead", block });
+  return true;
 }
 
 /** Ends a held reply, saving `content` as its blocks (tool calls and all). */
@@ -1000,9 +1039,56 @@ export const fakeCommands: typeof RealCommands = {
     if (!r) return ok(false);
     state.held.delete(conversationId);
     const message = saveReply(r, "Partial", "stopped");
-    setTimeout(() => emitStream(conversationId, { type: "done", message }), 0);
+    const note = state.notes.get(conversationId);
+    state.notes.delete(conversationId);
+    setTimeout(() => {
+      emitStream(conversationId, { type: "done", message });
+      if (note) emitStream(conversationId, { type: "noteRemoved", note, why: "stopped" });
+    }, 0);
     return ok(true);
   },
+  queueChatNote: (conversationId, text, attachments) => {
+    if (!state.held.has(conversationId)) return ok(null);
+    if (!text.trim() && attachments.length === 0) return fail("invalid", "the note is empty");
+    const old = state.notes.get(conversationId);
+    let note: PendingNote;
+    if (old) {
+      const add = text.trim();
+      note = {
+        ...old,
+        text: add ? (old.text.trim() ? `${old.text.trimEnd()}\n\n${add}` : add) : old.text,
+        attachments: [
+          ...old.attachments,
+          ...attachments.filter((a) => !old.attachments.some((b) => b.path === a.path)),
+        ],
+        revision: old.revision + 1,
+      };
+    } else {
+      note = { conversationId, text: text.trim(), attachments, queuedAt: Date.now(), revision: 0 };
+    }
+    state.notes.set(conversationId, note);
+    emitStream(conversationId, { type: old ? "noteUpdated" : "noteQueued", note });
+    return ok(note);
+  },
+  editChatNote: (conversationId, text) => {
+    const old = state.notes.get(conversationId);
+    if (!old) return fail("notFound", "waiting note not found");
+    if (!text.trim() && old.attachments.length === 0) {
+      return fail("invalid", "the note is empty: remove it instead");
+    }
+    const note = { ...old, text: text.trim(), revision: old.revision + 1 };
+    state.notes.set(conversationId, note);
+    emitStream(conversationId, { type: "noteUpdated", note });
+    return ok(note);
+  },
+  removeChatNote: (conversationId) => {
+    const note = state.notes.get(conversationId);
+    if (!note) return fail("notFound", "waiting note not found");
+    state.notes.delete(conversationId);
+    emitStream(conversationId, { type: "noteRemoved", note, why: "removed" });
+    return ok(note);
+  },
+  pendingChatNote: (conversationId) => ok(state.notes.get(conversationId) ?? null),
   computerCalibrate: (model: string) => {
     if (model.includes("qwen3-14b")) {
       return Promise.resolve({

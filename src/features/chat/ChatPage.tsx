@@ -34,6 +34,7 @@ import { errorMessage } from "@/lib/api";
 import { useBranches } from "./branches";
 import { useMessageWindow } from "./messageWindow";
 import { AssistantMessage, LiveReplyView, UserMessage, type Versions } from "./Messages";
+import { WaitingNote } from "./Notes";
 import { useStreams } from "./streams";
 import { activeThread, newestLeafUnder, siblingsOf } from "./thread";
 
@@ -312,6 +313,7 @@ export function ChatView({
               );
             })}
             <LiveReplyView conversationId={id} />
+            <WaitingNote conversationId={id} />
             {!isLive && <OrphanApprovals conversationId={id} />}
             {!isLive && failure && leaf && (
               <ReplyFailed error={failure.error} onRetry={retryLeaf} />

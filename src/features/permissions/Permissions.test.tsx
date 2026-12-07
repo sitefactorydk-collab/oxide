@@ -223,7 +223,7 @@ describe("tool lines in Auto", () => {
 
   it("keeps the marks and the check in the stream state", () => {
     const start = reduceStream(
-      { live: {}, failures: {} },
+      { live: {}, failures: {}, notes: {}, returned: {} },
       {
         conversationId: "c",
         event: { type: "started", messageId: "r", parentId: "p", model: "m", startedAt: 0 },

@@ -6,6 +6,8 @@ import type {
   ContentBlock,
   ContextUsage,
   Message,
+  NoteRemoval,
+  PendingNote,
   ToolApprovalRequest,
   ToolProgress,
   Usage,
@@ -56,7 +58,9 @@ export type LiveBlock =
   | { kind: "thinking"; text: string; startedAt: number; endedAt: number | null }
   | { kind: "tool"; call: ToolCallView }
   /** The conversation was compacted here (a summary stands in for what came before). */
-  | { kind: "compaction"; compaction: Compaction };
+  | { kind: "compaction"; compaction: Compaction }
+  /** A note the user added while the reply ran, read by the model here (Phase 30). */
+  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number };
 
 /** A reply being written, built from `chatStream` events. */
 export interface LiveReply {
@@ -79,11 +83,25 @@ export interface ReplyFailure {
   message: Message | null;
 }
 
+/** A waiting note that was taken back: its text and files go back to the message box. */
+export interface ReturnedNote {
+  note: PendingNote;
+  why: NoteRemoval;
+}
+
 interface StreamsState {
   /** Live replies by conversation id. */
   live: Record<string, LiveReply>;
   /** The last failed reply by conversation id (cleared when a new reply starts). */
   failures: Record<string, ReplyFailure>;
+  /** The note waiting for a running reply's next step, by conversation id (Phase 30). */
+  notes: Record<string, PendingNote>;
+  /** Notes taken back, for the composer to pick up, by conversation id. */
+  returned: Record<string, ReturnedNote>;
+  /** The note the backend has for a chat (a window opened mid-reply). */
+  setNote: (conversationId: string, note: PendingNote | null) => void;
+  /** Hands a taken-back note to the composer once. */
+  takeReturned: (conversationId: string) => ReturnedNote | null;
   apply: (e: ChatStreamEvent, now?: number) => void;
   clearFailure: (conversationId: string) => void;
   /** Closes an approval card as soon as the user answers it. */
@@ -101,7 +119,7 @@ interface StreamsState {
   ) => void;
 }
 
-type Maps = Pick<StreamsState, "live" | "failures">;
+type Maps = Pick<StreamsState, "live" | "failures" | "notes" | "returned">;
 
 function without<T>(map: Record<string, T>, key: string): Record<string, T> {
   if (!(key in map)) return map;
@@ -148,6 +166,7 @@ export function reduceStream(
   switch (event.type) {
     case "started":
       return {
+        ...state,
         live: {
           ...state.live,
           [id]: {
@@ -298,19 +317,61 @@ export function reduceStream(
           { kind: "compaction", compaction: event.compaction },
         ],
       });
+    case "noteQueued":
+    case "noteUpdated": {
+      const old = state.notes[id];
+      if (old && old.revision > event.note.revision) return state;
+      return { ...state, notes: { ...state.notes, [id]: event.note } };
+    }
+    case "noteRemoved":
+      return {
+        ...state,
+        notes: without(state.notes, id),
+        returned: { ...state.returned, [id]: { note: event.note, why: event.why } },
+      };
+    case "noteRead": {
+      const notes = without(state.notes, id);
+      if (!live || event.block.type !== "userNote") return { ...state, notes };
+      const block: LiveBlock = {
+        kind: "note",
+        text: event.block.text,
+        attachments: event.block.attachments ?? [],
+        sentAt: event.block.sentAt,
+      };
+      return {
+        ...state,
+        notes,
+        live: {
+          ...state.live,
+          [id]: { ...live, blocks: [...endThinking(live.blocks, now), block] },
+        },
+      };
+    }
+    case "noteSentAfter":
+      return { ...state, notes: without(state.notes, id) };
     case "done":
-      return { live: without(state.live, id), failures: without(state.failures, id) };
+      return { ...state, live: without(state.live, id), failures: without(state.failures, id) };
     case "failed":
       return {
+        ...state,
         live: without(state.live, id),
         failures: { ...state.failures, [id]: { error: event.error, message: event.message } },
       };
   }
 }
 
-export const useStreams = create<StreamsState>()((set) => ({
+export const useStreams = create<StreamsState>()((set, get) => ({
   live: {},
   failures: {},
+  notes: {},
+  returned: {},
+  setNote: (id, note) =>
+    set((s) => ({ notes: note ? { ...s.notes, [id]: note } : without(s.notes, id) })),
+  takeReturned: (id) => {
+    const r = get().returned[id] ?? null;
+    if (r) set((s) => ({ returned: without(s.returned, id) }));
+    return r;
+  },
   apply: (e, now = Date.now()) => set((s) => reduceStream(s, e, now)),
   clearFailure: (id) => set((s) => ({ failures: without(s.failures, id) })),
   markAnswered: (id, toolUseId, allowed) =>
@@ -344,5 +405,5 @@ export const useStreams = create<StreamsState>()((set) => ({
 
 /** Resets the store (tests). */
 export function resetStreams(): void {
-  useStreams.setState({ live: {}, failures: {} });
+  useStreams.setState({ live: {}, failures: {}, notes: {}, returned: {} });
 }

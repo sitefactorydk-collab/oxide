@@ -6,7 +6,7 @@ use oxide_agent::export::{
 use oxide_agent::path_to;
 use oxide_core::{
     Attachment, Compaction, ContentBlock, ContextUsage, Conversation, Feedback, GenerateOptions,
-    MediaSource, Message, PermissionMode, SearchHit, StartConversation,
+    MediaSource, Message, PendingNote, PermissionMode, SearchHit, StartConversation,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -256,6 +256,59 @@ pub async fn stop_generation(
     conversation_id: String,
 ) -> CmdResult<bool> {
     Ok(state.chat.stop(&conversation_id))
+}
+
+/// Adds a note to the reply running in a chat (Phase 30): the model reads it after its
+/// current step, or it's sent as the next message when the reply ends first. Sending again
+/// while a note waits adds to it. `None` when no reply is running any more: send the text as
+/// an ordinary message then.
+#[tauri::command]
+#[specta::specta]
+pub async fn queue_chat_note(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    text: String,
+    attachments: Vec<Attachment>,
+) -> CmdResult<Option<PendingNote>> {
+    // Only files Oxide prepared (in its attachments folder) can be sent.
+    state.attachments.blocks(&attachments)?;
+    match state.chat.queue_note(&conversation_id, &text, attachments) {
+        Ok(note) => Ok(Some(note)),
+        Err(oxide_agent::AgentError::NotRunning) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Changes the text of the note waiting in a chat (before the model reads it).
+#[tauri::command]
+#[specta::specta]
+pub async fn edit_chat_note(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    text: String,
+) -> CmdResult<PendingNote> {
+    Ok(state.chat.edit_note(&conversation_id, &text)?)
+}
+
+/// Takes the waiting note back; its text and files return to the message box (a
+/// `noteRemoved` event says so too).
+#[tauri::command]
+#[specta::specta]
+pub async fn remove_chat_note(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> CmdResult<PendingNote> {
+    Ok(state.chat.remove_note(&conversation_id)?)
+}
+
+/// The note waiting in a chat, if any (a window opened while the reply runs).
+#[tauri::command]
+#[specta::specta]
+pub async fn pending_chat_note(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> CmdResult<Option<PendingNote>> {
+    Ok(state.chat.pending_note(&conversation_id))
 }
 
 /// Full-text search over chat titles and message text.

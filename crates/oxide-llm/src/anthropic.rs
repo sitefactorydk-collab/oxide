@@ -542,6 +542,11 @@ async fn convert_blocks(
                 "type": "text",
                 "text": format!("[Artifact: {title}, version {version}]"),
             })),
+            // A note the user added while the model worked: its text, then its files.
+            ContentBlock::UserNote { .. } => {
+                let expanded = oxide_core::message::expand_notes(std::slice::from_ref(block));
+                out.extend(Box::pin(convert_blocks(&expanded, req, toolset)).await?);
+            }
         }
     }
     Ok(out)
@@ -1108,6 +1113,59 @@ mod tests {
         let results = &body["messages"][2]["content"];
         assert_eq!(results[0]["toolset_name"], "computer");
         assert!(results[1].get("toolset_name").is_none());
+    }
+
+    #[tokio::test]
+    async fn notes_follow_tool_results_in_one_user_message() {
+        let mut req = ChatRequest::new(
+            "claude-opus-5-5",
+            vec![
+                ChatMessage::user("find monitors"),
+                ChatMessage {
+                    role: Role::Assistant,
+                    content: vec![ContentBlock::ToolUse {
+                        id: "c1".into(),
+                        name: "web_search".into(),
+                        input_json: "{}".into(),
+                        server: None,
+                        tool: None,
+                    }],
+                },
+                ChatMessage {
+                    role: Role::User,
+                    content: vec![
+                        ContentBlock::ToolResult {
+                            tool_use_id: "c1".into(),
+                            content: vec![ContentBlock::text("results")],
+                            is_error: false,
+                            duration_ms: None,
+                        },
+                        ContentBlock::UserNote {
+                            text: "only under 300 euros".into(),
+                            attachments: vec![ContentBlock::Image {
+                                media_type: "image/png".into(),
+                                source: MediaSource::Base64 { data: "AAA".into() },
+                            }],
+                            sent_at: 1,
+                        },
+                    ],
+                },
+            ],
+        );
+        req.images = true;
+        let body = request_body(&req).await.expect("body");
+        let m = body["messages"].as_array().expect("messages");
+        assert_eq!(m.len(), 3);
+        let last = m[2]["content"].as_array().expect("blocks");
+        assert_eq!(m[2]["role"], "user");
+        assert_eq!(last[0]["type"], "tool_result");
+        assert_eq!(last[1]["type"], "text");
+        assert_eq!(
+            last[1]["text"],
+            format!("{} only under 300 euros", oxide_core::message::NOTE_PREFIX)
+        );
+        assert_eq!(last[2]["type"], "image");
+        assert_eq!(last[2]["source"]["data"], "AAA");
     }
 
     #[tokio::test]

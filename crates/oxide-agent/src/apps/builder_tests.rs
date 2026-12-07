@@ -825,3 +825,65 @@ async fn a_builder_chat_builds_the_draft_hears_preview_errors_and_checkpoints_th
             .all(|(app, _)| *app == id)
     );
 }
+
+#[tokio::test]
+async fn a_note_reaches_the_builder_after_the_current_step() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let store = Store::open_in_memory().await.expect("store");
+    let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
+    let mut first = vec![Step::Gate];
+    first.extend(call(
+        "w1",
+        "app_write_file",
+        json!({"path": "App.tsx", "content": "export default function App() { return <p>Chart</p> }"}),
+    ));
+    let fake = FakeProvider::new(vec![
+        turn(first, StopReason::ToolUse),
+        turn(
+            vec![ev(ChatEvent::TextDelta("Blue it is.".into()))],
+            StopReason::EndTurn,
+        ),
+    ]);
+    let registry = Arc::new(ModelRegistry::with_connector(
+        store.clone(),
+        secrets.clone(),
+        fake_connector(fake.clone()),
+    ));
+    let apps = UtilityApps::new(dir.path().join("apps"), store.clone(), secrets.clone());
+    let builder = AppBuilder::new(apps);
+    let preview = Arc::new(FakePreview::default());
+    let _ = preview.builder.set(builder.clone());
+    builder.set_sink(preview.clone());
+    let tools = Tools::new(None, secrets, None).with_builder(builder.clone());
+    let sink = Arc::new(Recorder::default());
+    let service = ChatService::new(store.clone(), registry, sink, tools);
+    let draft = builder.open(None, MODEL).await.expect("open");
+    let (id, cid) = (draft.app.manifest.id.clone(), draft.conversation_id.clone());
+    service
+        .send(
+            &cid,
+            None,
+            vec![ContentBlock::text("build a chart app")],
+            GenerateOptions::default(),
+        )
+        .await
+        .expect("send");
+    service
+        .queue_note(&cid, "use blue for the chart", vec![])
+        .expect("queues");
+    fake.open_gate();
+    tokio::time::timeout(Duration::from_secs(30), async {
+        while service.is_running(&cid) {
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    })
+    .await
+    .expect("the reply ends");
+    let requests = fake.requests();
+    assert_eq!(requests.len(), 2);
+    let second = format!("{:?}", requests[1].messages);
+    assert!(second.contains("use blue for the chart"), "{second}");
+    // The turn's checkpoint keeps the request that started it.
+    let cps = builder.checkpoints(&id).await.expect("checkpoints");
+    assert_eq!(cps[0].label, "After: build a chart app");
+}

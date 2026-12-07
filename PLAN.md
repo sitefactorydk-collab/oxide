@@ -62,6 +62,7 @@ This file is the single source of truth. Each phase below is sized to fit in **o
 | Connector catalogue | The official MCP Registry's REST API (`/v0.1/servers`, `version=latest`), read by `oxide-mcp::registry` and cached a day in `<data>\mcp-registry-cache.json` (offline from the saved copy); Oxide's suggested list is `crates/oxide-mcp/catalogue.json`. Remotes become HTTP entries; npm, PyPI and OCI packages run with `npx -y`, `uvx` (Oxide's own uv via `uv tool run` when no uvx is installed) and `docker run -i --rm`. Secrets are `${oxide-secret:<field>}` placeholders in the entry, their values in the keychain (`mcp-secret:<server>:<field>`), filled in by the manager at start-up. Local servers show their exact command before the first start (**Add and start** trusts it; otherwise it waits for Trust and start). Where it came from is `oxide.servers.<name>.registry`, for **Update** (Phase 28b) |
 | Remote sign-in | Client order per MCP 2026-07-28: a client ID set for the server (Plugins → ⋯ → OAuth client…, secret in the keychain) → Oxide's Client ID Metadata Document (`docs/oauth/client-metadata.json`, served by GitHub Pages at `sitefactorydk-collab.github.io/oxide/oauth/client-metadata.json`; loopback ports 47852–47855) when the authorization server supports it and the document is online → dynamic client registration (`application_type: native`) → ask for a client ID (Phase 28b) |
 | Plugin bundles | Claude Code's public plugin format read by `oxide-agent/src/bundles` (Phase 28c): marketplaces from GitHub (downloaded as GitHub's zips, no git) or a `marketplace.json` address, plugins installed under `<app data>\plugins\<marketplace>\<plugin>`; their skills copied into the skills folder, their MCP servers saved in `oxide_config.json` (secrets in the keychain); other parts listed as "not used by Oxide". A bundle is one row on the Plugins page with its parts under it |
+| Notes while working | One waiting note per running chat in `ChatService` (`pending_notes`), read after a step's tools as a `ContentBlock::UserNote` in the reply (sent to models as text after the tool results, prefixed “[The user added this while you were working:]”), else sent as the next message when the reply ends on its own, given back to the composer on Stop or an error (Phase 30) |
 | Location | `C:\AI Apps\Oxide` |
 
 ### Repository layout (target)
@@ -712,6 +713,54 @@ Requested by the user on 2026-12-06, with a screenshot of Google AI Studio's app
 7. **Unlink** leaves the repository on GitHub; **Sign out** removes the token (Windows Credential Manager no longer has `github:<login>`).
 
 ---
+
+### Phase 30 — Messages while the AI is working
+Requested by the user on 2026-12-06, after comparing with the Claude desktop app: while a reply is running (the model writing, a tool running, Chrome browsing), the user can send another message, for example something important they forgot to say, and the AI reads it as soon as it can, then carries on with it in mind. Clean-room: only the idea and the visible behaviour are taken; wording and look are Oxide's own.
+
+**Today:** while a reply runs, the composer's Send button is **Stop** and Enter does nothing (`Composer.tsx` returns early when `streaming`). A reply is one assistant message whose text, tool calls and tool results are blocks inside it; `ChatService`'s loop (`chat.rs`, the `loop` after `fit_context`) runs a model step, then the tools (`run_calls`), then the next step. The loop already adds text for the model between steps (`ctx.nudge`, appended to the user turn that holds the tool results).
+
+**Decided with the user (2026-12-06):**
+- **When it is read: after the current step.** A tool that is running finishes; then, before the next model request, the note goes in. Nothing is cut off mid-sentence or mid-tool.
+- **When there is no next step** (the model is writing its final answer, or the reply ends some other way): the reply finishes normally, then the note is **sent as the next message automatically**, starting a new reply.
+- **In the transcript:** the note shows at once as a **waiting** bubble with **Edit** and **Remove** until the AI reads it; then it becomes a normal user message at the point where it was read (between the steps), marked “sent while Oxide was working”.
+- **Where:** ordinary chats, chats in Projects, the **app builder's chat**, and **scheduled task runs** (open the run's chat and add a note). Not quick entry or Utility Apps' `ai.agent` runs (no chat to type in).
+- **One note at a time:** sending again while a note waits adds the new text to it (a blank line between); the waiting bubble shows the combined note.
+
+**Tasks:**
+- **Core** (`oxide-core`): `ContentBlock::UserNote { text, attachments, sent_at }` (serde-tagged like the other blocks; older replies have none) for a note read inside a reply. `PendingNote { conversation_id, text, attachments, queued_at, revision }` for the waiting one. `ChatStreamEvent` gets `noteQueued` / `noteUpdated` / `noteRemoved` / `noteRead { block_index }` / `noteSentAfter { message_id }`.
+- **Agent** (`chat.rs`, `context.rs`):
+  - `ChatService` keeps the waiting note per running chat (`pending_notes`, behind a lock, never held across `.await`): `queue_note(cid, text, attachments)` (refused when the chat has no running reply: the frontend then just sends), `edit_note`, `remove_note`, `pending_note(cid)`.
+  - In the loop, **after `run_calls` and before the next request**, a waiting note is taken: a `UserNote` block is pushed into the reply (so it is saved with the reply and shown where it was read), and the next request sees it as text in the user turn that holds the tool results (`split_turns` maps `UserNote` to the user role; `push_turn` already keeps tool results first). The text the model sees: “[The user added this while you were working:] …”. The system prompt gets one sentence: the user may add notes while you work; take a note into account from the moment you read it, and say briefly how it changes what you're doing.
+  - Also taken after a provider's own `PauseTurn` step, and before the step after a tool approval answered with Deny (the approval card's wait counts as a step boundary once it is answered).
+  - **No next step:** when the reply ends (`EndTurn`, `MaxTokens`, `StepLimit`, `Refusal`, a repeat cut-off), a waiting note is sent with `send()` as the reply's child right after the reply is saved, with the reply's model and options; `noteSentAfter` tells the window. **Stop** or an error: the note is not sent; it goes back to the composer (`noteRemoved { returned: true }` with its text and attachments), so nothing typed is lost.
+  - Older saved replies and branches are unaffected; editing or regenerating a reply that holds a `UserNote` keeps the note as part of that reply's history (regenerate starts from the user message before the reply, without the note, like Claude desktop).
+  - Compaction and context clearing (Phase 13b) keep `UserNote` blocks (they are the user's words); `messages_tokens` counts them.
+  - Builder chats: the checkpoint after the reply keeps the label from the request that started it; the builder prompt's tool rules are unchanged. Scheduled runs: a note works the same in the run's chat; the run's result and notification are unchanged.
+- **OpenAI-compatible and Anthropic requests** (`oxide-llm`): a user turn with tool results and text becomes `tool` messages followed by a `user` message (OpenAI-compatible), or one user message with the `tool_result` blocks first and the text after (Anthropic). Tests for both, including attachments (images) in a note.
+- **Commands** (`src-tauri/src/commands/chats.rs`): `queue_chat_note(conversationId, text, attachments)`, `edit_chat_note(conversationId, text)`, `remove_chat_note(conversationId)`, `pending_chat_note(conversationId)`; `allow-*` in `capabilities/default.json`; bindings regenerated.
+- **UI:**
+  - **Composer** while a reply runs: the box stays usable, with the placeholder “Add something while Oxide works…”. **Enter** queues the note; the Stop button stays, and a small **Send** (arrow) appears beside it when there is text. Attachments work as usual. With a note already waiting, Enter adds to it.
+  - **Waiting bubble** at the end of the transcript: the note with “Waiting — Oxide reads it after the current step”, **Edit** (inline, saves with Enter) and **Remove** (puts the text back in the composer).
+  - **Read:** the bubble moves into the reply at the point the model read it, shown like a user bubble (inside the reply, between its tool lines) with a small “sent while working” label; the Phase 24 tool history groups stay around it.
+  - **Sent after:** when the reply ended first, the bubble becomes the next ordinary message and the new reply starts streaming under it.
+  - **Stop:** the waiting note returns to the composer, with a toast: “Your note wasn't sent — it's back in the message box.”
+  - Builder chat and Projects use the same composer, so they get it too; a scheduled run's chat as well.
+- **Data:** `UserNote` blocks are part of messages, so Export all, HTML export (Phase 18) and search include them (search indexes their text).
+- **Tests:**
+  - Rust (`chat.rs` tests with the fake provider): a note queued during a tool call reaches the next request after the tool results and is saved as a `UserNote` in the reply; a note during the final answer is sent afterwards as the next message with its own reply; Stop returns it; edit and remove before it is read; two sends make one note; a note during an approval wait; the step limit; a builder chat and an unattended (scheduled) chat; context building (`split_turns`, compaction keeps it); every new future `Send`. `oxide-llm`: the request shapes for Anthropic and OpenAI-compatible.
+  - Vitest (`src/features/chat/Notes.test.tsx`, fake backend gets a reply that waits at a step boundary): typing while streaming shows the waiting bubble, Edit and Remove, the bubble moving into the reply when read, the “sent after” path, Stop returning the text to the composer, the builder chat.
+
+**Exit:** on Windows:
+1. Ask a model something that takes several tool steps (e.g. “research the best budget 4K monitors with web search”); while it works, send “only consider monitors under 300 euros” → the note shows as waiting with Edit/Remove → after the current step it appears inside the reply, and the model's next step and the answer respect it.
+2. Edit a waiting note before it's read → the model reads the edited text. Remove another → nothing is sent and the text is back in the composer.
+3. Send a note while the model is writing its final answer (no more tools) → the answer finishes, then the note goes out as the next message and gets its own reply.
+4. Press Stop with a note waiting → the note is back in the composer, not sent.
+5. In the app builder, while it edits files, send “use blue for the chart” → it reads it after the current step and the app follows it.
+6. Open a running scheduled task's chat and add a note → it is read the same way.
+7. Works with a local model (LM Studio/Strata, OpenAI-compatible) and with Claude (Anthropic).
+
+*Built 2026-12-07* (see PROGRESS.md). Deviations: `noteRead` carries the block (the window appends it), `noteRemoved` says why (removed / stopped / failed) and every removal gives the text back, `noteSentAfter` carries the message, `queue_chat_note` answers `None` when no reply runs (the window then sends normally); replies without tools have no step boundary, so their notes always go out as the next message; a full context or an error gives the note back instead of sending it on.
+
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
 ```

@@ -6,7 +6,7 @@ const ev = (event: StreamEvent, conversationId = "c1"): ChatStreamEvent => ({
   conversationId,
   event,
 });
-const empty = { live: {}, failures: {} };
+const empty = { live: {}, failures: {}, notes: {}, returned: {} };
 const started = ev({
   type: "started",
   messageId: "r1",
@@ -173,5 +173,46 @@ describe("reduceStream", () => {
       .getState()
       .live["c1"]?.blocks.map((b) => (b.kind === "tool" ? b.call.status : null));
     expect(statuses).toEqual(["approved", "approved", "awaitingApproval"]);
+  });
+
+  it("keeps the waiting note, reads it into the reply and hands taken-back notes over", () => {
+    const note = {
+      conversationId: "c1",
+      text: "under 300",
+      attachments: [],
+      queuedAt: 5,
+      revision: 0,
+    };
+    let s = reduceStream(empty, started, 1);
+    s = reduceStream(s, ev({ type: "noteQueued", note }), 2);
+    expect(s.notes["c1"]?.text).toBe("under 300");
+    s = reduceStream(s, ev({ type: "noteUpdated", note: { ...note, text: "b", revision: 2 } }), 3);
+    // An older revision arriving late doesn't win.
+    s = reduceStream(s, ev({ type: "noteUpdated", note: { ...note, text: "a", revision: 1 } }), 3);
+    expect(s.notes["c1"]?.text).toBe("b");
+    s = reduceStream(
+      s,
+      ev({ type: "noteRead", block: { type: "userNote", text: "b", attachments: [], sentAt: 4 } }),
+      4,
+    );
+    expect(s.notes["c1"]).toBeUndefined();
+    expect(s.live["c1"]?.blocks.at(-1)).toEqual({
+      kind: "note",
+      text: "b",
+      attachments: [],
+      sentAt: 4,
+    });
+    s = reduceStream(s, ev({ type: "noteQueued", note }), 5);
+    s = reduceStream(s, ev({ type: "done", message: null }), 6);
+    // The note outlives the reply until the backend says what happened to it.
+    expect(s.notes["c1"]).toBeDefined();
+    s = reduceStream(s, ev({ type: "noteRemoved", note, why: "stopped" }), 7);
+    expect(s.notes["c1"]).toBeUndefined();
+    expect(s.returned["c1"]?.why).toBe("stopped");
+
+    resetStreams();
+    useStreams.getState().apply(ev({ type: "noteRemoved", note, why: "removed" }));
+    expect(useStreams.getState().takeReturned("c1")?.note.text).toBe("under 300");
+    expect(useStreams.getState().takeReturned("c1")).toBeNull();
   });
 });

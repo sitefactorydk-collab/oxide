@@ -58,7 +58,8 @@ pub use bundle::{
     Marketplace, MarketplacePlugin,
 };
 pub use chat::{
-    ChatStreamEvent, ConversationChanged, GenerateOptions, StopReason, StreamEvent, Usage,
+    ChatStreamEvent, ConversationChanged, GenerateOptions, NoteRemoval, PendingNote, StopReason,
+    StreamEvent, Usage,
 };
 pub use chrome::{ChromeSettings, ChromeStatus, PairedBrowser, PairingCode};
 pub use computer::{

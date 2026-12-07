@@ -1,6 +1,7 @@
 //! Turning the visible thread into a model request.
 
 use oxide_core::computer::PANIC_SHORTCUT_LABEL;
+use oxide_core::message::expand_notes;
 use oxide_core::{
     ContentBlock, Effort, GenerateOptions, Message, ModelCapabilities, ProviderKind, Role,
     ThinkingStyle, settings::MIN_THINKING_BUDGET,
@@ -69,7 +70,8 @@ fn keep_blocks(content: &[ContentBlock], current: bool) -> Vec<ContentBlock> {
             | ContentBlock::Document { .. }
             | ContentBlock::ArtifactRef { .. }
             | ContentBlock::ToolUse { .. }
-            | ContentBlock::ToolResult { .. } => true,
+            | ContentBlock::ToolResult { .. }
+            | ContentBlock::UserNote { .. } => true,
             ContentBlock::Thinking { signature, .. } => current && signature.is_some(),
             ContentBlock::ServerToolUse { .. } | ContentBlock::ServerToolResult { .. } => current,
         })
@@ -77,20 +79,21 @@ fn keep_blocks(content: &[ContentBlock], current: bool) -> Vec<ContentBlock> {
         .collect()
 }
 
-/// An assistant message's blocks as alternating assistant / user (tool results) turns.
+/// An assistant message's blocks as alternating assistant / user turns: tool results, and
+/// notes the user added while the reply ran (as text after the results), are the user's.
 fn split_turns(content: &[ContentBlock], current: bool) -> Vec<ChatMessage> {
     let mut turns: Vec<ChatMessage> = Vec::new();
     for b in keep_blocks(content, current) {
-        let role = if matches!(b, ContentBlock::ToolResult { .. }) {
-            Role::User
-        } else {
-            Role::Assistant
+        let (role, blocks) = match b {
+            ContentBlock::ToolResult { .. } => (Role::User, vec![b]),
+            ContentBlock::UserNote { .. } => (Role::User, expand_notes(std::slice::from_ref(&b))),
+            _ => (Role::Assistant, vec![b]),
         };
         match turns.last_mut() {
-            Some(t) if t.role == role => t.content.push(b),
+            Some(t) if t.role == role => t.content.extend(blocks),
             _ => turns.push(ChatMessage {
                 role,
-                content: vec![b],
+                content: blocks,
             }),
         }
     }
@@ -234,6 +237,8 @@ pub struct PromptContext<'a> {
     pub context_notes: bool,
     /// The chat is a run of this scheduled task: nobody is watching.
     pub scheduled_task: Option<&'a str>,
+    /// The user can add notes while the reply runs (Phase 30).
+    pub user_notes: bool,
 }
 
 /// What models are told about computer use.
@@ -598,6 +603,14 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              thinking is not kept between steps, and results may be gone later. Never fill gaps \
              from memory; look things up again instead.",
         );
+    }
+    if ctx.user_notes {
+        s.push_str(&format!(
+            "\n\nThe user may add notes while you work; they reach you between steps, starting \
+             with “{}”. Take a note into account from the moment you read it, and say briefly \
+             how it changes what you're doing.",
+            oxide_core::message::NOTE_PREFIX
+        ));
     }
     if let Some(task) = ctx.scheduled_task.map(str::trim).filter(|t| !t.is_empty()) {
         s.push_str(&format!(

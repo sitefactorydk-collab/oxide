@@ -143,4 +143,13 @@ export const da: Catalog = {
   "common.cancel": "Annuller",
   "common.save": "Gem",
   "common.close": "Luk",
+  "notes.placeholder": "Tilføj noget, mens Oxide arbejder…",
+  "notes.add": "Føj til svaret",
+  "notes.label": "Din note",
+  "notes.waiting": "Venter — Oxide læser den efter det nuværende trin",
+  "notes.edit": "Rediger note",
+  "notes.remove": "Fjern note",
+  "notes.editLabel": "Rediger din note",
+  "notes.sentWhileWorking": "Sendt mens Oxide arbejdede",
+  "notes.returned": "Din note blev ikke sendt — den er tilbage i beskedfeltet.",
 };

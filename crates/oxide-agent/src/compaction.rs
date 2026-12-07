@@ -61,6 +61,12 @@ pub fn block_tokens(b: &ContentBlock) -> u32 {
         } => text_tokens(name) + text_tokens(input_json) + 8,
         ContentBlock::ServerToolResult { raw_json, .. } => text_tokens(raw_json),
         ContentBlock::ArtifactRef { title, .. } => text_tokens(title) + 20,
+        ContentBlock::UserNote {
+            text, attachments, ..
+        } => attachments
+            .iter()
+            .map(block_tokens)
+            .fold(text_tokens(text) + 12, u32::saturating_add),
     }
 }
 
@@ -614,9 +620,68 @@ pub fn with_latest_request(summary: &str, request: &str) -> String {
     )
 }
 
+/// Adds the notes the user sent while the reply ran (Phase 30) word for word to a summary
+/// that covers them: they're the user's own words, like the latest request.
+pub fn with_notes(summary: &str, notes: &[String]) -> String {
+    let notes: Vec<String> = notes
+        .iter()
+        .map(|n| n.trim())
+        .filter(|n| !n.is_empty())
+        .map(|n| {
+            let mut r: String = n.chars().take(2_000).collect();
+            if n.chars().count() > 2_000 {
+                r.push('…');
+            }
+            r.lines()
+                .map(|l| format!("> {l}"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        })
+        .collect();
+    if notes.is_empty() {
+        return summary.to_owned();
+    }
+    format!(
+        "{}\n\n## What the user added while you worked (word for word, oldest first)\n{}",
+        summary.trim(),
+        notes.join("\n\n")
+    )
+}
+
+/// The text of the notes among a reply's blocks, in order.
+pub fn note_texts(blocks: &[ContentBlock]) -> Vec<String> {
+    blocks
+        .iter()
+        .filter_map(|b| match b {
+            ContentBlock::UserNote { text, .. } => Some(text.clone()),
+            _ => None,
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn notes_are_kept_word_for_word_in_summaries() {
+        let blocks = vec![
+            ContentBlock::text("working"),
+            ContentBlock::UserNote {
+                text: "only under 300 euros\nand 27 inch".into(),
+                attachments: vec![],
+                sent_at: 1,
+            },
+        ];
+        let notes = note_texts(&blocks);
+        assert_eq!(notes.len(), 1);
+        let s = with_notes("Summary.", &notes);
+        assert!(s.starts_with("Summary.\n\n## What the user added while you worked"));
+        assert!(s.contains("> only under 300 euros\n> and 27 inch"));
+        assert_eq!(with_notes("Summary.", &[]), "Summary.");
+        // Notes count towards the context.
+        assert!(block_tokens(&blocks[1]) > 12);
+    }
 
     fn turn(role: Role, content: Vec<ContentBlock>) -> ChatMessage {
         ChatMessage { role, content }

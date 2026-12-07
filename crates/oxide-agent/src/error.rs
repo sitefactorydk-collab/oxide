@@ -13,6 +13,9 @@ pub enum AgentError {
     Llm(#[from] LlmError),
     #[error("a reply is already being written in this chat")]
     Busy,
+    /// A note was added to a chat whose reply already ended (send a message instead).
+    #[error("no reply is being written in this chat")]
+    NotRunning,
     #[error("{0} not found")]
     NotFound(&'static str),
     #[error("{0}")]

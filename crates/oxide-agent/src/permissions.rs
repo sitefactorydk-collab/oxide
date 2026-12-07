@@ -347,7 +347,8 @@ pub(crate) fn thread_lines(thread: &[Message]) -> Vec<CheckLine> {
     lines
 }
 
-/// The tool calls among a reply's blocks (leaving out `skip`, the call being judged).
+/// The tool calls among a reply's blocks (leaving out `skip`, the call being judged), and
+/// the notes the user added while it ran (their own words, Phase 30).
 pub(crate) fn call_lines(blocks: &[ContentBlock], skip: Option<&str>) -> Vec<CheckLine> {
     blocks
         .iter()
@@ -371,6 +372,9 @@ pub(crate) fn call_lines(blocks: &[ContentBlock], skip: Option<&str>) -> Vec<Che
                 tool: name.clone(),
                 args: input_json.clone(),
             }),
+            ContentBlock::UserNote { text, .. } if !text.trim().is_empty() => {
+                Some(CheckLine::User(text.clone()))
+            }
             _ => None,
         })
         .collect()
