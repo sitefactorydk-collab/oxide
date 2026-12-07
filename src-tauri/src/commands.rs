@@ -24,6 +24,7 @@ pub mod plugins;
 pub mod projects;
 pub mod providers;
 pub mod python;
+pub mod reports;
 pub mod sandbox;
 pub mod schedule;
 pub mod settings;

@@ -66,6 +66,7 @@ import { fakeCatalogueCommands, resetFakeCatalogue } from "./fakeCatalogue";
 import { fakePluginCommands } from "./fakePlugins";
 import { fakeBundleCommands, resetFakeBundles } from "./fakeBundles";
 import { fakeGitHubCommands, resetFakeGitHub } from "./fakeGitHub";
+import { fakeReportCommands, resetFakeReports } from "./fakeReports";
 import { fakePythonCommands, resetFakePython, setPythonEmitter } from "./fakePython";
 import { fakeSandboxCommands, resetFakeSandbox, setSandboxEmitter } from "./fakeSandbox";
 import {
@@ -350,6 +351,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
   resetFakeCatalogue();
   resetFakeBundles();
   resetFakeGitHub();
+  resetFakeReports();
   resetFakeExtensions();
   resetFakePython();
   resetFakeSandbox();
@@ -932,6 +934,7 @@ export const fakeCommands: typeof RealCommands = {
   ...fakeCatalogueCommands,
   ...fakeBundleCommands(() => fakeCommands),
   ...fakeGitHubCommands(),
+  ...fakeReportCommands(),
   ping: (name: string): Promise<PingResponse> =>
     Promise.resolve({
       message: `pong, ${name}`,

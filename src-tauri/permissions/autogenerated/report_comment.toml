@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-comment"
+description = "Enables the report_comment command without any pre-configured scope."
+commands.allow = ["report_comment"]
+
+[[permission]]
+identifier = "deny-report-comment"
+description = "Denies the report_comment command without any pre-configured scope."
+commands.deny = ["report_comment"]

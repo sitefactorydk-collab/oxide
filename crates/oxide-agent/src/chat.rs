@@ -114,6 +114,9 @@ struct ChatModel {
     caps: ModelCapabilities,
 }
 
+/// A `report_issue` card answered with Don't send.
+const REPORT_DENIED_NOTE: &str = "The user chose not to send this report. Don't file it again \
+     unless they ask.";
 const DENIED_NOTE: &str = "The user declined to run this tool call. Don't try it again unless the \
                            user asks; continue without it or ask how they'd like to proceed.";
 
@@ -510,7 +513,9 @@ impl ChatService {
         };
         // A skill shapes later chats: each save is allowed on its own. Cards Auto shows every
         // time have no Allow always either.
-        let decision = if ((p.request.server.is_none() && p.request.tool == oxide_core::SAVE_SKILL)
+        let decision = if ((p.request.server.is_none()
+            && (p.request.tool == oxide_core::SAVE_SKILL
+                || p.request.tool == oxide_core::REPORT_ISSUE))
             || p.request.once_only)
             && decision == ApprovalDecision::AllowChat
         {
@@ -1384,6 +1389,10 @@ impl ChatService {
                 .entries
                 .iter()
                 .any(|e| e.kind == ToolKind::Builtin(Builtin::SaveSkill)),
+            report_issue: tool_set
+                .entries
+                .iter()
+                .any(|e| e.kind == ToolKind::Builtin(Builtin::ReportIssue)),
             context_notes: settings.context.compaction && !tool_set.is_empty(),
             scheduled_task: unattended.as_ref().map(|u| u.task_name.as_str()),
             // Notes are read between tool steps; without tools they come as the next message.
@@ -2408,8 +2417,12 @@ impl ChatService {
     }
 
     fn needs_approval(entry: &ToolEntry, input: &Value, setup: &Setup) -> bool {
-        // Saving a skill always asks, whatever was allowed before.
-        if entry.kind == ToolKind::Builtin(Builtin::SaveSkill) {
+        // Saving a skill and filing a public report always ask, whatever was allowed before
+        // (also in scheduled runs set to run without asking).
+        if matches!(
+            entry.kind,
+            ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue)
+        ) {
             return true;
         }
         // Computer use starts with the user's yes for this chat, also in scheduled runs set to
@@ -2433,7 +2446,7 @@ impl ChatService {
             ToolKind::Builtin(Builtin::AppBuild(_)) => false,
             // Skills are Oxide's own files, only read.
             ToolKind::Builtin(Builtin::LoadSkill) => false,
-            ToolKind::Builtin(Builtin::SaveSkill) => true,
+            ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue) => true,
             // The user granted the folder: looking is fine, changing asks.
             ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
             // Python code runs as the user, unsandboxed: each run asks until "Allow always".
@@ -2597,6 +2610,7 @@ impl ChatService {
         entry: &ToolEntry,
         input: &Value,
         skill: Option<&crate::skills::SavePlan>,
+        report: Option<&oxide_core::ReportCard>,
         computer: Option<ComputerApproval>,
         auto_reason: Option<String>,
         once_only: bool,
@@ -2614,6 +2628,7 @@ impl ChatService {
             read_only: entry.read_only,
             destructive: entry.destructive,
             skill: skill.map(|p| p.preview.clone()),
+            report: report.map(|c| Box::new(c.clone())),
             computer: computer.map(Box::new),
             auto_reason,
             once_only,
@@ -2658,6 +2673,8 @@ impl ChatService {
             ask: bool,
             /// `save_skill`: what it would write (shown on the card, written on Allow).
             skill: Option<crate::skills::SavePlan>,
+            /// `report_issue`: the issue as it will be sent (shown on the card, sent on Allow).
+            report: Option<oxide_core::ReportCard>,
             /// `computer`: the action.
             computer: Option<ComputerAction>,
             /// In Auto: where the call goes (Phase 23).
@@ -2745,6 +2762,24 @@ impl ChatService {
                     }
                 }
             }
+            let mut report = None;
+            if entry.kind == ToolKind::Builtin(Builtin::ReportIssue) {
+                // The whole issue and similar ones, worked out before asking; arguments that
+                // can't make a report fail at once, without a card.
+                let card = match self.tools.reports() {
+                    None => Err("Reports aren't available.".to_owned()),
+                    Some(r) => r.card(&input, cid, Some(&setup.model_id)).await,
+                };
+                match card {
+                    Ok(c) => report = Some(c),
+                    Err(e) => {
+                        let out = ToolOutput::error(e);
+                        self.finish_call(cid, reply_id, &call, Some(&entry), &input, out, reply)
+                            .await;
+                        continue;
+                    }
+                }
+            }
             let mut computer = None;
             if entry.kind == ToolKind::Computer {
                 match oxide_core::computer::parse_action(&input) {
@@ -2763,6 +2798,7 @@ impl ChatService {
                 input,
                 ask,
                 skill,
+                report,
                 computer,
                 route,
             });
@@ -2869,7 +2905,8 @@ impl ChatService {
                     return;
                 }
                 let key = Self::grant_key(&r.entry, &r.input);
-                let granted = r.skill.is_none() && lock(grants).contains(&key);
+                let granted =
+                    r.skill.is_none() && r.report.is_none() && lock(grants).contains(&key);
                 let mut must_ask = r.ask && !granted;
                 // Auto: run, ask, or let the safety check decide (Phase 23).
                 let mut reason: Option<String> = None;
@@ -2961,6 +2998,7 @@ impl ChatService {
                             &r.entry,
                             &r.input,
                             r.skill.as_ref(),
+                            r.report.as_ref(),
                             card,
                             reason.clone(),
                             once_only,
@@ -2973,17 +3011,36 @@ impl ChatService {
                             if r.computer.is_some() {
                                 computer_failed.store(true, std::sync::atomic::Ordering::SeqCst);
                             }
-                            let out = ToolOutput::error(if r.route.is_some() {
-                                AUTO_DENIED_NOTE
+                            let out = if r.report.is_some() {
+                                // What the user did instead (a 👍, the dialog), if anything.
+                                let state = self
+                                    .tools
+                                    .reports()
+                                    .map(|rp| rp.take_card(&r.call.id))
+                                    .unwrap_or_default();
+                                match (state.outcome, self.tools.reports()) {
+                                    (Some(o), Some(rp)) => ToolOutput {
+                                        content: vec![ContentBlock::text(o.note(rp.repo()))],
+                                        is_error: false,
+                                        duration_ms: 0,
+                                    },
+                                    _ => ToolOutput::error(REPORT_DENIED_NOTE),
+                                }
                             } else {
-                                DENIED_NOTE
-                            });
+                                ToolOutput::error(if r.route.is_some() {
+                                    AUTO_DENIED_NOTE
+                                } else {
+                                    DENIED_NOTE
+                                })
+                            };
                             self.report(cid, reply_id, &r.call, Some(&r.entry), &r.input, &out)
                                 .await;
                             lock(done).push((i, out));
                             return;
                         }
-                        Some(ApprovalDecision::AllowChat) if r.skill.is_none() => {
+                        Some(ApprovalDecision::AllowChat)
+                            if r.skill.is_none() && r.report.is_none() =>
+                        {
                             if let Err(e) = self.store.grant_chat_tool(cid, &key).await {
                                 tracing::warn!("couldn't save the approval: {e}");
                             }
@@ -3093,6 +3150,12 @@ impl ChatService {
                 } else if let ToolKind::SandboxFile { tool } = &r.entry.kind {
                     let started = Instant::now();
                     let mut out = self.run_sandbox_file(cid, tool, &r.input).await;
+                    out.duration_ms =
+                        u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    out
+                } else if let (Some(card), Some(rp)) = (&r.report, self.tools.reports()) {
+                    let started = Instant::now();
+                    let mut out = rp.send_card(&r.call.id, card).await;
                     out.duration_ms =
                         u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
                     out
@@ -3431,6 +3494,7 @@ impl ChatService {
                             call,
                             entry,
                             input,
+                            None,
                             None,
                             Some(card),
                             None,
@@ -9684,5 +9748,245 @@ class Agent:
         f.sink.wait_finished().await;
         let (r, bad) = result_of(&saved(&f), "s1");
         assert!(bad && r.contains("find a safer way"), "{r}");
+    }
+
+    // ---- Reports (Phase 31) -----------------------------------------------------------
+
+    /// A chat whose tools include `report_issue`, reporting to a fake GitHub.
+    async fn fixture_reports(
+        scripts: Vec<Vec<Step>>,
+        signed_in: bool,
+    ) -> (
+        Fixture,
+        crate::reports::tests::FakeGitHub,
+        crate::reports::Reports,
+        tempfile::TempDir,
+    ) {
+        let dir = tempfile::tempdir().expect("tmp");
+        let fake = FakeProvider::new(scripts);
+        let store = Store::open_in_memory().await.expect("store");
+        let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
+        let registry = Arc::new(ModelRegistry::with_connector(
+            store.clone(),
+            secrets.clone(),
+            fake_connector(fake.clone()),
+        ));
+        let gh = crate::reports::tests::fake_github().await;
+        let reports = crate::reports::tests::reports_for(
+            &store,
+            secrets.clone(),
+            registry.clone(),
+            &gh,
+            None,
+            dir.path(),
+            signed_in,
+        )
+        .await;
+        let sink = Arc::new(Recorder::default());
+        let tools = Tools::new(None, secrets, None).with_reports(reports.clone());
+        let service = ChatService::new(store.clone(), registry, sink.clone(), tools);
+        let (chat, first) = store
+            .start_conversation(StartConversation {
+                text: "The export button crashed. Report this as a bug.".into(),
+                model: "lmstudio/fake-model".into(),
+                project_id: None,
+                attachments: Vec::new(),
+                folders: vec![],
+                tools: None,
+            })
+            .await
+            .expect("chat");
+        (
+            Fixture {
+                store,
+                service,
+                fake,
+                sink,
+                chat,
+                first,
+            },
+            gh,
+            reports,
+            dir,
+        )
+    }
+
+    const REPORT_ARGS: &str = r####"{"kind":"bug","title":"Export crashes","body":"### What happened\nExport crashed.","include_logs":false}"####;
+
+    fn report_turns() -> Vec<Vec<Step>> {
+        let mut first = vec![text("Filing it.")];
+        first.extend(call("r1", "report_issue", REPORT_ARGS));
+        vec![
+            turn(first, StopReason::ToolUse),
+            turn(vec![text("Done.")], StopReason::EndTurn),
+            title_step(),
+        ]
+    }
+
+    #[tokio::test]
+    async fn a_report_always_asks_shows_the_whole_issue_and_is_filed_on_allow() {
+        let mut turns = report_turns();
+        // The chat's model ranks the similar issues before the card shows.
+        turns.insert(
+            1,
+            turn(
+                vec![text(r#"{"matches":[{"number":5,"why":"same crash"}]}"#)],
+                StopReason::EndTurn,
+            ),
+        );
+        let (f, gh, _reports, _dir) = fixture_reports(turns, true).await;
+        gh.set(|s| {
+            s.search_items = vec![crate::reports::tests::issue(
+                5,
+                "Export crashes on big chats",
+                "open",
+            )]
+        });
+        // Allow always from before doesn't count for reports.
+        f.store
+            .grant_chat_tool(&f.chat.id, "builtin/report_issue")
+            .await
+            .expect("grant");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        let req = wait_approval(&f, "r1").await;
+        let first_req = &f.fake.requests()[0];
+        assert!(first_req.tools.iter().any(|t| t.name == "report_issue"));
+        assert!(
+            first_req
+                .system
+                .as_deref()
+                .is_some_and(|s| s.contains("never on your own"))
+        );
+        let card = req.report.expect("the card shows the report");
+        assert_eq!(card.repo, crate::reports::tests::REPO);
+        assert_eq!(card.account.as_deref(), Some("octo"));
+        assert!(card.body.starts_with("### What happened\nExport crashed."));
+        assert!(card.body.contains("<summary>System</summary>"));
+        assert!(!card.body.contains("Recent log"));
+        assert_eq!(card.duplicates.items[0].number, 5);
+        assert_eq!(
+            card.duplicates.items[0].similarity_note.as_deref(),
+            Some("same crash")
+        );
+        assert!(gh.posted().is_empty(), "nothing is sent before Allow");
+        // Allow always counts as once.
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "r1", ApprovalDecision::AllowChat)
+        );
+        f.sink.wait_for(|r| done_count(r) == 1).await;
+        let posted = gh.posted();
+        assert_eq!(posted.len(), 1);
+        assert_eq!(posted[0].1["title"], "Export crashes");
+        assert_eq!(posted[0].1["body"].as_str(), Some(card.body.as_str()));
+        let after = format!("{:?}", f.fake.requests()[2].messages);
+        assert!(after.contains("Filed bug report #42"), "{after}");
+        let used = f.store.tool_usage(&f.chat.id).await.expect("log");
+        assert_eq!(used[0].kind, ToolUsageKind::Report);
+        assert_eq!(used[0].label.as_deref(), Some("Export crashes"));
+        assert_eq!(
+            f.store.chat_tool_grants(&f.chat.id).await.expect("grants"),
+            vec!["builtin/report_issue".to_owned()],
+            "no new grant"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_report_asks_in_auto_too_and_dont_send_files_nothing() {
+        let (f, gh, _reports, _dir) = fixture_reports(report_turns(), true).await;
+        f.service
+            .set_permission_mode(&f.chat.id, PermissionMode::Auto)
+            .await
+            .expect("auto");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        let req = wait_approval(&f, "r1").await;
+        assert!(req.report.is_some());
+        assert!(
+            f.fake.safety_requests().is_empty(),
+            "no safety check: it always asks"
+        );
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "r1", ApprovalDecision::Deny)
+        );
+        f.sink.wait_for(|r| done_count(r) == 1).await;
+        assert!(gh.posted().is_empty());
+        let (r, bad) = result_of(&saved(&f), "r1");
+        assert!(bad && r.contains("chose not to send"), "{r}");
+    }
+
+    #[tokio::test]
+    async fn what_the_user_did_on_the_card_reaches_the_model() {
+        let (f, gh, reports, _dir) = fixture_reports(report_turns(), true).await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        wait_approval(&f, "r1").await;
+        // The card's “Add my 👍” on a similar issue, then the card closes.
+        reports.upvote(5, None).await.expect("upvote");
+        reports.set_card_outcome("r1", oxide_core::ReportCardOutcome::Upvoted { number: 5 });
+        f.service
+            .answer_approval(&f.chat.id, "r1", ApprovalDecision::Deny);
+        f.sink.wait_for(|r| done_count(r) == 1).await;
+        let posted = gh.posted();
+        assert_eq!(posted.len(), 1);
+        assert!(posted[0].0.ends_with("/issues/5/reactions"));
+        let (r, bad) = result_of(&saved(&f), "r1");
+        assert!(
+            !bad && r.contains("added a 👍 to the existing issue #5"),
+            "{r}"
+        );
+    }
+
+    #[tokio::test]
+    async fn a_report_with_bad_arguments_fails_without_a_card() {
+        let mut first = vec![text("Filing it.")];
+        first.extend(call(
+            "r1",
+            "report_issue",
+            r#"{"kind":"bug","title":"","body":""}"#,
+        ));
+        let (f, gh, _reports, _dir) = fixture_reports(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(vec![text("Hm.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            false,
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_for(|r| done_count(r) == 1).await;
+        assert!(f.service.pending_approvals().is_empty());
+        let (r, bad) = result_of(&saved(&f), "r1");
+        assert!(bad && r.contains("needs a \"title\""), "{r}");
+        assert!(gh.log().is_empty());
+    }
+
+    #[tokio::test]
+    async fn signed_out_the_card_says_so_and_allow_explains_the_failure() {
+        let (f, gh, _reports, _dir) = fixture_reports(report_turns(), false).await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        let req = wait_approval(&f, "r1").await;
+        assert!(req.report.expect("card").account.is_none());
+        f.service
+            .answer_approval(&f.chat.id, "r1", ApprovalDecision::AllowOnce);
+        f.sink.wait_for(|r| done_count(r) == 1).await;
+        let (r, bad) = result_of(&saved(&f), "r1");
+        assert!(bad && r.contains("GitHub account is needed"), "{r}");
+        assert!(gh.posted().is_empty());
     }
 }

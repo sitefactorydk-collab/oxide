@@ -63,7 +63,8 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
     let granted = ctx.grants.contains(ctx.grant_key);
     // 1. Always ask.
     match &entry.kind {
-        ToolKind::Builtin(Builtin::SaveSkill) => return Route::Ask(None),
+        // A skill shapes later chats; a report is public under the user's name.
+        ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue) => return Route::Ask(None),
         // Computer use keeps its own consent: once for the chat, then per app as it acts.
         ToolKind::Computer => {
             return if ctx.grants.contains(COMPUTER_SESSION_GRANT) {
@@ -626,6 +627,15 @@ mod tests {
         );
         assert_eq!(
             c.route(&entry(ToolKind::Computer, false), json!({})),
+            Route::Ask(None)
+        );
+        // Filing a public report, even when allowed always before.
+        c.grants.insert("builtin/report_issue".into());
+        assert_eq!(
+            c.route(
+                &entry(ToolKind::Builtin(Builtin::ReportIssue), false),
+                json!({})
+            ),
             Route::Ask(None)
         );
         // Generation asks, unless allowed for the chat.

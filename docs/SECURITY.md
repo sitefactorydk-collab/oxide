@@ -132,6 +132,25 @@ and the data folder anyway.
   paths and size before anything is written.
 - `run_python`-style code from an app is not sandboxed, as in chats; the approval card says so.
 
+### 9. Bug reports and feature requests (Phase 31)
+- Reports become **public** GitHub issues on `sitefactorydk-collab/oxide` (a fork's build sets
+  `OXIDE_ISSUES_REPO`). Nothing is sent without the user's click on **Send** in the report
+  dialog, or their approval of the `report_issue` card in a chat, which always asks (Manual and
+  Auto, scheduled runs included; no Allow always). The exact text is shown before sending.
+- Attached, each part viewable and untickable: Oxide's version, the OS and architecture, the
+  chat's provider kind and model (never endpoints, keys or names), and the last lines of
+  `oxide.log` (at most 200 lines / 20 KB). Everything attached, and the title and text, pass
+  `redact` (keys, tokens) and `report::scrub`: the home folder becomes `~`, the user name
+  `[user]` (common names like `info` are left alone, their home folder is still replaced),
+  e-mail addresses `[email]`. No chat content, files or screenshots are attached automatically;
+  a chat's model writes the report from the conversation only when the user asks it to.
+- Writing up with AI and ranking similar issues send the description (and the similar issues'
+  public titles) to the user's own chosen model, like any chat message.
+- Issues are created through the signed-in GitHub account's token (Phase 29's keychain entry);
+  signed out, Oxide opens a pre-filled `issues/new` page in the browser instead. Signing in from
+  the report dialog asks only for `public_repo`. The similar-issue search runs anonymously when
+  no account is signed in.
+
 ## Known limitations
 - `run_python` runs with the user's rights (it asks first, every time).
 - A local MCP server runs with the user's rights once trusted. Trust covers its command line,

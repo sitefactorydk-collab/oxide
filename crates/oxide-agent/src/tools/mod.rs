@@ -112,6 +112,9 @@ pub enum Builtin {
     /// A Utility App builder tool on the chat's app draft (Phase 21; run by the chat
     /// service, which knows the app).
     AppBuild(crate::apps::builder::BuilderOp),
+    /// File a bug report or feature request on Oxide's repository (Phase 31; always asks;
+    /// run by the chat service, which shows the whole issue first).
+    ReportIssue,
 }
 
 impl Builtin {
@@ -132,6 +135,7 @@ impl Builtin {
             Builtin::SandboxCopyOut => oxide_core::sandbox::SANDBOX_COPY_OUT,
             Builtin::Generate(kind) => kind.tool(),
             Builtin::AppBuild(op) => op.name(),
+            Builtin::ReportIssue => oxide_core::REPORT_ISSUE,
         }
     }
 }
@@ -224,6 +228,7 @@ impl ToolEntry {
             ToolKind::Builtin(Builtin::RunCommand) => ToolUsageKind::Shell,
             ToolKind::Builtin(Builtin::RunPython) => ToolUsageKind::Python,
             ToolKind::Builtin(Builtin::Generate(_)) => ToolUsageKind::Generation,
+            ToolKind::Builtin(Builtin::ReportIssue) => ToolUsageKind::Report,
             ToolKind::Builtin(
                 Builtin::SandboxExec | Builtin::SandboxCopyIn | Builtin::SandboxCopyOut,
             )
@@ -337,6 +342,7 @@ pub struct Tools {
     computer: Option<crate::computer::ComputerUse>,
     generation: Option<crate::generation::Generation>,
     builder: Option<crate::apps::builder::AppBuilder>,
+    reports: Option<crate::reports::Reports>,
 }
 
 impl Tools {
@@ -357,7 +363,18 @@ impl Tools {
             computer: None,
             generation: None,
             builder: None,
+            reports: None,
         }
+    }
+
+    /// Gives chats `report_issue` (Phase 31).
+    pub fn with_reports(mut self, reports: crate::reports::Reports) -> Self {
+        self.reports = Some(reports);
+        self
+    }
+
+    pub fn reports(&self) -> Option<&crate::reports::Reports> {
+        self.reports.as_ref()
     }
 
     /// Gives the Utility App builder's chats their tools (Phase 21).
@@ -515,6 +532,13 @@ impl Tools {
                 taken.insert(LOAD_SKILL.into());
             }
         }
+        if let Some(reports) = &self.reports
+            && chat.allows_builtin(oxide_core::REPORT_ISSUE)
+        {
+            set.entries
+                .push(crate::reports::report_entry(reports.repo()));
+            taken.insert(oxide_core::REPORT_ISSUE.into());
+        }
         if let Some(mcp) = &self.mcp {
             let mut tools = mcp.tools();
             tools.sort_by(|a, b| (&a.server, &a.name).cmp(&(&b.server, &b.name)));
@@ -580,7 +604,8 @@ impl Tools {
                 | Builtin::SandboxCopyIn
                 | Builtin::SandboxCopyOut
                 | Builtin::Generate(_)
-                | Builtin::AppBuild(_),
+                | Builtin::AppBuild(_)
+                | Builtin::ReportIssue,
             )
             | ToolKind::SandboxFile { .. }
             | ToolKind::Browser { .. }
@@ -842,6 +867,7 @@ pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
         Builtin::Artifact => return crate::artifacts::artifact_entry(),
         Builtin::LoadSkill => return crate::skills::load_skill_entry(),
         Builtin::SaveSkill => return crate::skills::save_skill_entry(&[]),
+        Builtin::ReportIssue => return crate::reports::report_entry(oxide_core::ISSUES_REPO),
         Builtin::File(op) => return files::file_entry(op, false),
         Builtin::TaskList => return crate::tasks::task_list_entry(),
         Builtin::RunCommand => return shell::shell_entry(&shell::Shell::detect()),

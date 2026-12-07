@@ -107,6 +107,16 @@ export function useToolSwitches(conversationId: string | undefined) {
         : [...new Set([...tools.disabledBuiltins, "save_skill"])],
     });
 
+  /** `report_issue` ("Report bugs" in the "+" menu): models may file reports, always asking. */
+  const reportsOn = !tools.disabledBuiltins.includes("report_issue");
+  const toggleReports = (on: boolean) =>
+    set({
+      ...tools,
+      disabledBuiltins: on
+        ? tools.disabledBuiltins.filter((b) => b !== "report_issue")
+        : [...new Set([...tools.disabledBuiltins, "report_issue"])],
+    });
+
   /** Image, video and audio generation ("Generate media" in the "+" menu, when set up). */
   const generationOn = !tools.disabledBuiltins.includes("generation");
   const toggleGeneration = (on: boolean) =>
@@ -123,6 +133,8 @@ export function useToolSwitches(conversationId: string | undefined) {
     toggleGeneration,
     saveSkillsOn,
     toggleSaveSkills,
+    reportsOn,
+    toggleReports,
     chromeOn,
     toggleChrome,
     computerOn,

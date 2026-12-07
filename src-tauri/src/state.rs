@@ -8,7 +8,7 @@ use oxide_agent::bundles::Bundles;
 use oxide_agent::bundles::fetch::HttpFetch;
 use oxide_agent::{
     AppBuilder, AppRuntime, AttachmentStore, ChatService, ComputerUse, EventSink, Generation,
-    McpTools, ModelRegistry, Scheduler, SchedulerSink, Skills, Tools, UtilityApps,
+    McpTools, ModelRegistry, Reports, Scheduler, SchedulerSink, Skills, Tools, UtilityApps,
 };
 use oxide_bridge::{Bridge, BridgeSink};
 use oxide_mcp::registry::{self, Registry};
@@ -62,6 +62,8 @@ pub struct AppState {
     pub bundles: Bundles,
     /// Utility Apps on GitHub (Phase 29): accounts, links, push, pull and import.
     pub github: GitHub,
+    /// Bug reports and feature requests as GitHub issues (Phase 31).
+    pub reports: Reports,
 }
 
 /// Where Oxide looks for its `uv`: next to the app (the bundled sidecar), then the folder
@@ -230,6 +232,14 @@ impl AppState {
         let builder = AppBuilder::new(utility_apps.clone());
         let tools = tools.with_builder(builder.clone());
         let github = GitHub::new(builder.clone(), secrets.clone());
+        // Bug reports and feature requests (Phase 31): chats get `report_issue`.
+        let reports = Reports::new(
+            github.clone(),
+            store.clone(),
+            models.clone(),
+            Some(dirs.logs.clone()),
+        );
+        let tools = tools.with_reports(reports.clone());
         // Computer use: the real screen, mouse and keyboard, where Oxide can control them.
         let computer = oxide_computer::Desktop::supported().then(|| {
             ComputerUse::new(
@@ -281,6 +291,7 @@ impl AppState {
             registry,
             bundles,
             github,
+            reports,
         })
     }
 }

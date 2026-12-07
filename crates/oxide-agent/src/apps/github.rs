@@ -333,6 +333,22 @@ impl GitHub {
             .map_err(|e| invalid(format!("The keychain couldn't be read: {e}")))
     }
 
+    /// A request to GitHub's REST API as `login` (`None`: without signing in), for other
+    /// parts of Oxide that talk to GitHub (bug reports, Phase 31).
+    pub(crate) async fn api(
+        &self,
+        login: Option<&str>,
+        method: Method,
+        path: &str,
+        body: Option<Value>,
+    ) -> Result<Value> {
+        let token = match login {
+            Some(l) => Some(self.need_token(l).await?),
+            None => None,
+        };
+        self.call(token.as_ref(), method, path, body).await
+    }
+
     /// The account's token, or a “sign in” error.
     async fn need_token(&self, login: &str) -> Result<Secret> {
         if login.is_empty() {
@@ -347,11 +363,17 @@ impl GitHub {
 
     /// Starts a device sign-in: the code to type at github.com/login/device.
     pub async fn sign_in_start(&self) -> Result<GitHubDeviceCode> {
+        self.sign_in_start_scoped(GITHUB_SCOPES).await
+    }
+
+    /// A device sign-in asking for other scopes (the report dialog asks only for
+    /// `public_repo`, Phase 31).
+    pub async fn sign_in_start_scoped(&self, scope: &str) -> Result<GitHubDeviceCode> {
         let client_id = self.inner.client_id.clone();
         let v = self
             .web_form(
                 "/login/device/code",
-                &[("client_id", &client_id), ("scope", GITHUB_SCOPES)],
+                &[("client_id", &client_id), ("scope", scope)],
             )
             .await?;
         if let Some(e) = v.get("error").and_then(Value::as_str) {

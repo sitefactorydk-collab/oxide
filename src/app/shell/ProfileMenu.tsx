@@ -1,8 +1,10 @@
 import {
+  Bug,
   ChevronsUpDown,
   CircleHelp,
   Info,
   Keyboard,
+  Lightbulb,
   Monitor,
   Moon,
   Palette,
@@ -24,6 +26,7 @@ import {
   MenuSubTrigger,
   MenuTrigger,
 } from "@/components/ui/Menu";
+import { useReportDialog } from "@/features/reports/store";
 import { useSetTheme } from "@/features/settings/queries";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { useT } from "@/i18n";
@@ -48,6 +51,7 @@ export function ProfileMenu() {
   const setTheme = useSetTheme();
   const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
   const openSettings = useOpenSettings();
+  const openReport = useReportDialog((s) => s.openReport);
   const t = useT();
   const shown = userName.trim() || t("profile.you");
 
@@ -113,6 +117,16 @@ export function ProfileMenu() {
               <Keyboard />
               {t("menu.shortcuts")}
             </MenuItem>
+            <MenuSeparator />
+            <MenuItem onSelect={() => openReport("bug")}>
+              <Bug />
+              {t("report.menu.bug")}
+            </MenuItem>
+            <MenuItem onSelect={() => openReport("feature")}>
+              <Lightbulb />
+              {t("report.menu.feature")}
+            </MenuItem>
+            <MenuSeparator />
             <MenuItem onSelect={() => openSettings("about")}>
               <Info />
               {t("menu.about")}

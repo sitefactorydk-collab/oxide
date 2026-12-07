@@ -209,6 +209,19 @@ npm test
 | `extension/` | Chrome extension (MV3) |
 | `utility-apps/` | The built-in Utility Apps |
 
+## Report a bug or request a feature
+
+In Oxide: **Help → Report a bug…** or **Request a feature…** (also in Settings → About, Ctrl+K, and
+“Report this” on an error message). Describe it in your own words and, if you like, let your
+model write it up; Oxide shows similar existing issues (a 👍 there helps more than a duplicate),
+lets you view and untick what it attaches (version, system info, recent log lines, with your
+user name, home folder, e-mail addresses and keys removed), and sends it as a public issue under
+your GitHub account. Not signed in? It opens a pre-filled issue on github.com instead. In a chat,
+“report this as a bug” works too: the model drafts it and you approve the whole issue first.
+Settings → About → **My reports** lists what you sent and whether it's open or closed.
+
+Or open an issue here directly with the bug report or feature request form.
+
 ## More
 
 - [`docs/RELEASING.md`](docs/RELEASING.md): installers, signing, updates and the release workflow.

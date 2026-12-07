@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-draft"
+description = "Enables the report_draft command without any pre-configured scope."
+commands.allow = ["report_draft"]
+
+[[permission]]
+identifier = "deny-report-draft"
+description = "Denies the report_draft command without any pre-configured scope."
+commands.deny = ["report_draft"]

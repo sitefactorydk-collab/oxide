@@ -1270,6 +1270,149 @@ async githubImport(repo: string) : Promise<Result<AppImportPreview, CommandError
 }
 },
 /**
+ * What can be attached: version and system info (with the chat's provider and model when
+ * `chat_id` is given) and the recent log lines, cleaned.
+ */
+async reportContext(chatId: string | null) : Promise<Result<ReportContext, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_context", { chatId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The repository and the accounts that can send.
+ */
+async reportTarget() : Promise<Result<ReportTarget, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_target") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The issue's text exactly as it would be sent.
+ */
+async reportPreview(draft: ReportDraft, context: ReportContext) : Promise<string> {
+    return await TAURI_INVOKE("report_preview", { draft, context });
+},
+/**
+ * Writes a rough description up as a title and body with the user's model.
+ */
+async reportDraft(kind: ReportKind, description: string, model: string) : Promise<Result<ReportWriteUp, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_draft", { kind, description, model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Similar issues on the repository (at most three). `model` ranks them when given.
+ */
+async reportDuplicates(kind: ReportKind, title: string, body: string, model: string | null) : Promise<Result<ReportDuplicates, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_duplicates", { kind, title, body, model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Creates the issue as `account` (the first signed-in one when `None`).
+ */
+async reportSend(draft: ReportDraft, context: ReportContext, account: string | null) : Promise<Result<SentReport, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_send", { draft, context, account }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Adds a 👍 to an existing issue.
+ */
+async reportUpvote(number: number, account: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_upvote", { number, account }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Comments on an existing issue instead of making a new one; returns the comment's link.
+ */
+async reportComment(number: number, text: string, account: string | null) : Promise<Result<string, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_comment", { number, text, account }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The reports sent from this Oxide, newest first.
+ */
+async reportList() : Promise<Result<SentReport[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_list") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * How a sent report is doing on GitHub.
+ */
+async reportStatus(number: number) : Promise<Result<ReportStatus, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_status", { number }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Opens a pre-filled new-issue page on github.com (for people not signed in). Returns the
+ * address it opened.
+ */
+async reportOpenUrl(draft: ReportDraft, context: ReportContext) : Promise<Result<string, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_open_url", { draft, context }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Starts a GitHub sign-in from the report dialog (public repositories only); poll it with
+ * `github_sign_in_poll`.
+ */
+async reportSignInStart() : Promise<Result<GitHubDeviceCode, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("report_sign_in_start") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What the user did on a `report_issue` card instead of sending it there (told to the model
+ * when the card is answered with Don't send).
+ */
+async reportCardOutcome(toolUseId: string, outcome: ReportCardOutcome) : Promise<void> {
+    await TAURI_INVOKE("report_card_outcome", { toolUseId, outcome });
+},
+/**
+ * The attachments ticked on a `report_issue` card (used when it's sent).
+ */
+async reportCardOptions(toolUseId: string, includeSystem: boolean, includeLogs: boolean) : Promise<void> {
+    await TAURI_INVOKE("report_card_options", { toolUseId, includeSystem, includeLogs });
+},
+/**
  * Answers a tool call that waits for approval. Returns whether it was still waiting.
  */
 async answerToolApproval(conversationId: string, toolUseId: string, decision: ApprovalDecision) : Promise<Result<boolean, CommandError>> {
@@ -5789,6 +5932,147 @@ export type RegistryUpdate = {
  */
 server: string; registryName: string; current: string; latest: string }
 /**
+ * The approval card of `report_issue`: the whole issue as it will appear, where it goes,
+ * the account, and similar issues.
+ */
+export type ReportCard = { draft: ReportDraft; context: ReportContext; 
+/**
+ * The issue's text exactly as it will be sent ([`issue_body`]).
+ */
+body: string; 
+/**
+ * `owner/repo`.
+ */
+repo: string; 
+/**
+ * The account it will be sent as; `None`: no GitHub account is signed in.
+ */
+account: string | null; duplicates: ReportDuplicates }
+/**
+ * What the user did on a `report_issue` card instead of sending it there, told to the model.
+ */
+export type ReportCardOutcome = 
+/**
+ * Opened the report dialog to change it and send it from there.
+ */
+{ kind: "edited" } | 
+/**
+ * Opened a pre-filled new-issue page on github.com in the browser.
+ */
+{ kind: "openedOnGitHub" } | 
+/**
+ * Added a 👍 to an existing issue instead.
+ */
+{ kind: "upvoted"; number: number } | 
+/**
+ * Commented on an existing issue instead.
+ */
+{ kind: "commented"; number: number }
+/**
+ * What can be attached, built by Oxide and shown to the user as it is.
+ */
+export type ReportContext = { 
+/**
+ * Oxide's version.
+ */
+version: string; 
+/**
+ * The operating system and its version ("Windows 11 (10.0.26100)").
+ */
+os: string; 
+/**
+ * The processor architecture ("x86_64").
+ */
+arch: string; 
+/**
+ * The chat's provider kind ("lmstudio"), when reported from a chat.
+ */
+providerKind: string | null; 
+/**
+ * The chat's model, when reported from a chat.
+ */
+model: string | null; 
+/**
+ * The last lines of `oxide.log`, already cleaned ([`scrub`]).
+ */
+logTail: string; 
+/**
+ * How many lines `log_tail` has.
+ */
+logLines: number }
+/**
+ * A report as the user (or a model) wrote it, and what to attach.
+ */
+export type ReportDraft = { kind: ReportKind; title: string; body: string; 
+/**
+ * Attach version and system info.
+ */
+includeSystem: boolean; 
+/**
+ * Attach the recent lines of `oxide.log`.
+ */
+includeLogs: boolean }
+/**
+ * An existing issue that looks like the same thing.
+ */
+export type ReportDuplicate = { number: number; title: string; url: string; 
+/**
+ * "open" or "closed".
+ */
+state: string; comments: number; 
+/**
+ * 👍 reactions.
+ */
+thumbsUp: number; 
+/**
+ * Why it looks similar, in a few words (from the model), if known.
+ */
+similarityNote: string | null }
+/**
+ * The similar issues found, or why none could be looked up.
+ */
+export type ReportDuplicates = { items: ReportDuplicate[]; 
+/**
+ * The search failed (offline, rate limited): in plain words. Sending still works.
+ */
+problem: string | null }
+/**
+ * A bug or a feature request.
+ */
+export type ReportKind = "bug" | "feature"
+/**
+ * How a sent report is doing on GitHub.
+ */
+export type ReportStatus = { number: number; 
+/**
+ * "open" or "closed".
+ */
+state: string; comments: number; updatedAt: number | null }
+/**
+ * Where reports go and who sends them.
+ */
+export type ReportTarget = { 
+/**
+ * `owner/repo`.
+ */
+repo: string; 
+/**
+ * The signed-in GitHub accounts, first = the default.
+ */
+accounts: string[] }
+/**
+ * A report written up by a model from the user's rough description.
+ */
+export type ReportWriteUp = { title: string; body: string; 
+/**
+ * The model that wrote it.
+ */
+model: string; 
+/**
+ * `false`: the model's answer wasn't the requested JSON and was used as plain text.
+ */
+structured: boolean }
+/**
  * Who wrote a message.
  */
 export type Role = "user" | "assistant"
@@ -5979,6 +6263,14 @@ export type SearchHit = { conversation: Conversation; messageId: string | null; 
  * A web search service whose key lives in the keychain.
  */
 export type SearchKeyKind = "brave" | "tavily"
+/**
+ * A report sent from this Oxide (kept for My reports).
+ */
+export type SentReport = { number: number; url: string; kind: ReportKind; title: string; 
+/**
+ * The GitHub account it was sent as.
+ */
+account: string; createdAt: number }
 /**
  * The shell tool (Settings → Permissions). Off by default.
  */
@@ -6377,6 +6669,11 @@ destructive: boolean;
  */
 skill: SkillSavePreview | null; 
 /**
+ * For `report_issue` (Phase 31): the whole issue as it will be sent, the account and
+ * similar issues (the card never offers "Allow always").
+ */
+report?: ReportCard | null; 
+/**
  * For computer use: the card that starts it in a chat, or one for an app.
  */
 computer?: ComputerApproval | null; 
@@ -6516,7 +6813,12 @@ export type ToolUsageKind = "webSearch" | "webFetch" |
 /**
  * `generate_image`, `generate_video`, `generate_music` (Phase 19).
  */
-"generation"
+"generation" | 
+/**
+ * `report_issue`: a bug report or feature request filed on GitHub (Phase 31; the label
+ * is its title).
+ */
+"report"
 /**
  * The language of Oxide's own interface (Phase 18). Model replies follow the user.
  */

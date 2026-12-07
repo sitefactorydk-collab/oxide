@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-upvote"
+description = "Enables the report_upvote command without any pre-configured scope."
+commands.allow = ["report_upvote"]
+
+[[permission]]
+identifier = "deny-report-upvote"
+description = "Denies the report_upvote command without any pre-configured scope."
+commands.deny = ["report_upvote"]

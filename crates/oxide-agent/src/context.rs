@@ -233,6 +233,8 @@ pub struct PromptContext<'a> {
     pub computer: Option<ComputerPrompt>,
     /// The `save_skill` tool is on.
     pub save_skill: bool,
+    /// The `report_issue` tool is on (Phase 31).
+    pub report_issue: bool,
     /// Old tool results may be cleared and long chats summarized (Settings → Models).
     pub context_notes: bool,
     /// The chat is a run of this scheduled task: nobody is watching.
@@ -567,6 +569,15 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              you may offer to make it a skill, but save only when the user asks or agrees. To \
              change a skill, load it first and save it under its folder (`skill`) instead of \
              making a second one. The user sees the whole skill and decides whether it's saved.",
+        );
+    }
+    if ctx.report_issue {
+        s.push_str(
+            "\n\nWith report_issue you can file a bug report or a feature request about Oxide \
+             itself as a public GitHub issue. Offer it only when the user asks to report \
+             something or clearly hit a bug in Oxide (an error from Oxide, not from a website \
+             or a connector), and file only when they ask or agree; never on your own. The \
+             user sees the whole issue before anything is sent.",
         );
     }
     if let Some(name) = ctx.project_name.map(str::trim).filter(|n| !n.is_empty()) {

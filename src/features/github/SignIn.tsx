@@ -1,7 +1,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { Check, Copy, ExternalLink, KeyRound, LoaderCircle } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { commands, type GitHubAccount, type GitHubDeviceCode } from "@/bindings";
+import {
+  commands,
+  type CommandError,
+  type GitHubAccount,
+  type GitHubDeviceCode,
+  type Result,
+} from "@/bindings";
 import { Button, inputClass } from "@/features/mcp/ui";
 import { errorMessage } from "@/lib/api";
 import { openExternal } from "@/lib/links";
@@ -16,9 +22,12 @@ import { githubKeys, useSignInToken } from "./queries";
 export function GitHubSignIn({
   onSignedIn,
   label = "Sign in to GitHub",
+  start,
 }: {
   onSignedIn?: (account: GitHubAccount) => void;
   label?: string;
+  /** Starts the device flow (the report dialog asks for fewer scopes, Phase 31). */
+  start?: () => Promise<Result<GitHubDeviceCode, CommandError>>;
 }) {
   const [mode, setMode] = useState<"idle" | "device" | "token">("idle");
   const [error, setError] = useState<string | null>(null);
@@ -52,6 +61,7 @@ export function GitHubSignIn({
       )}
       {mode === "device" && (
         <DeviceSignIn
+          start={start}
           onDone={done}
           onCancel={() => setMode("idle")}
           onError={(e) => {
@@ -71,10 +81,12 @@ export function GitHubSignIn({
 }
 
 function DeviceSignIn({
+  start,
   onDone,
   onCancel,
   onError,
 }: {
+  start?: () => Promise<Result<GitHubDeviceCode, CommandError>>;
   onDone: (a: GitHubAccount) => void;
   onCancel: () => void;
   onError: (message: string) => void;
@@ -84,16 +96,15 @@ function DeviceSignIn({
   const [copied, copy] = useCopy();
   const started = useRef(false);
   // Callbacks change on every render of the parent; the polling loop reads the latest.
-  const cb = useRef({ onDone, onError });
+  const cb = useRef({ onDone, onError, start });
   useEffect(() => {
-    cb.current = { onDone, onError };
+    cb.current = { onDone, onError, start };
   });
 
   useEffect(() => {
     if (started.current) return;
     started.current = true;
-    void commands
-      .githubSignInStart()
+    void (cb.current.start ?? commands.githubSignInStart)()
       .then((r) => {
         if (r.status === "error") {
           cb.current.onError(r.error.message);

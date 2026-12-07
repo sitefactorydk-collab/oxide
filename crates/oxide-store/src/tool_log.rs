@@ -22,6 +22,7 @@ fn kind_str(kind: ToolUsageKind) -> &'static str {
         ToolUsageKind::Chrome => "chrome",
         ToolUsageKind::Computer => "computer",
         ToolUsageKind::Generation => "generation",
+        ToolUsageKind::Report => "report",
     }
 }
 
@@ -42,6 +43,7 @@ fn parse_kind(s: &str) -> ToolUsageKind {
         "chrome" => ToolUsageKind::Chrome,
         "computer" => ToolUsageKind::Computer,
         "generation" => ToolUsageKind::Generation,
+        "report" => ToolUsageKind::Report,
         _ => ToolUsageKind::Connector,
     }
 }

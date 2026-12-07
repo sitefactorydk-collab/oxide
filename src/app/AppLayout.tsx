@@ -12,6 +12,8 @@ import { useMcpEvents } from "@/features/mcp/useMcpEvents";
 import { usePythonEvents } from "@/features/python/queries";
 import { useSandboxEvents } from "@/features/sandbox/queries";
 import { useScheduleEvents } from "@/features/scheduled/queries";
+import { ReportDialog } from "@/features/reports/ReportDialog";
+import { useReportDialog } from "@/features/reports/store";
 import { SearchDialog } from "@/features/search/SearchDialog";
 import { SettingsDialog } from "@/features/settings/SettingsDialog";
 import {
@@ -20,7 +22,7 @@ import {
   type SettingsLocationState,
 } from "@/features/settings/useOpenSettings";
 import { ShortcutsDialog } from "@/features/shortcuts/ShortcutsDialog";
-import { useDocumentLanguage } from "@/i18n";
+import { useDocumentLanguage, useT } from "@/i18n";
 import { useUi } from "@/stores/ui";
 import { PageRoutes } from "./PageRoutes";
 import { Sidebar } from "./shell/Sidebar";
@@ -36,6 +38,8 @@ export function AppLayout() {
   const location = useLocation();
   const navigate = useNavigate();
   const openSettings = useOpenSettings();
+  const openReport = useReportDialog((s) => s.openReport);
+  const t = useT();
   const sidebarOpen = useUi((s) => s.sidebarOpen);
   useGlobalShortcuts();
   useChatEvents();
@@ -77,8 +81,16 @@ export function AppLayout() {
       />
       <SearchDialog />
       <ShortcutsDialog />
+      <ReportDialog />
       <McpAskDialog />
-      <Toaster />
+      <Toaster
+        reportLabel={t("report.reportThis")}
+        onReport={(text) =>
+          openReport("bug", {
+            description: `I got this error in Oxide:\n\n> ${text}\n\nWhat I was doing: `,
+          })
+        }
+      />
     </div>
   );
 }

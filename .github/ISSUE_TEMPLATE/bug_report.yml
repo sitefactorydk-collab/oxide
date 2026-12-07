@@ -1,0 +1,55 @@
+name: Bug report
+description: Something in Oxide doesn't work as it should.
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. In Oxide you can also use
+        **Help → Report a bug…**, which attaches the version, system info and recent log
+        lines for you (you see everything before it's sent).
+
+        This issue is public: please leave out keys, file contents and other private
+        information.
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you saw. Quote error messages exactly.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      placeholder: |
+        1. …
+        2. …
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What you expected to happen instead.
+  - type: input
+    id: version
+    attributes:
+      label: Oxide version
+      description: Settings → About.
+      placeholder: "1.0.14"
+  - type: input
+    id: system
+    attributes:
+      label: Operating system
+      placeholder: "Windows 11"
+  - type: input
+    id: model
+    attributes:
+      label: Provider and model (if it's about a chat)
+      placeholder: "LM Studio · gemma-4-12b"
+  - type: textarea
+    id: logs
+    attributes:
+      label: Recent log lines (optional)
+      description: From `oxide.log` in Oxide's log folder (Settings → Data shows where it is). Check them for anything private first.
+      render: text

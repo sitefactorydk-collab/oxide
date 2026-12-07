@@ -14,6 +14,7 @@ import {
   Settings2,
   Shapes,
   Sparkles,
+  Bug,
   Wand2,
 } from "lucide-react";
 import { useState } from "react";
@@ -208,6 +209,19 @@ export function PlusMenu({
               <span>Save skills</span>
               <span className="text-xs leading-4 text-fg-subtle">
                 Models may create and change skills; each save asks you first
+              </span>
+            </span>
+          </MenuCheckboxItem>
+          <MenuCheckboxItem
+            checked={switches.reportsOn}
+            onCheckedChange={(v) => switches.toggleReports(v === true)}
+            onSelect={(e) => e.preventDefault()}
+          >
+            <Bug />
+            <span className="flex min-w-0 flex-col gap-0.5">
+              <span>Report bugs</span>
+              <span className="text-xs leading-4 text-fg-subtle">
+                Models may file bug reports about Oxide on GitHub; each one asks you first
               </span>
             </span>
           </MenuCheckboxItem>

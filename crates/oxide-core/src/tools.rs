@@ -36,6 +36,10 @@ pub struct ToolApprovalRequest {
     /// For `save_skill`: what would be written (the card shows it; it never offers "Allow
     /// always").
     pub skill: Option<crate::SkillSavePreview>,
+    /// For `report_issue` (Phase 31): the whole issue as it will be sent, the account and
+    /// similar issues (the card never offers "Allow always").
+    #[serde(default)]
+    pub report: Option<Box<crate::ReportCard>>,
     /// For computer use: the card that starts it in a chat, or one for an app.
     #[serde(default)]
     pub computer: Option<Box<crate::computer::ComputerApproval>>,
@@ -99,6 +103,9 @@ pub enum ToolUsageKind {
     Computer,
     /// `generate_image`, `generate_video`, `generate_music` (Phase 19).
     Generation,
+    /// `report_issue`: a bug report or feature request filed on GitHub (Phase 31; the label
+    /// is its title).
+    Report,
 }
 
 /// One tool call, logged per chat.

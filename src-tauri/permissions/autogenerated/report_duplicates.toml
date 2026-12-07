@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-report-duplicates"
+description = "Enables the report_duplicates command without any pre-configured scope."
+commands.allow = ["report_duplicates"]
+
+[[permission]]
+identifier = "deny-report-duplicates"
+description = "Denies the report_duplicates command without any pre-configured scope."
+commands.deny = ["report_duplicates"]

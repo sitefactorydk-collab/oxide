@@ -1,0 +1,30 @@
+name: Feature request
+description: Something you'd like Oxide to do.
+title: "[Feature]: "
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Before opening a new request, have a look at the open issues: if yours is already
+        there, a 👍 on it helps more than a second one. In Oxide, **Help → Request a feature…**
+        looks for similar issues for you.
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What you're trying to do, and what gets in the way today.
+    validations:
+      required: true
+  - type: textarea
+    id: wish
+    attributes:
+      label: What you'd like
+      description: How Oxide could behave instead.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why it helps
+      description: Who it helps and how often it comes up.

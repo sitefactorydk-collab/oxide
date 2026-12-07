@@ -58,8 +58,8 @@ describe("Scheduled tasks", () => {
       missed: "skip",
       enabled: true,
     });
-    // Saving skills is off for new tasks (it would wait for approval).
-    expect(saved?.tools?.disabledBuiltins).toEqual(["save_skill"]);
+    // Saving skills and filing reports are off for new tasks (they'd wait for approval).
+    expect(saved?.tools?.disabledBuiltins).toEqual(["save_skill", "report_issue"]);
     expect(saved?.model).toMatch(/^anthropic\//);
 
     expect(await screen.findByRole("heading", { name: "Inbox digest" })).toBeInTheDocument();

@@ -272,7 +272,8 @@ export function fakeGitHubCommands(): Pick<
       });
     },
     githubSignInPoll: (flow) => {
-      if (flow !== "flow-1") return fail("The sign-in expired. Start it again.");
+      if (flow !== "flow-1" && flow !== "flow-report")
+        return fail("The sign-in expired. Start it again.");
       g.polls += 1;
       if (g.polls <= g.pollsBeforeApproval) return ok({ account: null, interval: 0 });
       const account = fakeAccount("octo");

@@ -1,8 +1,10 @@
-import { MessageSquare, Search } from "lucide-react";
+import { Bug, Lightbulb, MessageSquare, Search } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
 import { useConversations, useSearch } from "@/features/chats/queries";
+import { useReportDialog } from "@/features/reports/store";
+import { useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
 import { useDebounced } from "@/lib/useDebounced";
@@ -14,6 +16,9 @@ interface Hit {
   snippet?: string;
   updatedAt: number;
 }
+
+/** Commands Ctrl+K offers beside chats: reporting a bug or asking for a feature (Phase 31). */
+const ACTION_WORDS = /\b(bug|report|feature|request|issue|feedback|fejl|rapport|ønske|funktion)/i;
 
 /** Ctrl/Cmd+K: full-text search over chat titles and message text. */
 export function SearchDialog() {
@@ -67,6 +72,14 @@ function SearchBody({ onDone }: { onDone: () => void }) {
   const [active, setActive] = useState(0);
   const query = useDebounced(q.trim(), 120);
   const search = useSearch(query);
+  const openReport = useReportDialog((s) => s.openReport);
+  const t = useT();
+  const actions = ACTION_WORDS.test(q)
+    ? [
+        { id: "bug" as const, label: t("report.title.bug"), Icon: Bug },
+        { id: "feature" as const, label: t("report.title.feature"), Icon: Lightbulb },
+      ]
+    : [];
 
   const hits = useMemo<Hit[]>(() => {
     if (!query) {
@@ -82,11 +95,19 @@ function SearchBody({ onDone }: { onDone: () => void }) {
     }));
   }, [query, conversations, search.data]);
 
-  const go = (hit: Hit | undefined) => {
+  const go = (i: number) => {
+    const action = actions[i];
+    if (action) {
+      onDone();
+      openReport(action.id);
+      return;
+    }
+    const hit = hits[i - actions.length];
     if (!hit) return;
     onDone();
     navigate(`/chat/${hit.id}`);
   };
+  const total = actions.length + hits.length;
 
   return (
     <>
@@ -103,13 +124,13 @@ function SearchBody({ onDone }: { onDone: () => void }) {
           onKeyDown={(e) => {
             if (e.key === "ArrowDown") {
               e.preventDefault();
-              setActive((i) => Math.min(hits.length - 1, i + 1));
+              setActive((i) => Math.min(total - 1, i + 1));
             } else if (e.key === "ArrowUp") {
               e.preventDefault();
               setActive((i) => Math.max(0, i - 1));
             } else if (e.key === "Enter") {
               e.preventDefault();
-              go(hits[active]);
+              go(active);
             }
           }}
           placeholder="Search chats…"
@@ -117,34 +138,55 @@ function SearchBody({ onDone }: { onDone: () => void }) {
         />
       </div>
       <ul role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
-        {!q.trim() && hits.length > 0 && (
-          <li className="px-2.5 pb-1 pt-1 text-xs font-medium text-fg-subtle">Recent</li>
-        )}
-        {hits.map((h, i) => (
-          <li key={h.id} role="option" aria-selected={i === active}>
+        {actions.map((a, i) => (
+          <li key={a.id} role="option" aria-selected={i === active}>
             <button
               type="button"
               onMouseMove={() => setActive(i)}
-              onClick={() => go(h)}
+              onClick={() => go(i)}
               className={cn(
-                "flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left",
+                "flex w-full items-center gap-3 rounded-lg px-2.5 py-2 text-left",
                 i === active && "bg-hover",
               )}
             >
-              <MessageSquare className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
-              <span className="min-w-0 flex-1">
-                <span className="block truncate text-md text-fg">{h.title}</span>
-                {h.snippet && (
-                  <span className="block truncate text-sm text-fg-muted">
-                    <Snippet text={h.snippet} />
-                  </span>
-                )}
-              </span>
-              <span className="shrink-0 text-xs text-fg-subtle">{formatRelative(h.updatedAt)}</span>
+              <a.Icon className="size-4 shrink-0 text-fg-subtle" />
+              <span className="text-md text-fg">{a.label}…</span>
             </button>
           </li>
         ))}
-        {hits.length === 0 && (query ? !search.isFetching : true) && (
+        {!q.trim() && hits.length > 0 && (
+          <li className="px-2.5 pb-1 pt-1 text-xs font-medium text-fg-subtle">Recent</li>
+        )}
+        {hits.map((h, k) => {
+          const i = k + actions.length;
+          return (
+            <li key={h.id} role="option" aria-selected={i === active}>
+              <button
+                type="button"
+                onMouseMove={() => setActive(i)}
+                onClick={() => go(i)}
+                className={cn(
+                  "flex w-full items-start gap-3 rounded-lg px-2.5 py-2 text-left",
+                  i === active && "bg-hover",
+                )}
+              >
+                <MessageSquare className="mt-0.5 size-4 shrink-0 text-fg-subtle" />
+                <span className="min-w-0 flex-1">
+                  <span className="block truncate text-md text-fg">{h.title}</span>
+                  {h.snippet && (
+                    <span className="block truncate text-sm text-fg-muted">
+                      <Snippet text={h.snippet} />
+                    </span>
+                  )}
+                </span>
+                <span className="shrink-0 text-xs text-fg-subtle">
+                  {formatRelative(h.updatedAt)}
+                </span>
+              </button>
+            </li>
+          );
+        })}
+        {hits.length === 0 && actions.length === 0 && (query ? !search.isFetching : true) && (
           <li className="px-3 py-8 text-center text-fg-muted">
             {query ? `No chats match “${q.trim()}”` : "No chats yet"}
           </li>

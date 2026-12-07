@@ -39,6 +39,10 @@ const TOOL_SWITCHES: Array<{
     setting: "computer",
   },
   { label: "Save skills (always waits for your approval)", builtins: ["save_skill"] },
+  {
+    label: "Report bugs to GitHub (always waits for your approval)",
+    builtins: ["report_issue"],
+  },
 ];
 
 const FREQUENCIES: Array<{ value: Frequency; label: string }> = [
@@ -123,7 +127,11 @@ function TaskForm({
   const [projectId, setProjectId] = useState<string | null>(task?.projectId ?? null);
   const [folders, setFolders] = useState<string[]>(task?.folders ?? []);
   const [tools, setTools] = useState<ChatTools>(
-    task?.tools ?? { disabledServers: [], disabledTools: [], disabledBuiltins: ["save_skill"] },
+    task?.tools ?? {
+      disabledServers: [],
+      disabledTools: [],
+      disabledBuiltins: ["save_skill", "report_issue"],
+    },
   );
   const [thinking, setThinking] = useState(task?.thinking ?? false);
   const [approval, setApproval] = useState(task?.approval ?? "ask");

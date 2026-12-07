@@ -36,6 +36,7 @@ pub mod memory;
 mod permissions;
 pub mod plugins;
 mod registry;
+pub mod reports;
 pub mod sampling;
 pub mod scheduler;
 pub mod skills;
@@ -55,6 +56,7 @@ pub use context::{
 pub use error::AgentError;
 pub use generation::Generation;
 pub use registry::{Connector, ModelRegistry};
+pub use reports::Reports;
 pub use sampling::run_sampling;
 pub use scheduler::{Scheduler, SchedulerSink};
 pub use skills::Skills;

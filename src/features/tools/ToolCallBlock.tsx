@@ -1,6 +1,7 @@
 import {
   AlertTriangle,
   Box,
+  Bug,
   Braces,
   ChevronRight,
   Compass,
@@ -27,6 +28,7 @@ import { useParams } from "react-router";
 import type { ApprovalDecision, ContentBlock, ToolApprovalRequest } from "@/bindings";
 import { ArtifactCard } from "@/features/artifacts/ArtifactCard";
 import { ComputerApprovalCard } from "@/features/computer/ComputerApprovalCard";
+import { FiledReportLink, ReportApprovalCard } from "@/features/reports/ReportApprovalCard";
 import { SkillSaveDetails } from "@/features/extensions/SkillSavePreview";
 import { useSkillFocus } from "@/features/extensions/store";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
@@ -97,7 +99,9 @@ export function KindIcon({
                                   : call.tool === "generate_music"
                                     ? Music
                                     : ImageIcon
-                                : Plug;
+                                : kind === "report"
+                                  ? Bug
+                                  : Plug;
   return <Icon aria-hidden className={cn("shrink-0", className)} />;
 }
 
@@ -229,6 +233,7 @@ function ArtifactLink({ id, title, version }: { id: string; title: string; versi
 
 /** The approval card for a call: computer use has its own. */
 export function ApprovalCard({ request }: { request: ToolApprovalRequest }) {
+  if (request.report) return <ReportApprovalCard request={request} card={request.report} />;
   return request.computer ? (
     <ComputerApprovalCard request={request} computer={request.computer} />
   ) : (
@@ -506,6 +511,7 @@ function ToolLine({ call }: { call: ToolCallView }) {
         call.tool === "save_skill" &&
         call.status === "done" &&
         !call.isError && <SavedSkillLink folder={savedSkillFolder(call.inputJson)} />}
+      {toolKind(call) === "report" && <FiledReportLink call={call} />}
       {waiting && call.approval && <ApprovalCard request={call.approval} />}
     </div>
   );

@@ -424,6 +424,7 @@ export type ToolKind =
   | "chrome"
   | "computer"
   | "generation"
+  | "report"
   | "connector";
 
 export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind {
@@ -444,6 +445,7 @@ export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind 
   if (isChromeCall(call)) return "chrome";
   if (call.server === "computer" && call.tool === "computer") return "computer";
   if (isGenerationCall(call)) return "generation";
+  if (call.server === null && call.tool === "report_issue") return "report";
   return "connector";
 }
 
@@ -511,6 +513,17 @@ export function callHeadline(call: ToolCallView): { action: string; detail: stri
       const [doing, did] = GENERATION_TOOL_VERBS[call.tool] ?? ["Generating", "Generated"];
       return { action: busy ? doing : did, detail };
     }
+    case "report": {
+      if (busy) {
+        return {
+          action: call.status === "awaitingApproval" ? "Report to send" : "Filing report",
+          detail,
+        };
+      }
+      if (call.status === "error") return { action: "Report not sent", detail };
+      const n = filedNumber(call);
+      return { action: n ? `Filed report #${n}` : "Report", detail };
+    }
     case "connector": {
       const name = call.title ?? call.tool;
       return { action: call.server ? `${name}` : name, detail };
@@ -575,7 +588,9 @@ export function usageRows(usage: ToolUsage[]): UsageRow[] {
                                 ? "Computer"
                                 : u.kind === "generation"
                                   ? "Generated media"
-                                  : (u.server ?? "Connector");
+                                  : u.kind === "report"
+                                    ? "Reports"
+                                    : (u.server ?? "Connector");
     const row = rows.get(key) ?? {
       key,
       kind: u.kind,
@@ -678,4 +693,26 @@ export function computerDetail(json: string): string {
       return at ? `at ${at}` : "";
     }
   }
+}
+
+/** The issue number a `report_issue` call filed (“Filed bug report #42 on …”), if any. */
+export function filedNumber(call: Pick<ToolCallView, "result" | "isError">): number | null {
+  if (call.isError || !call.result) return null;
+  for (const b of call.result) {
+    if (b.type !== "text") continue;
+    const m = /^Filed (?:bug report|feature request) #(\d+)/.exec(b.text);
+    if (m?.[1]) return Number(m[1]);
+  }
+  return null;
+}
+
+/** The issue link in a `report_issue` call's result, if it filed one. */
+export function filedUrl(call: Pick<ToolCallView, "result" | "isError">): string | null {
+  if (filedNumber(call) === null || !call.result) return null;
+  for (const b of call.result) {
+    if (b.type !== "text") continue;
+    const m = /(https:\/\/github\.com\/\S+\/issues\/\d+)/.exec(b.text);
+    if (m?.[1]) return m[1];
+  }
+  return null;
 }

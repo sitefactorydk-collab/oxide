@@ -38,6 +38,7 @@ Double-click these in File Explorer. Each writes logs to `logs\` (git-ignored), 
 | `phase28c.cmd` | Phase 28c (plugin bundles and marketplaces, Claude Code format): stops a running dev app, bindings (diff in `phase28c-bindings.diff`), checks, commit by file name with `logs\commit-msg-phase28c.txt` when green, then starts the app | `phase28c-prep*`, `check*`, `commit*`, `dev.log` |
 | `phase29.cmd` | Phase 29 (Utility Apps on GitHub): stops a running dev app, bindings (diff in `phase29-bindings.diff`), checks, commit by file name with `logs\commit-msg-phase29.txt` when green, then starts the app | `phase29-prep*`, `check*`, `commit*`, `dev.log` |
 | `phase30.cmd` | Phase 30 (messages while the AI is working): stops a running dev app, bindings (diff in `phase30-bindings.diff`), checks, commit by file name with `logs\commit-msg-phase30.txt` when green, then starts the app | `phase30-prep*`, `check*`, `commit*`, `dev.log` |
+| `phase31.cmd` | Phase 31 (bug reports and feature requests): stops a running dev app, bindings (diff in `phase31-bindings.diff`), checks, commit by file name with `logs\commit-msg-phase31.txt` when green, then starts the app | `phase31-prep*`, `check*`, `commit*`, `dev.log` |
 | `push.cmd` | `git push` in a console, so Git Credential Manager can sign in | (console) |
 | `phase0-finish.cmd` | Re-resolves deps, runs checks, commits Phase 0 when green, starts the app | `deps*`, `check*`, `commit*`, `dev.log` |
 

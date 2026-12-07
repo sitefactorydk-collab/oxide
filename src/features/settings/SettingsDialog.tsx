@@ -1,4 +1,5 @@
 import { PermissionsSection } from "@/features/tools/PermissionsSection";
+import { MyReports, ReportButtons } from "@/features/reports/MyReports";
 import { WebSearchSection } from "@/features/tools/WebSearchSection";
 import { MemorySection } from "@/features/memory/MemorySection";
 import { DesktopSection } from "@/features/desktop/DesktopSection";
@@ -442,6 +443,10 @@ function AboutSection() {
           (ISC). Syntax highlighting: Shiki (MIT).
         </p>
         <UpdatesCard />
+        <div className="mt-6 flex flex-col gap-4">
+          <ReportButtons />
+          <MyReports />
+        </div>
         {import.meta.env.DEV && <DemoChatButton />}
       </div>
     </div>

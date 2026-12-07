@@ -31,6 +31,7 @@ pub mod provider;
 pub mod python;
 pub mod redact;
 pub mod registry;
+pub mod report;
 pub mod sandbox;
 pub mod schedule;
 pub mod settings;
@@ -118,6 +119,11 @@ pub use registry::{
     CatalogueItem, CatalogueNote, CataloguePage, RegistryAdd, RegistryConnector, RegistryField,
     RegistryFieldTarget, RegistryOption, RegistryOptionKind, RegistryPlan, RegistryRef,
     RegistryServer, RegistryUpdate,
+};
+pub use report::{
+    ISSUES_REPO, REPORT_ISSUE, REPORT_SCOPES, ReportCard, ReportCardOutcome, ReportContext,
+    ReportDraft, ReportDuplicate, ReportDuplicates, ReportKind, ReportStatus, ReportWriteUp,
+    SentReport,
 };
 pub use sandbox::{
     ChatSandbox, DockerState, DockerStatus, SandboxChange, SandboxCommand, SandboxFile,

@@ -41,6 +41,14 @@ before.
      `APPLE_ID`, `APPLE_PASSWORD` (an app-specific password), `APPLE_TEAM_ID`. Needs a paid Apple
      Developer account.
 
+4. **Issue labels and templates** (Phase 31). Oxide's in-app reports ask for the labels `bug`
+   or `enhancement`, plus `from-oxide`. GitHub makes `bug` and `enhancement` with a new
+   repository; create `from-oxide` once (Issues → Labels → New label, e.g. colour `#c2410c`,
+   description “Sent from Oxide's report dialog”). Labels from people without write access are
+   dropped by GitHub, so every report also says its kind in its footer. The forms people see on
+   github.com are `.github/ISSUE_TEMPLATE/` (bug report, feature request, a link for security
+   problems). A fork sets `OXIDE_ISSUES_REPO=owner/repo` when building to send reports to itself.
+
 ## Making a release
 
 1. Raise the version in `src-tauri/tauri.conf.json`, `package.json` and the workspace

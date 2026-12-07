@@ -38,8 +38,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         apps, artifacts, attachments, browser, builder, bundles, catalogue, chats, chrome,
         computer, data, desktop, extensions, generation, github, insights, mcp, memory, models,
-        plugins, projects, providers, python, sandbox, schedule, settings, system, tools, updates,
-        workspace,
+        plugins, projects, providers, python, reports, sandbox, schedule, settings, system, tools,
+        updates, workspace,
     };
     Builder::<tauri::Wry>::new()
         .events(collect_events![
@@ -190,6 +190,21 @@ fn specta_builder() -> Builder<tauri::Wry> {
             github::github_push,
             github::github_pull,
             github::github_import,
+            // Bug reports and feature requests (Phase 31)
+            reports::report_context,
+            reports::report_target,
+            reports::report_preview,
+            reports::report_draft,
+            reports::report_duplicates,
+            reports::report_send,
+            reports::report_upvote,
+            reports::report_comment,
+            reports::report_list,
+            reports::report_status,
+            reports::report_open_url,
+            reports::report_sign_in_start,
+            reports::report_card_outcome,
+            reports::report_card_options,
             // Tool loop
             tools::answer_tool_approval,
             tools::pending_tool_approvals,

@@ -2,8 +2,17 @@ import { X } from "lucide-react";
 import { useToasts } from "@/lib/toast";
 import { cn } from "@/lib/cn";
 
-/** Renders `toast()` messages. Mounted once in the app layout. */
-export function Toaster() {
+/**
+ * Renders `toast()` messages. Mounted once in the app layout. Error toasts offer
+ * `reportLabel` (“Report this”), which calls `onReport` with the error's text.
+ */
+export function Toaster({
+  onReport,
+  reportLabel = "Report this",
+}: {
+  onReport?: (text: string) => void;
+  reportLabel?: string;
+} = {}) {
   const toasts = useToasts((s) => s.toasts);
   const dismiss = useToasts((s) => s.dismiss);
   return (
@@ -21,6 +30,18 @@ export function Toaster() {
           )}
         >
           <span className="min-w-0 flex-1 break-words">{t.text}</span>
+          {t.tone === "error" && onReport && (
+            <button
+              type="button"
+              onClick={() => {
+                dismiss(t.id);
+                onReport(t.text);
+              }}
+              className="shrink-0 rounded-md px-2 py-1 text-sm text-accent hover:bg-hover"
+            >
+              {reportLabel}
+            </button>
+          )}
           <button
             type="button"
             aria-label="Dismiss"
