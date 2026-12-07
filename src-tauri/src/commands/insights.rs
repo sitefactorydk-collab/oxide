@@ -71,7 +71,7 @@ pub fn app_metrics() -> AppMetrics {
 }
 
 /// Turns a recording from the composer's microphone into text, with the endpoint and model
-/// set in Settings → Voice. `audio` is base64.
+/// set in Settings → Models → Voice. `audio` is base64.
 #[tauri::command]
 #[specta::specta]
 pub async fn transcribe_audio(
@@ -82,7 +82,7 @@ pub async fn transcribe_audio(
     let settings = state.store.app_settings().await?.dictation;
     let Some(provider_id) = settings.provider_id.clone() else {
         return Err(CommandError::Invalid(
-            "Dictation isn't set up yet: pick an endpoint in Settings → Voice.".into(),
+            "Dictation isn't set up yet: pick an endpoint in Settings → Models → Voice.".into(),
         ));
     };
     if audio.len() > oxide_llm::transcribe::MAX_AUDIO_BYTES * 4 / 3 + 16 {

@@ -611,7 +611,7 @@ export interface CrawlResult {
 }
 
 export const web = {
-  /** Searches the web with the search service set in Settings → Tools. */
+  /** Searches the web with the search service set in Settings → Capabilities → Web search. */
   search(query: string, o: { count?: number; signal?: AbortSignal } = {}): Promise<SearchHit[]> {
     return call("web.search", { query, count: o.count }, { signal: o.signal });
   },

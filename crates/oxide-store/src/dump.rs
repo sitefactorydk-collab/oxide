@@ -1,4 +1,4 @@
-//! Whole-database reads for Settings → Data: every table as JSON rows ("Export all") and the
+//! Whole-database reads for Settings → Data & privacy: every table as JSON rows ("Export all") and the
 //! ids "Delete all" needs before it removes the files.
 
 use serde_json::{Map, Value};

@@ -49,7 +49,7 @@ pub async fn transcribe(
     if endpoint.kind == ProviderKind::Anthropic {
         return Err(LlmError::Invalid(
             "Anthropic's API doesn't turn speech into text; pick an OpenAI-compatible endpoint \
-             in Settings → Voice"
+             in Settings → Models → Voice"
                 .into(),
         ));
     }

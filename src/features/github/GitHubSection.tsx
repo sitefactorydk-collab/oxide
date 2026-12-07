@@ -8,7 +8,7 @@ import { AccountAvatar } from "./AccountAvatar";
 import { useGitHubAccounts, useSignOut } from "./queries";
 import { GitHubSignIn } from "./SignIn";
 
-/** Settings → GitHub: the signed-in accounts, signing in and out (Phase 29). */
+/** Settings → Accounts → GitHub: the signed-in accounts, signing in and out (Phase 29). */
 export function GitHubSection() {
   const { data: accounts, isPending } = useGitHubAccounts();
   const [adding, setAdding] = useState(false);

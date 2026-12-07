@@ -1,4 +1,4 @@
-//! Desktop extensions (`.mcpb`) and skills: Settings → Extensions and Settings → Skills.
+//! Desktop extensions (`.mcpb`) and skills, listed on the Plugins page.
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;

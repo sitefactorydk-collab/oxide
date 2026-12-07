@@ -16,7 +16,7 @@ import {
   useStartPairing,
 } from "./queries";
 
-/** Settings → Chrome: the extension, pairing, and how models may use the user's Chrome. */
+/** Settings → Capabilities → Chrome: the extension, pairing, and how models may use the user's Chrome. */
 export function ChromeSection() {
   const { data } = useSettings();
   const chrome = (data ?? DEFAULT_SETTINGS).chrome;

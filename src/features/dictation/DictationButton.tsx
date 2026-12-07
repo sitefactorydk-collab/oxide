@@ -10,7 +10,7 @@ import { useDictation } from "./useDictation";
 /**
  * The composer's microphone (Phase 18): click to record, click again to stop; the speech is
  * turned into text and added to the message. Hidden when dictation is switched off in
- * Settings → Voice; opens Voice when no endpoint is set up yet.
+ * Settings → Models → Voice; opens Voice when no endpoint is set up yet.
  */
 export function DictationButton({ onText }: { onText: (text: string) => void }) {
   const { data: settings } = useSettings();

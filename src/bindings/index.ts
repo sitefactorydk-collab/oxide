@@ -1978,7 +1978,7 @@ async computerStopAll() : Promise<Result<string[], CommandError>> {
 },
 /**
  * Measures how a model points at things on screenshots and saves the correction (Settings
- * → Computer use). Takes as long as two short replies of that model.
+ * → Capabilities → Computer use). Takes as long as two short replies of that model.
  */
 async computerCalibrate(model: string) : Promise<Result<PointerCalibration, CommandError>> {
     try {
@@ -2099,7 +2099,7 @@ async appMetrics() : Promise<AppMetrics> {
 },
 /**
  * Turns a recording from the composer's microphone into text, with the endpoint and model
- * set in Settings → Voice. `audio` is base64.
+ * set in Settings → Models → Voice. `audio` is base64.
  */
 async transcribeAudio(audio: string, mime: string) : Promise<Result<string, CommandError>> {
     try {
@@ -2132,7 +2132,7 @@ async setGenerationKey(kind: GenerationKind, key: string | null) : Promise<Resul
 }
 },
 /**
- * Test in Settings → Media generation: reaches the endpoint and looks for the model in its list.
+ * Test in Settings → Models → Media generation: reaches the endpoint and looks for the model in its list.
  */
 async testGeneration(kind: GenerationKind, endpoint: GenerationEndpoint) : Promise<Result<GenerationTest, CommandError>> {
     try {
@@ -3020,11 +3020,11 @@ export type AppErrorCode =
 export type AppFile = { path: string; content: string }
 /**
  * A per-app override of a generation endpoint. Empty fields use the global default
- * (Settings → Media generation): only the model, only a custom URL, or both can be set.
+ * (Settings → Models → Media generation): only the model, only a custom URL, or both can be set.
  */
 export type AppGenerationOverride = { 
 /**
- * An endpoint from Settings → Providers.
+ * An endpoint from Settings → Models → Providers.
  */
 providerId: string | null; 
 /**
@@ -3122,11 +3122,11 @@ storageBytes: number }
 export type AppPreviewRequest = { requestId: string; appId: string; kind: PreviewRequestKind }
 export type AppSettings = { profile: ProfileSettings; appearance: AppearanceSettings; models: ModelSettings; tools: ToolSettings; webSearch: WebSearchSettings; projects: ProjectSettings; memory: MemorySettings; desktop: DesktopSettings; shell: ShellSettings; python: PythonSettings; sandbox: SandboxSettings; browser: BrowserSettings; 
 /**
- * Settings → Chrome (the extension and its bridge).
+ * Settings → Capabilities → Chrome (the extension and its bridge).
  */
 chrome: ChromeSettings; 
 /**
- * Settings → Computer use.
+ * Settings → Capabilities → Computer use.
  */
 computer: ComputerSettings; 
 /**
@@ -3138,11 +3138,11 @@ context: ContextSettings;
  */
 updates: UpdateSettings; 
 /**
- * Settings → Voice (dictation).
+ * Settings → Models → Voice (dictation).
  */
 dictation: DictationSettings; 
 /**
- * Settings → Media generation (Phase 19).
+ * Settings → Models → Media generation (Phase 19).
  */
 generation: GenerationSettings }
 export type AppearanceSettings = { theme: ThemePref; chatFont: ChatFont; language: UiLanguage; 
@@ -3358,7 +3358,7 @@ image: string | null }
  */
 export type BrowserLive = BrowserFrame
 /**
- * Settings → Browser. Off by default: it installs extra packages and a browser.
+ * Settings → Capabilities → Browser. Off by default: it installs extra packages and a browser.
  */
 export type BrowserSettings = { 
 /**
@@ -3707,7 +3707,7 @@ export type CheckpointKind =
  */
 export type ChromeChanged = ChromeStatus
 /**
- * Settings → Chrome. Off by default: while on, Oxide listens for its extension. Once a
+ * Settings → Capabilities → Chrome. Off by default: while on, Oxide listens for its extension. Once a
  * Chrome is paired, nothing asks unless the user switches asking on.
  */
 export type ChromeSettings = { 
@@ -3734,7 +3734,7 @@ closeTabs: boolean }
  */
 export type ChromeStatus = { 
 /**
- * Settings → Chrome is on.
+ * Settings → Capabilities → Chrome is on.
  */
 enabled: boolean; 
 /**
@@ -3908,7 +3908,7 @@ id: string;
  */
 name: string; x: number; y: number; width: number; height: number; scaleFactor: number; primary: boolean }
 /**
- * How one model sees the screen (Settings → Computer use → Models).
+ * How one model sees the screen (Settings → Capabilities → Computer use → Models).
  */
 export type ComputerModelSettings = { 
 /**
@@ -3924,7 +3924,7 @@ grid: boolean;
  */
 calibration: PointerCalibration | null }
 /**
- * Settings → Computer use. Off by default: while on, models in a chat may ask to control
+ * Settings → Capabilities → Computer use. Off by default: while on, models in a chat may ask to control
  * the computer (each chat asks first, and each app it uses asks too).
  */
 export type ComputerSettings = { enabled: boolean; 
@@ -3950,7 +3950,7 @@ alwaysAllowedApps: ComputerApp[];
  */
 models: ComputerModelSettings[] }
 /**
- * Settings → Computer use.
+ * Settings → Capabilities → Computer use.
  */
 export type ComputerStatus = { 
 /**
@@ -4123,7 +4123,7 @@ bytes: number;
  */
 skipped: string[] }
 /**
- * Where Oxide keeps its files (Settings → Data).
+ * Where Oxide keeps its files (Settings → Data & privacy).
  */
 export type DataLocations = { 
 /**
@@ -4169,7 +4169,7 @@ export type DesktopAction =
  */
 export type DesktopRequest = DesktopAction
 /**
- * Tray, quick entry, start at login and notifications (Settings → Desktop).
+ * Tray, quick entry, start at login and notifications (Settings → Desktop app).
  */
 export type DesktopSettings = { 
 /**
@@ -4193,7 +4193,7 @@ launchAtLogin: boolean;
  */
 notifications: boolean }
 /**
- * What Settings → Desktop shows besides the saved settings.
+ * What Settings → Desktop app shows besides the saved settings.
  */
 export type DesktopStatus = { shortcut: ShortcutStatus; 
 /**
@@ -4209,7 +4209,7 @@ deepLinkScheme: string;
  */
 devBuild: boolean }
 /**
- * Settings → Voice: dictation in the composer through an OpenAI-compatible
+ * Settings → Models → Voice: dictation in the composer through an OpenAI-compatible
  * `/audio/transcriptions` endpoint (Phase 18).
  */
 export type DictationSettings = { 
@@ -4247,7 +4247,7 @@ export type DockerState =
  */
 "stopped" | "ready"
 /**
- * Docker and the sandbox's images (Settings → Sandbox).
+ * Docker and the sandbox's images (Settings → Capabilities → Sandbox).
  */
 export type DockerStatus = { state: DockerState; 
 /**
@@ -4465,12 +4465,12 @@ thinking: boolean;
  */
 effort: Effort | null }
 /**
- * Where one kind of generation goes: a model on an endpoint from Settings → Providers, or on
+ * Where one kind of generation goes: a model on an endpoint from Settings → Models → Providers, or on
  * a custom base URL (which wins when both are set).
  */
 export type GenerationEndpoint = { 
 /**
- * An endpoint from Settings → Providers (its URL and key are used).
+ * An endpoint from Settings → Models → Providers (its URL and key are used).
  */
 providerId: string | null; 
 /**
@@ -4486,7 +4486,7 @@ model: string }
  */
 export type GenerationKind = "image" | "video" | "music"
 /**
- * Settings → Media generation. (Entries saved by earlier builds — `text`, `audio`, `voice`,
+ * Settings → Models → Media generation. (Entries saved by earlier builds — `text`, `audio`, `voice`,
  * `audioFormat` — are ignored.)
  */
 export type GenerationSettings = { image: GenerationEndpoint; video: GenerationEndpoint; 
@@ -4495,7 +4495,7 @@ export type GenerationSettings = { image: GenerationEndpoint; video: GenerationE
  */
 music: GenerationEndpoint }
 /**
- * The result of Test in Settings → Media generation.
+ * The result of Test in Settings → Models → Media generation.
  */
 export type GenerationTest = { ok: boolean; message: string }
 /**
@@ -5665,7 +5665,7 @@ export type PythonState =
  */
 "failed"
 /**
- * The managed Python environment, as Settings → Advanced shows it. Also sent as the
+ * The managed Python environment, as Settings → Developer → Managed Python shows it. Also sent as the
  * `pythonChanged` event while it installs.
  */
 export type PythonStatus = { state: PythonState; 
@@ -6155,7 +6155,7 @@ role: string; present: boolean; sizeBytes: number | null }
  */
 export type SandboxListing = { path: string; entries: SandboxFile[]; truncated: boolean }
 /**
- * Settings → Sandbox. Off by default: it needs Docker.
+ * Settings → Capabilities → Sandbox. Off by default: it needs Docker.
  */
 export type SandboxSettings = { 
 /**
@@ -6984,7 +6984,7 @@ export type WebSearchProvider =
  */
 "none" | "brave" | "tavily" | "searxng"
 /**
- * Web search (Settings → Web search). API keys live in the keychain.
+ * Web search (Settings → Capabilities → Web search). API keys live in the keychain.
  */
 export type WebSearchSettings = { provider: WebSearchProvider; 
 /**
@@ -7000,7 +7000,7 @@ anthropicNative: boolean;
  */
 maxResults: number }
 /**
- * The result of "Test" in Settings → Web search.
+ * The result of "Test" in Settings → Capabilities → Web search.
  */
 export type WebSearchTest = { ok: boolean; message: string; 
 /**

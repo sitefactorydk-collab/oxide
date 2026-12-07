@@ -387,7 +387,7 @@ impl Tools {
         self.builder.as_ref()
     }
 
-    /// Gives models the generation tools (for the kinds set up in Settings → Media generation).
+    /// Gives models the generation tools (for the kinds set up in Settings → Models → Media generation).
     pub fn with_generation(mut self, generation: crate::generation::Generation) -> Self {
         self.generation = Some(generation);
         self
@@ -438,7 +438,7 @@ impl Tools {
         self.chrome.as_ref()
     }
 
-    /// Gives models the `computer` tool (when Settings → Computer use is on).
+    /// Gives models the `computer` tool (when Settings → Capabilities → Computer use is on).
     pub fn with_computer(mut self, computer: crate::computer::ComputerUse) -> Self {
         self.computer = Some(computer);
         self

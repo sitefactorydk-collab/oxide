@@ -1,4 +1,4 @@
-//! The Docker sandbox (Phase 12b): Settings → Sandbox and the session panel's Sandbox tab.
+//! The Docker sandbox (Phase 12b): Settings → Capabilities → Sandbox and the session panel's Sandbox tab.
 
 use oxide_core::{ChatSandbox, DockerStatus, SandboxListing};
 use oxide_sandbox::SandboxError;

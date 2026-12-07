@@ -129,8 +129,8 @@ function SettingsBody({ app, onDone }: { app: UtilityApp; onDone: () => void }) 
               ))}
             </select>
             <p className="text-sm text-fg-subtle">
-              A chat model from Settings → Providers and Models. Default: the one the app names,
-              else the first available.
+              A chat model from Settings → Models → Providers and Models. Default: the one the app
+              names, else the first available.
             </p>
           </section>
         )}
@@ -299,7 +299,7 @@ function GenerationOverride({
     <section className="flex flex-col gap-2">
       <h3 className="font-medium text-fg">{label}</h3>
       <p className="text-sm text-fg-subtle">
-        Empty fields use the default in Settings → Media generation
+        Empty fields use the default in Settings → Models → Media generation
         {manifestModel ? ` (the app suggests ${manifestModel})` : ""}.
       </p>
       <div className="grid grid-cols-2 gap-2">

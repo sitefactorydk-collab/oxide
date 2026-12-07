@@ -1,4 +1,4 @@
-//! Settings → Data: where Oxide keeps its files, "Export all" and "Delete all" (Phase 17).
+//! Settings → Data & privacy: where Oxide keeps its files, "Export all" and "Delete all" (Phase 17).
 
 use std::sync::Mutex;
 

@@ -66,7 +66,7 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 **Share.**
 - Clone any app (built-in ones too) to change it.
 - Export an app as a single `.oxideapp` file and import it on another computer. Its capabilities are shown before it installs.
-- **GitHub.** The builder's **GitHub** panel keeps an app in a repository: sign in (Settings → GitHub), create a repository or link one, see the changed files with their diffs, and **Push changes to GitHub** with a message made from the builder's checkpoints. Changes made on GitHub come back with **Pull** as a checkpoint you can restore. **Import → Import from GitHub** installs an app from a repository (public ones need no sign-in). There is no git on your computer: Oxide uses GitHub's API, never force-pushes, and only pushes or pulls when you click.
+- **GitHub.** The builder's **GitHub** panel keeps an app in a repository: sign in (Settings → Accounts → GitHub), create a repository or link one, see the changed files with their diffs, and **Push changes to GitHub** with a message made from the builder's checkpoints. Changes made on GitHub come back with **Pull** as a checkpoint you can restore. **Import → Import from GitHub** installs an app from a repository (public ones need no sign-in). There is no git on your computer: Oxide uses GitHub's API, never force-pushes, and only pushes or pulls when you click.
 
 ## Local models, first-class
 
@@ -119,7 +119,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Edit blocks: models change existing files (and artifacts, and apps in the builder) by replacing exact passages, so only those parts change, with a red/green diff in the chat. A whole-file rewrite is the fallback.
 - A task list, and a session panel showing progress and what the chat used.
 - Managed Python (`uv`, installed on first use), shell commands (off by default), and a Docker sandbox per chat.
-- A browser agent (Browser-Use) and a Chrome extension that lets Oxide act in your own browser. The tabs Oxide opens close when its reply ends (Settings → Chrome); your own tabs stay. Cookie and consent banners are hidden while Oxide works in a page (add your own rules in the extension's popup), and a link it can't click is opened by its address.
+- A browser agent (Browser-Use) and a Chrome extension that lets Oxide act in your own browser. The tabs Oxide opens close when its reply ends (Settings → Capabilities → Chrome); your own tabs stay. Cookie and consent banners are hidden while Oxide works in a page (add your own rules in the extension's popup), and a link it can't click is opened by its address.
 - Computer use: screenshots, mouse and keyboard, with a visible stop bar and Ctrl+Alt+Esc. Windows only for now.
 - Scheduled tasks that run while Oxide sits in the tray.
 
@@ -155,9 +155,9 @@ The installers aren't code-signed:
 - **Windows:** SmartScreen warns. Choose **More info → Run anyway**.
 - **macOS:** right-click the app → **Open** the first time.
 
-Then add a provider and its API key in **Settings → Providers**. Local servers such as LM Studio need no key.
+Then add a provider and its API key in **Settings → Models → Providers**. Local servers such as LM Studio need no key.
 
-The Chrome extension comes with every installer; **Settings → Chrome** shows its folder and how to load it. It is also attached to each release as a zip.
+The Chrome extension comes with every installer; **Settings → Capabilities → Chrome** shows its folder and how to load it. It is also attached to each release as a zip.
 
 ## Build from source
 

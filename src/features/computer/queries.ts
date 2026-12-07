@@ -9,7 +9,7 @@ export const computerKeys = {
   activity: ["computer", "activity"] as const,
 };
 
-/** Settings → Computer use: whether it works here, the screens, the panic shortcut. */
+/** Settings → Capabilities → Computer use: whether it works here, the screens, the panic shortcut. */
 export function useComputerStatus() {
   return useQuery({
     queryKey: computerKeys.status,
@@ -53,7 +53,7 @@ export function useStopComputer() {
   });
 }
 
-/** Measures how a model points (Settings → Computer use → Models); saves the correction. */
+/** Measures how a model points (Settings → Capabilities → Computer use → Models); saves the correction. */
 export function useCalibrate() {
   const qc = useQueryClient();
   return useMutation({

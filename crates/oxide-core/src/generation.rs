@@ -1,9 +1,9 @@
 //! Media generation endpoints (Phase 19): the global defaults for image, video and music
-//! generation in Settings → Media generation, and the chat tools that use them. Text comes
-//! from the chat models in Settings → Providers and Models.
+//! generation in Settings → Models → Media generation, and the chat tools that use them. Text comes
+//! from the chat models in Settings → Models → Providers and Models.
 //!
 //! Every generation endpoint speaks the OpenAI-compatible API. An endpoint is either one of
-//! the endpoints in Settings → Providers, or a custom base URL; a key kept in the keychain
+//! the endpoints in Settings → Models → Providers, or a custom base URL; a key kept in the keychain
 //! under [`GenerationKind::secret_name`] overrides the endpoint's own key.
 
 use serde::{Deserialize, Serialize};
@@ -72,12 +72,12 @@ impl GenerationKind {
     }
 }
 
-/// Where one kind of generation goes: a model on an endpoint from Settings → Providers, or on
+/// Where one kind of generation goes: a model on an endpoint from Settings → Models → Providers, or on
 /// a custom base URL (which wins when both are set).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct GenerationEndpoint {
-    /// An endpoint from Settings → Providers (its URL and key are used).
+    /// An endpoint from Settings → Models → Providers (its URL and key are used).
     pub provider_id: Option<String>,
     /// A custom OpenAI-compatible base URL (`https://…/v1`); empty uses the provider's.
     pub base_url: String,
@@ -117,7 +117,7 @@ impl GenerationEndpoint {
     }
 }
 
-/// Settings → Media generation. (Entries saved by earlier builds — `text`, `audio`, `voice`,
+/// Settings → Models → Media generation. (Entries saved by earlier builds — `text`, `audio`, `voice`,
 /// `audioFormat` — are ignored.)
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -155,7 +155,7 @@ impl GenerationSettings {
     }
 }
 
-/// The result of Test in Settings → Media generation.
+/// The result of Test in Settings → Models → Media generation.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct GenerationTest {

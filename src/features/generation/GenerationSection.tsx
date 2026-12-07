@@ -68,7 +68,7 @@ function useGenerationKeys() {
   });
 }
 
-/** Settings → Media generation: an endpoint and model per kind of generation. */
+/** Settings → Models → Media generation: an endpoint and model per kind of generation. */
 export function GenerationSection() {
   const { data } = useSettings();
   const g = (data ?? DEFAULT_SETTINGS).generation;
@@ -77,9 +77,9 @@ export function GenerationSection() {
     <div className="flex max-w-2xl flex-col gap-3">
       <p className="text-sm text-fg-subtle">
         Every endpoint here speaks the OpenAI-compatible API: OpenAI, Gemini’s and Groq’s compatible
-        endpoints, LM Studio, LocalAI, vLLM and other servers. Pick one from Settings → Providers or
-        give a URL. Generating costs money, so each chat asks before it runs a generation tool. Text
-        comes from the chat’s own model (Providers and Models).
+        endpoints, LM Studio, LocalAI, vLLM and other servers. Pick one from Settings → Models →
+        Providers or give a URL. Generating costs money, so each chat asks before it runs a
+        generation tool. Text comes from the chat’s own model (Providers and Models).
       </p>
       {GROUPS.map((group) => (
         <GroupCard
@@ -196,7 +196,7 @@ function GroupForm({
           ))}
         </select>
         <span className="text-sm text-fg-subtle">
-          An endpoint from Settings → Providers; its URL and key are used.
+          An endpoint from Settings → Models → Providers; its URL and key are used.
         </span>
       </label>
       <label className="flex flex-col gap-2">

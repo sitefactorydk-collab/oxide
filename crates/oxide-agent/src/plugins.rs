@@ -104,7 +104,7 @@ impl PluginTarget {
 }
 
 /// Turns a built-in tool on or off in the settings (the caller saves and applies them).
-/// Web search has no switch: it needs a service picked in Settings → Web search.
+/// Web search has no switch: it needs a service picked in Settings → Capabilities → Web search.
 pub fn set_built_in(settings: &mut AppSettings, which: BuiltIn, on: bool) -> Result<(), String> {
     match which {
         BuiltIn::Chrome => settings.chrome.enabled = on,
@@ -112,7 +112,7 @@ pub fn set_built_in(settings: &mut AppSettings, which: BuiltIn, on: bool) -> Res
         BuiltIn::Computer => settings.computer.enabled = on,
         BuiltIn::WebSearch => {
             return Err(
-                "web search is set up in Settings → Web search: pick a search service there".into(),
+                "web search is set up in Settings → Capabilities → Web search: pick a search service there".into(),
             );
         }
     }
@@ -442,7 +442,7 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
                 (
                     PluginStatus::NeedsSetup,
                     None,
-                    Some("Pair your Chrome with Oxide’s extension in Settings → Chrome.".into()),
+                    Some("Pair your Chrome with Oxide’s extension in Settings → Capabilities → Chrome.".into()),
                 )
             } else {
                 (
@@ -518,8 +518,8 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
             };
             (
                 "Web search",
-                "Search the web and read pages, through the service picked in Settings → Web \
-                 search.",
+                "Search the web and read pages, through the service picked in Settings → \
+                 Capabilities → Web search.",
                 on,
                 status,
                 note,

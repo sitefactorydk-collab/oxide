@@ -1,4 +1,4 @@
-//! The managed Python environment: Settings → Advanced.
+//! The managed Python environment: Settings → Developer → Managed Python.
 
 use oxide_core::PythonStatus;
 use tauri::{AppHandle, State};

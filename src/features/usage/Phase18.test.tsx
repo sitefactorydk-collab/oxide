@@ -22,8 +22,9 @@ describe("interface language", () => {
     expect(Object.keys(da).sort()).toEqual(Object.keys(en).sort());
   });
 
-  it("shows the shell in Danish when picked in Settings → Appearance", async () => {
-    renderApp("/settings/appearance");
+  it("shows the shell in Danish when picked in Settings → General", async () => {
+    // The language picker moved from Appearance to General in Phase 32.
+    renderApp("/settings/general");
     const group = await screen.findByRole("radiogroup", { name: "Language" });
     fireEvent.click(within(group).getByRole("radio", { name: "Dansk" }));
     // Settings is a modal (the shell behind it is hidden from the accessibility tree).

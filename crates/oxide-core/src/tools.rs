@@ -158,7 +158,7 @@ impl SearchKeyKind {
     }
 }
 
-/// The result of "Test" in Settings → Web search.
+/// The result of "Test" in Settings → Capabilities → Web search.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct WebSearchTest {

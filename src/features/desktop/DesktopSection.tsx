@@ -10,7 +10,7 @@ import { toast } from "@/lib/toast";
 import { useDesktopStatus } from "./queries";
 import { DEFAULT_QUICK_ENTRY_SHORTCUT, formatShortcut, shortcutFromKeys } from "./shortcut";
 
-/** Settings → Desktop: tray, quick entry, start at login, notifications and links. */
+/** Settings → Desktop app: tray, quick entry, start at login, notifications and links. */
 export function DesktopSection() {
   const { data } = useSettings();
   const desktop = (data ?? DEFAULT_SETTINGS).desktop;

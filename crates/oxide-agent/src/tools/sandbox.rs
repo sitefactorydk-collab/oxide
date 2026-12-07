@@ -155,7 +155,7 @@ pub fn label(tool: &Builtin, input: &Value) -> Option<String> {
 fn user_error(e: SandboxError) -> String {
     match e {
         SandboxError::DockerMissing | SandboxError::DockerStopped(_) => format!(
-            "{e} (The sandbox needs Docker; tell the user. Settings → Sandbox shows Docker's \
+            "{e} (The sandbox needs Docker; tell the user. Settings → Capabilities → Sandbox shows Docker's \
              status.)"
         ),
         other => other.to_string(),
@@ -183,7 +183,7 @@ fn format_exec(command: &str, r: &ExecResult, timeout: Duration) -> String {
     let mut s = format!("$ {command}\n(in {} in the sandbox)\n", r.cwd);
     if r.timed_out {
         s.push_str(&format!(
-            "The command was stopped after {:.0} s (the time limit, Settings → Sandbox), with \
+            "The command was stopped after {:.0} s (the time limit, Settings → Capabilities → Sandbox), with \
              everything it started. Run shorter steps, or long jobs in the background with \
              output to a file you check later.\n",
             timeout.as_secs_f32()

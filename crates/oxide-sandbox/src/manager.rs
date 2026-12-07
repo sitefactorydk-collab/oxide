@@ -133,7 +133,7 @@ impl Workspace {
                 if p.contains(',') || p.contains('"') {
                     return Err(SandboxError::Invalid(format!(
                         "The sandbox folder “{p}” has a comma or quote in its path, which \
-                         Docker can't mount. Pick another folder in Settings → Sandbox."
+                         Docker can't mount. Pick another folder in Settings → Capabilities → Sandbox."
                     )));
                 }
                 Ok(format!("type=bind,src={p},dst={WORKSPACE_DIR}"))
@@ -423,7 +423,7 @@ impl Sandboxes {
         }
     }
 
-    /// Downloads both images when missing (Settings → Sandbox → Download images).
+    /// Downloads both images when missing (Settings → Capabilities → Sandbox → Download images).
     pub async fn prepare(&self) -> Result<(), SandboxError> {
         let s = self.settings();
         self.pull(&s.image).await?;

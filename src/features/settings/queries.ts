@@ -129,7 +129,7 @@ export function useUpdateSettings() {
     onError: () => qc.invalidateQueries({ queryKey: settingsKeys.app }),
     // Whether a project's knowledge is used in full or searched depends on the budget.
     // (On the mutation, not on `mutate`, so it runs even after Settings has closed.)
-    // The shortcut and start at login are applied when saved; Settings → Desktop shows the outcome.
+    // The shortcut and start at login are applied when saved; Settings → Desktop app shows the outcome.
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: projectKeys.allKnowledge() }),

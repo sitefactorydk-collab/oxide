@@ -1204,8 +1204,8 @@ impl ChatService {
             {
                 own.push(python_entry());
             }
-            // Image, video and music generation: a tool per kind set up in Settings → Media
-            // generation (Phase 19).
+            // Image, video and music generation: a tool per kind set up in Settings → Models →
+            // Media generation (Phase 19).
             if self.tools.generation().is_some() && chat_tools.allows_builtin(GENERATION_SWITCH) {
                 for kind in [
                     GenerationKind::Image,
@@ -2459,16 +2459,16 @@ impl ChatService {
                 Err(_) => false,
             },
             // Inside the sandbox nothing reaches this computer: commands and file changes ask
-            // only when Settings → Sandbox says so. Copies cross into it, so they always ask.
+            // only when Settings → Capabilities → Sandbox says so. Copies cross into it, so they always ask.
             ToolKind::Builtin(Builtin::SandboxExec) => setup.settings.sandbox.ask,
             ToolKind::Builtin(Builtin::SandboxCopyIn | Builtin::SandboxCopyOut) => true,
             ToolKind::SandboxFile { .. } => !entry.read_only && setup.settings.sandbox.ask,
             // Browsing acts on websites as the user: opening, clicking, typing and tasks ask
-            // unless Settings → Browser says not to. Reading and screenshots never ask.
+            // unless Settings → Capabilities → Browser says not to. Reading and screenshots never ask.
             ToolKind::Browser { tool } => {
                 !browser_tool_reads_only(tool) && setup.settings.browser.ask
             }
-            // Acting in the user's own Chrome asks unless Settings → Chrome says not to (the
+            // Acting in the user's own Chrome asks unless Settings → Capabilities → Chrome says not to (the
             // extension also asks per site). Looking never asks here.
             ToolKind::Chrome { tool } => !chrome_tool_reads_only(tool) && setup.settings.chrome.ask,
             ToolKind::Computer => true,
@@ -3786,7 +3786,7 @@ impl ChatService {
 
     /// Measures how a model points at things on screenshots: shows it two test images the
     /// size of its screenshots (with its grid, if on) and asks where six dots are. The fit is
-    /// saved in Settings → Computer use and corrects that model's clicks from then on.
+    /// saved in Settings → Capabilities → Computer use and corrects that model's clicks from then on.
     pub async fn calibrate_pointer(
         &self,
         model_id: &str,
@@ -6454,7 +6454,7 @@ pub(crate) mod tests {
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
             .await
             .expect("starts");
-        // Commands ask by default (Settings → Sandbox).
+        // Commands ask by default (Settings → Capabilities → Sandbox).
         let req = wait_approval(&f, "x1").await;
         assert_eq!(req.tool, "sandbox_exec");
         assert!(
@@ -6712,7 +6712,7 @@ pub(crate) mod tests {
 
     // ---- Computer use (a stand-in screen) -------------------------------------------------
 
-    /// A chat on `model` with computer use available (Settings → Computer use on) on a fake
+    /// A chat on `model` with computer use available (Settings → Capabilities → Computer use on) on a fake
     /// 2560×1440 screen where Notepad is everywhere.
     async fn fixture_computer(
         scripts: Vec<Vec<Step>>,

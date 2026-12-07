@@ -229,7 +229,7 @@ pub struct PromptContext<'a> {
     pub chrome: bool,
     /// Oxide closes the tabs the model opened in Chrome when the reply ends.
     pub chrome_closes_tabs: bool,
-    /// The `computer` tool is on (Settings → Computer use).
+    /// The `computer` tool is on (Settings → Capabilities → Computer use).
     pub computer: Option<ComputerPrompt>,
     /// The `save_skill` tool is on.
     pub save_skill: bool,

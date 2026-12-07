@@ -501,7 +501,7 @@ impl AppRuntime {
             "python.run" => {
                 let env = self.tools.python().ok_or_else(|| failed("Python isn't available in this build."))?;
                 if !settings.python.enabled {
-                    return Err(failed("Python is switched off in Settings → Python."));
+                    return Err(failed("Python is switched off in Settings → Developer → Managed Python."));
                 }
                 let code = str_param(p, "code").ok_or_else(|| failed("python.run needs code"))?;
                 let secs = p
@@ -527,7 +527,7 @@ impl AppRuntime {
             "sandbox.exec" => {
                 let sb = self.tools.sandboxes().ok_or_else(|| failed("The sandbox isn't available in this build."))?;
                 if !settings.sandbox.enabled {
-                    return Err(failed("The sandbox is switched off in Settings → Sandbox."));
+                    return Err(failed("The sandbox is switched off in Settings → Capabilities → Sandbox."));
                 }
                 let command = str_param(p, "command").ok_or_else(|| failed("sandbox.exec needs a command"))?;
                 let cwd = str_param(p, "cwd").unwrap_or("");
@@ -552,7 +552,7 @@ impl AppRuntime {
             "browser.call" => {
                 let b = self.tools.browser().ok_or_else(|| failed("The browser isn't available in this build."))?;
                 if !settings.browser.enabled {
-                    return Err(failed("The browser agent is switched off in Settings → Browser."));
+                    return Err(failed("The browser agent is switched off in Settings → Capabilities → Browser."));
                 }
                 let tool = str_param(p, "tool").ok_or_else(|| failed("browser.call needs a tool"))?;
                 let args = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -574,7 +574,7 @@ impl AppRuntime {
             "chrome.call" => {
                 let c = self.tools.chrome().ok_or_else(|| failed("Chrome isn't available in this build."))?;
                 if !settings.chrome.enabled {
-                    return Err(failed("Chrome is switched off in Settings → Chrome."));
+                    return Err(failed("Chrome is switched off in Settings → Capabilities → Chrome."));
                 }
                 let tool = str_param(p, "tool").ok_or_else(|| failed("chrome.call needs a tool"))?;
                 let args = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -644,7 +644,7 @@ impl AppRuntime {
         events: CallEvents,
     ) -> Result<Value, AppCallError> {
         let model_id = self.text_model(manifest, prefs).await.ok_or_else(|| {
-            failed("No chat model is available. Add an endpoint in Settings → Providers.")
+            failed("No chat model is available. Add an endpoint in Settings → Models → Providers.")
         })?;
         let (provider_id, model) = split_model_id(&model_id)
             .ok_or_else(|| failed(format!("“{model_id}” isn't a model id")))?;
@@ -880,7 +880,7 @@ impl AppRuntime {
         );
         if ep.model.trim().is_empty() {
             return Err(failed(format!(
-                "No {} model is set. Choose one in Settings → Media generation or in the app's settings.",
+                "No {} model is set. Choose one in Settings → Models → Media generation or in the app's settings.",
                 kind.as_str()
             )));
         }

@@ -142,7 +142,7 @@ pub fn waiting_reminder(app: &AppHandle) {
     show(app, "Oxide needs your input", &body);
 }
 
-/// Settings → Desktop → “Send a test notification”.
+/// Settings → Desktop app → “Send a test notification”.
 pub fn test(app: &AppHandle) -> Result<(), String> {
     tracing::info!("sending a test notification");
     app.notification()

@@ -27,7 +27,7 @@ function toBase64(blob: Blob): Promise<string> {
 }
 
 /**
- * Records from the microphone and turns the speech into text (Settings → Voice decides the
+ * Records from the microphone and turns the speech into text (Settings → Models → Voice decides the
  * endpoint). `onText` gets the transcript; `onError` a message for the user.
  */
 export function useDictation(onText: (text: string) => void, onError: (message: string) => void) {

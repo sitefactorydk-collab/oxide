@@ -6,7 +6,7 @@ import { DEFAULT_SETTINGS, useSetComputerSettings, useSettings } from "@/feature
 import { ModelTuning } from "./ModelTuning";
 import { useComputerActivity, useComputerStatus, useStopComputer } from "./queries";
 
-/** Settings → Computer use: on or off, the screen models use, and the apps every chat may use. */
+/** Settings → Capabilities → Computer use: on or off, the screen models use, and the apps every chat may use. */
 export function ComputerSection() {
   const { data } = useSettings();
   const computer = (data ?? DEFAULT_SETTINGS).computer;

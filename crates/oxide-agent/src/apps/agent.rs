@@ -320,7 +320,7 @@ impl AppRuntime {
         }
 
         let model_id = self.text_model(manifest, prefs).await.ok_or_else(|| {
-            failed("No chat model is available. Add an endpoint in Settings → Providers.")
+            failed("No chat model is available. Add an endpoint in Settings → Models → Providers.")
         })?;
         let (provider_id, model) = split_model_id(&model_id)
             .ok_or_else(|| failed(format!("“{model_id}” isn't a model id")))?;
@@ -402,7 +402,7 @@ impl AppRuntime {
                         entries.push(crate::tools::builtin_entry(Builtin::WebSearch));
                     } else {
                         unavailable
-                            .push("web search (no search service is set up in Settings → Tools)");
+                            .push("web search (no search service is set up in Settings → Capabilities → Web search)");
                     }
                 }
                 AgentTool::WebFetch => entries.push(crate::tools::builtin_entry(Builtin::WebFetch)),
@@ -417,7 +417,9 @@ impl AppRuntime {
                             .unwrap_or_else(|| model_id.clone());
                         llm = self.browser_llm(&m).await;
                     }
-                    _ => unavailable.push("the browser agent (switched off in Settings → Browser)"),
+                    _ => unavailable.push(
+                        "the browser agent (switched off in Settings → Capabilities → Browser)",
+                    ),
                 },
                 AgentTool::Chrome => {
                     if settings.chrome.enabled
@@ -429,7 +431,7 @@ impl AppRuntime {
                         entries.extend(crate::tools::chrome::chrome_entries());
                     } else {
                         unavailable.push(
-                            "Chrome (off in Settings → Chrome, or no paired Chrome is connected)",
+                            "Chrome (off in Settings → Capabilities → Chrome, or no paired Chrome is connected)",
                         );
                     }
                 }

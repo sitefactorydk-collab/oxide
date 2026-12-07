@@ -3,7 +3,7 @@
 
 /** Version of the bridge protocol; Oxide refuses another. */
 export const PROTOCOL = 1;
-/** Oxide's default port (Settings → Chrome in Oxide). */
+/** Oxide's default port (Settings → Capabilities → Chrome in Oxide). */
 export const DEFAULT_PORT = 47820;
 
 /** What `chrome.storage.local` holds. */

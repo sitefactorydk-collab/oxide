@@ -15,11 +15,18 @@ import { VoiceSection } from "@/features/dictation/VoiceSection";
 import { GenerationSection } from "@/features/generation/GenerationSection";
 import { GitHubSection } from "@/features/github/GitHubSection";
 import { UsageSection } from "@/features/usage/UsageSection";
-import { useT, type MessageKey, type T } from "@/i18n";
+import { useT, type MessageKey } from "@/i18n";
 import type { ToolSteps, UiLanguage } from "@/bindings";
-import { Monitor, Moon, Sun, X } from "lucide-react";
+import { ArrowUpRight, Monitor, Moon, Search, Sun, X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useEffect, useState, type ReactNode } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type KeyboardEvent,
+  type ReactNode,
+  type RefObject,
+} from "react";
 import { commands, type AppMetrics, type PingResponse } from "@/bindings";
 import { OxideMark } from "@/components/OxideMark";
 import { IconButton } from "@/components/ui/IconButton";
@@ -40,28 +47,103 @@ import {
   useSetToolSteps,
   useToolSteps,
 } from "./queries";
-import { findSection, SETTINGS_SECTIONS, type SettingsSection } from "./sections";
+import { PrivacyNote } from "./PrivacyNote";
+import {
+  pageLabelKey,
+  partLabelKey,
+  resolveSettings,
+  searchSettings,
+  SETTINGS_GROUPS,
+  SETTINGS_PAGES,
+  type SettingsHit,
+  type SettingsPage,
+} from "./sections";
 
-/** Settings: left nav + section pages. Sections become real in the phase they name. */
+/**
+ * Settings (Phase 32): 13 pages in four groups, a search box, and pages made of parts. `target`
+ * is what follows `/settings/` (a page, `page/part`, or an id from before Phase 32); a part is
+ * scrolled into view and its heading briefly highlighted.
+ */
 export function SettingsDialog({
   open,
-  sectionId,
+  target,
+  navKey,
   onSelect,
   onClose,
 }: {
   open: boolean;
-  sectionId: string | undefined;
-  onSelect: (id: string) => void;
+  target: string | undefined;
+  /** Changes on every navigation, so opening the same part again scrolls to it again. */
+  navKey?: string;
+  onSelect: (target: string) => void;
   onClose: () => void;
 }) {
-  const section = findSection(sectionId);
+  const { page, part, movedTo } = resolveSettings(target);
   const t = useT();
+  const navigate = useNavigate();
+  const [query, setQuery] = useState("");
+  const searchRef = useRef<HTMLInputElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const [flash, setFlash] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (!open) setQuery("");
+  }, [open]);
+
+  // Opened at a part: scroll it into view (again once data has filled the parts above it)
+  // and highlight its heading for a moment.
+  useEffect(() => {
+    if (!open) return;
+    if (!part) {
+      if (scrollRef.current) scrollRef.current.scrollTop = 0;
+      setFlash(null);
+      return;
+    }
+    const scroll = () =>
+      document.getElementById(`part-${part}`)?.scrollIntoView({ block: "start" });
+    const timers = [setTimeout(scroll, 0), setTimeout(scroll, 300)];
+    setFlash(part);
+    const off = setTimeout(() => setFlash(null), 1600);
+    return () => {
+      timers.forEach(clearTimeout);
+      clearTimeout(off);
+    };
+  }, [open, page.id, part, navKey]);
+
+  // `/settings/plugins` is the Plugins page itself.
+  useEffect(() => {
+    if (open && page.href && !movedTo) navigate(page.href, { replace: true });
+  }, [open, page.href, movedTo, navigate]);
+
+  const openPage = (p: SettingsPage, partId?: string) => {
+    setQuery("");
+    if (p.href) navigate(p.href);
+    else onSelect(partId ? `${p.id}/${partId}` : p.id);
+  };
+
+  const onKeyDown = (e: KeyboardEvent) => {
+    if ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === "f") {
+      e.preventDefault();
+      searchRef.current?.focus();
+      searchRef.current?.select();
+    }
+  };
+
   return (
     <Dialog.Root open={open} onOpenChange={(o) => !o && onClose()}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay" />
         <Dialog.Content
           aria-describedby={undefined}
+          onKeyDown={onKeyDown}
+          onEscapeKeyDown={(e) => {
+            // Esc first clears a search, then closes.
+            if (query) {
+              e.preventDefault();
+              setQuery("");
+              searchRef.current?.focus();
+            }
+          }}
           className="ox-pop fixed left-1/2 top-1/2 z-50 flex h-[min(680px,calc(100vh-64px))] w-[min(960px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-line bg-app shadow-lg outline-none"
         >
           <nav
@@ -71,40 +153,40 @@ export function SettingsDialog({
             <Dialog.Title className="px-2.5 pb-3 pt-2 font-serif text-xl font-normal text-fg">
               {t("settings.title")}
             </Dialog.Title>
-            {SETTINGS_SECTIONS.map((s) => {
-              const Icon = s.icon;
-              const active = s.id === section.id;
-              return (
-                <button
-                  key={s.id}
-                  type="button"
-                  aria-current={active ? "page" : undefined}
-                  onClick={() => onSelect(s.id)}
-                  className={cn(
-                    "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-md transition-colors",
-                    active ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
-                  )}
-                >
-                  <Icon className="size-4 shrink-0" />
-                  {sectionLabel(t, s)}
-                </button>
-              );
-            })}
+            <SearchBox
+              inputRef={searchRef}
+              query={query}
+              onChange={setQuery}
+              onOpen={(hit) => openPage(hit.page, hit.part)}
+            />
+            {query.trim() ? (
+              <SearchResults query={query} onOpen={(hit) => openPage(hit.page, hit.part)} />
+            ) : (
+              <PageList activeId={page.id} onOpen={(p) => openPage(p)} />
+            )}
           </nav>
           <div className="relative flex min-w-0 flex-1 flex-col">
-            <div className="absolute right-3 top-3">
+            <div className="absolute right-3 top-3 z-10">
               <Dialog.Close asChild>
                 <IconButton tooltip={false} label={t("settings.close")}>
                   <X className="size-[18px]" />
                 </IconButton>
               </Dialog.Close>
             </div>
-            <div className="min-h-0 flex-1 overflow-y-auto px-10 py-8">
+            <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto px-10 py-8">
               <h2 className="mb-1 font-serif text-2xl font-normal text-fg">
-                {sectionLabel(t, section)}
+                {t(pageLabelKey(page.id))}
               </h2>
-              <p className="mb-8 text-md text-fg-muted">{section.blurb}</p>
-              <SectionBody section={section} />
+              <p className="mb-8 text-md text-fg-muted">{page.blurb}</p>
+              {movedTo ? (
+                <MovedToPlugins kind={movedTo} what={MOVED_WHAT[movedTo] ?? movedTo} />
+              ) : (
+                <PageParts
+                  page={page}
+                  flash={flash}
+                  onJump={(partId) => onSelect(`${page.id}/${partId}`)}
+                />
+              )}
             </div>
           </div>
         </Dialog.Content>
@@ -113,85 +195,263 @@ export function SettingsDialog({
   );
 }
 
-/** A section's name in the interface language (its English label when not translated). */
-function sectionLabel(t: T, s: SettingsSection): string {
-  const key = `section.${s.id}` as MessageKey;
-  const text = t(key);
-  return text === key ? s.label : text;
+const MOVED_WHAT: Partial<Record<string, string>> = {
+  connectors: "Connectors",
+  extensions: "Extensions",
+  skills: "Skills",
+};
+
+/** The 13 entries, group by group with thin dividers (group names aren't shown). */
+function PageList({
+  activeId,
+  onOpen,
+}: {
+  activeId: string;
+  onOpen: (page: SettingsPage) => void;
+}) {
+  const t = useT();
+  return (
+    <>
+      {SETTINGS_GROUPS.map((group, i) => (
+        <div
+          key={group}
+          role="group"
+          aria-label={t(`settings.group.${group}` as MessageKey)}
+          className={cn("flex flex-col gap-px", group === "bottom" && "mt-auto")}
+        >
+          {i > 0 && <hr aria-hidden className="mx-2.5 my-1.5 border-line" />}
+          {SETTINGS_PAGES.filter((p) => p.group === group).map((p) => {
+            const Icon = p.icon;
+            const active = p.id === activeId;
+            return (
+              <button
+                key={p.id}
+                type="button"
+                aria-current={active ? "page" : undefined}
+                title={p.href ? t("settings.opensPlugins") : undefined}
+                onClick={() => onOpen(p)}
+                className={cn(
+                  "flex h-9 items-center gap-2.5 rounded-lg px-2.5 text-left text-md transition-colors",
+                  active ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
+                )}
+              >
+                <Icon className="size-4 shrink-0" />
+                <span className="min-w-0 flex-1 truncate">{t(pageLabelKey(p.id))}</span>
+                {p.href && <ArrowUpRight aria-hidden className="size-3.5 shrink-0 opacity-70" />}
+              </button>
+            );
+          })}
+        </div>
+      ))}
+    </>
+  );
 }
 
-function SectionBody({ section }: { section: SettingsSection }) {
-  switch (section.id) {
-    case "voice":
-      return <VoiceSection />;
-    case "generation":
-      return <GenerationSection />;
-    case "usage":
-      return <UsageSection />;
-    case "general":
-      return <GeneralSection />;
-    case "appearance":
-      return <AppearanceSection />;
+function hitLabel(t: ReturnType<typeof useT>, hit: SettingsHit): string {
+  const page = t(pageLabelKey(hit.page.id));
+  return hit.part ? `${page} › ${t(partLabelKey(hit.part))}` : page;
+}
+
+/** Search at the top of the list (Ctrl/Cmd+F focuses it); Enter opens the first result. */
+function SearchBox({
+  inputRef,
+  query,
+  onChange,
+  onOpen,
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  onChange: (q: string) => void;
+  onOpen: (hit: SettingsHit) => void;
+}) {
+  const t = useT();
+  return (
+    <div className="relative mb-2 px-0.5">
+      <Search
+        aria-hidden
+        className="pointer-events-none absolute left-3 top-1/2 size-3.5 -translate-y-1/2 text-fg-subtle"
+      />
+      <input
+        ref={inputRef}
+        type="search"
+        aria-label={t("settings.search")}
+        placeholder={t("settings.searchPlaceholder")}
+        value={query}
+        onChange={(e) => onChange(e.target.value)}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            const first = searchSettings(query)[0];
+            if (first) {
+              e.preventDefault();
+              onOpen(first);
+            }
+          }
+        }}
+        className="h-8 w-full rounded-lg border border-line bg-raised pl-8 pr-2 text-base text-fg outline-none placeholder:text-fg-subtle focus:border-accent [&::-webkit-search-cancel-button]:hidden"
+      />
+    </div>
+  );
+}
+
+/** Results replace the list while typing: "Page › Part"; a click opens it at the part. */
+function SearchResults({ query, onOpen }: { query: string; onOpen: (hit: SettingsHit) => void }) {
+  const t = useT();
+  const hits = searchSettings(query);
+  if (hits.length === 0) {
+    return (
+      <p role="status" className="px-2.5 py-2 text-base text-fg-muted">
+        {t("settings.noMatch")}
+      </p>
+    );
+  }
+  return (
+    <ul aria-label={t("settings.results")} className="flex flex-col gap-px">
+      {hits.map((hit, i) => {
+        const Icon = hit.page.icon;
+        return (
+          <li key={`${hit.page.id}/${hit.part ?? ""}`}>
+            <button
+              type="button"
+              onClick={() => onOpen(hit)}
+              className={cn(
+                "flex min-h-9 w-full items-center gap-2.5 rounded-lg px-2.5 py-1.5 text-left text-md transition-colors hover:bg-hover hover:text-fg",
+                i === 0 ? "text-fg" : "text-fg-muted",
+              )}
+            >
+              <Icon aria-hidden className="size-4 shrink-0" />
+              <span className="min-w-0 flex-1">{hitLabel(t, hit)}</span>
+            </button>
+          </li>
+        );
+      })}
+    </ul>
+  );
+}
+
+/**
+ * A page's parts one after the other, each under its own heading (none when the page has a
+ * single part); more than two parts get a jump row under the title.
+ */
+function PageParts({
+  page,
+  flash,
+  onJump,
+}: {
+  page: SettingsPage;
+  flash: string | null;
+  onJump: (part: string) => void;
+}) {
+  const t = useT();
+  if (page.parts.length === 1) return <PartBody id={(page.parts[0] as { id: string }).id} />;
+  return (
+    <>
+      {page.parts.length > 2 && (
+        <nav
+          aria-label={t("settings.onThisPage")}
+          className="-mt-5 mb-8 flex flex-wrap gap-x-4 gap-y-1"
+        >
+          {page.parts.map((p) => (
+            <button
+              key={p.id}
+              type="button"
+              onClick={() => onJump(p.id)}
+              className="text-base text-accent hover:underline"
+            >
+              {t(partLabelKey(p.id))}
+            </button>
+          ))}
+        </nav>
+      )}
+      {page.parts.map((p) => (
+        <div key={p.id} className="mb-12 last:mb-0">
+          <h3
+            id={`part-${p.id}`}
+            data-flash={flash === p.id ? "" : undefined}
+            className={cn(
+              "-mx-2 mb-4 scroll-mt-4 rounded-md px-2 py-0.5 text-lg font-medium text-fg transition-colors duration-500",
+              flash === p.id && "bg-accent-soft",
+            )}
+          >
+            {t(partLabelKey(p.id))}
+          </h3>
+          <PartBody id={p.id} />
+        </div>
+      ))}
+    </>
+  );
+}
+
+function PartBody({ id }: { id: string }) {
+  switch (id) {
+    case "name":
+      return <NameField />;
+    case "language":
+      return <LanguageField />;
+    case "theme":
+      return <ThemeField />;
+    case "chat-font":
+      return <ChatFontField />;
+    case "tool-steps":
+      return <ToolStepsField />;
+    case "github":
+      return <GitHubSection />;
     case "providers":
       return <ProvidersSection />;
     case "models":
       return <ModelsSection />;
-    case "connectors":
-      return <MovedToPlugins kind="connectors" what="Connectors" />;
-    case "developer":
-      return <DeveloperSection />;
-    case "permissions":
-      return <PermissionsSection />;
+    case "generation":
+      return <GenerationSection />;
+    case "voice":
+      return <VoiceSection />;
     case "web-search":
       return <WebSearchSection />;
-    case "memory":
-      return <MemorySection />;
-    case "desktop":
-      return <DesktopSection />;
-    case "extensions":
-      return <MovedToPlugins kind="extensions" what="Extensions" />;
-    case "skills":
-      return <MovedToPlugins kind="skills" what="Skills" />;
-    case "advanced":
-      return <PythonSection />;
-    case "sandbox":
-      return <SandboxSection />;
     case "browser":
       return <BrowserSection />;
     case "chrome":
       return <ChromeSection />;
     case "computer":
       return <ComputerSection />;
+    case "sandbox":
+      return <SandboxSection />;
+    case "permissions":
+      return <PermissionsSection />;
+    case "memory":
+      return <MemorySection />;
+    case "desktop":
+      return <DesktopSection />;
+    case "usage":
+      return <UsageSection />;
     case "data":
       return <DataSection />;
-    case "github":
-      return <GitHubSection />;
+    case "privacy":
+      return <PrivacyNote />;
+    case "mcp":
+      return <DeveloperSection />;
+    case "python":
+      return <PythonSection />;
     case "about":
       return <AboutSection />;
     default:
-      return (
-        <div className="rounded-xl border border-dashed border-line-strong p-6 text-center text-fg-muted">
-          This page arrives in Phase {section.phase}.
-        </div>
-      );
+      return null;
   }
 }
 
-function Field({ label, hint, children }: { label: string; hint?: string; children: ReactNode }) {
+/** A setting under its part heading (the heading names it), with an optional hint below. */
+function Field({ hint, children }: { hint?: string; children: ReactNode }) {
   return (
-    <div className="mb-8">
-      <div className="mb-2 text-md font-medium text-fg">{label}</div>
+    <div>
       {children}
       {hint && <p className="mt-2 text-sm text-fg-subtle">{hint}</p>}
     </div>
   );
 }
 
-function GeneralSection() {
+/** General → Your name. */
+function NameField() {
   const userName = useUi((s) => s.userName);
   const setUserName = useSetProfileName();
   return (
-    <Field label="What should Oxide call you?" hint="Used in the greeting on the new chat screen.">
+    <Field hint="What Oxide calls you in the greeting on the new chat screen.">
       <input
         aria-label="Your name"
         value={userName}
@@ -257,11 +517,10 @@ function ThemePreview({ mode }: { mode: "light" | "dark" | "split" }) {
   );
 }
 
-function AppearanceSection() {
+/** Appearance → Theme. */
+function ThemeField() {
   const theme = useUi((s) => s.theme);
   const setTheme = useSetTheme();
-  const chatFont = useUi((s) => s.chatFont);
-  const setChatFont = useSetChatFont();
   const themes: Array<{
     id: ThemePref;
     label: string;
@@ -272,63 +531,64 @@ function AppearanceSection() {
     { id: "dark", label: "Dark", icon: <Moon className="size-4" />, preview: "dark" },
     { id: "system", label: "Match system", icon: <Monitor className="size-4" />, preview: "split" },
   ];
+  return (
+    <Field>
+      <div role="radiogroup" aria-label="Theme" className="flex flex-wrap gap-3">
+        {themes.map((t) => (
+          <Choice
+            key={t.id}
+            label={t.label}
+            selected={theme === t.id}
+            onClick={() => setTheme(t.id)}
+          >
+            <ThemePreview mode={t.preview} />
+            <span className="flex items-center gap-2 px-1 text-fg">
+              {t.icon}
+              {t.label}
+            </span>
+          </Choice>
+        ))}
+      </div>
+    </Field>
+  );
+}
+
+/** Appearance → Chat font. */
+function ChatFontField() {
+  const chatFont = useUi((s) => s.chatFont);
+  const setChatFont = useSetChatFont();
   const fonts: Array<{ id: ChatFont; label: string; sample: string }> = [
     { id: "serif", label: "Serif", sample: "font-serif" },
     { id: "sans", label: "Sans", sample: "font-sans" },
     { id: "system", label: "System", sample: "[font-family:var(--ox-font-system)]" },
   ];
   return (
-    <>
-      <Field label="Theme">
-        <div role="radiogroup" aria-label="Theme" className="flex flex-wrap gap-3">
-          {themes.map((t) => (
-            <Choice
-              key={t.id}
-              label={t.label}
-              selected={theme === t.id}
-              onClick={() => setTheme(t.id)}
+    <Field hint="Used for replies. Your own messages and the interface always use Inter.">
+      <div role="radiogroup" aria-label="Chat font" className="flex flex-wrap gap-3">
+        {fonts.map((f) => (
+          <Choice
+            key={f.id}
+            label={f.label}
+            selected={chatFont === f.id}
+            onClick={() => setChatFont(f.id)}
+          >
+            <span
+              className={cn(
+                "flex h-14 items-center justify-center rounded-lg bg-sunken text-2xl text-fg",
+                f.sample,
+              )}
             >
-              <ThemePreview mode={t.preview} />
-              <span className="flex items-center gap-2 px-1 text-fg">
-                {t.icon}
-                {t.label}
-              </span>
-            </Choice>
-          ))}
-        </div>
-      </Field>
-      <Field
-        label="Chat font"
-        hint="Used for replies. Your own messages and the interface always use Inter."
-      >
-        <div role="radiogroup" aria-label="Chat font" className="flex flex-wrap gap-3">
-          {fonts.map((f) => (
-            <Choice
-              key={f.id}
-              label={f.label}
-              selected={chatFont === f.id}
-              onClick={() => setChatFont(f.id)}
-            >
-              <span
-                className={cn(
-                  "flex h-14 items-center justify-center rounded-lg bg-sunken text-2xl text-fg",
-                  f.sample,
-                )}
-              >
-                Aa
-              </span>
-              <span className="px-1 text-fg">{f.label}</span>
-            </Choice>
-          ))}
-        </div>
-      </Field>
-      <ToolStepsField />
-      <LanguageField />
-    </>
+              Aa
+            </span>
+            <span className="px-1 text-fg">{f.label}</span>
+          </Choice>
+        ))}
+      </div>
+    </Field>
   );
 }
 
-/** Settings → Appearance → Show tool steps (Phase 24). */
+/** Appearance → Show tool steps (Phase 24). */
 function ToolStepsField() {
   const t = useT();
   const value = useToolSteps();
@@ -338,7 +598,7 @@ function ToolStepsField() {
     { id: "expanded", label: t("settings.toolStepsExpanded") },
   ];
   return (
-    <Field label={t("settings.toolSteps")} hint={t("settings.toolStepsHint")}>
+    <Field hint={t("settings.toolStepsHint")}>
       <div role="radiogroup" aria-label={t("settings.toolSteps")} className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button
@@ -362,6 +622,7 @@ function ToolStepsField() {
   );
 }
 
+/** General → Language (in Appearance before Phase 32). */
 function LanguageField() {
   const t = useT();
   const language = useUi((s) => s.language);
@@ -372,7 +633,7 @@ function LanguageField() {
     { id: "da", label: "Dansk" },
   ];
   return (
-    <Field label={t("settings.language")} hint={t("settings.languageHint")}>
+    <Field hint={t("settings.languageHint")}>
       <div role="radiogroup" aria-label={t("settings.language")} className="flex flex-wrap gap-2">
         {options.map((o) => (
           <button

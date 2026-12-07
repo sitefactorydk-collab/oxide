@@ -327,7 +327,7 @@ export interface CrawlResult {
   robots: boolean;
 }
 export declare const web: {
-  /** Searches the web with the search service set in Settings → Tools. */
+  /** Searches the web with the search service set in Settings → Capabilities → Web search. */
   search(
     query: string,
     o?: {

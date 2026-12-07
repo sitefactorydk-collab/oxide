@@ -99,7 +99,7 @@ pub struct TauriComputerSink {
     chats: Mutex<BTreeMap<String, ComputerActivity>>,
     /// Oxide's main window was minimized for computer use (and comes back after).
     hid_main: AtomicBool,
-    /// The screen in Settings → Computer use (`None`: the main one), for placing the bar.
+    /// The screen in Settings → Capabilities → Computer use (`None`: the main one), for placing the bar.
     display: Mutex<Option<String>>,
 }
 

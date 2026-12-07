@@ -1,4 +1,4 @@
-//! Settings → Data: "Export all" (a zip of every table as JSON plus attachments, skills,
+//! Settings → Data & privacy: "Export all" (a zip of every table as JSON plus attachments, skills,
 //! extension manifests and the MCP config) and "Delete all" (every chat, setting, file and
 //! keychain entry Oxide made). Phase 17.
 //!
@@ -356,7 +356,7 @@ pub fn secret_names(provider_ids: &[String], mcp_servers: &[String]) -> Vec<Stri
             .map(|k| k.secret_name().to_owned()),
     );
     names.extend(mcp_servers.iter().map(|s| oxide_mcp::oauth::token_key(s)));
-    // Settings → Media generation's own keys (Phase 19).
+    // Settings → Models → Media generation's own keys (Phase 19).
     names.extend(
         oxide_core::GenerationKind::ALL
             .iter()

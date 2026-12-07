@@ -112,7 +112,7 @@ fn sync_autostart(app: &AppHandle, state: &DesktopState, want: bool) {
     };
 }
 
-/// Applies Settings → Computer use: the panic shortcut is registered while it's on.
+/// Applies Settings → Capabilities → Computer use: the panic shortcut is registered while it's on.
 pub fn apply_computer(app: &AppHandle, on: bool) {
     let Some(state) = app.try_state::<DesktopState>() else {
         return;

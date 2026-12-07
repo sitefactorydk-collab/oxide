@@ -9,7 +9,7 @@ import { describeCalibration } from "./calibration";
 import { useCalibrate } from "./queries";
 
 /**
- * Settings → Computer use → Models: per model that sees images, a labelled grid on its
+ * Settings → Capabilities → Computer use → Models: per model that sees images, a labelled grid on its
  * screenshots, and Calibrate (two test images; the measured offset corrects its clicks).
  */
 export function ModelTuning() {

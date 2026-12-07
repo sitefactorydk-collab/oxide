@@ -13,7 +13,7 @@ import {
   useTestProvider,
 } from "./queries";
 
-/** Settings → Providers: endpoints, keys (OS keychain) and connection tests. */
+/** Settings → Models → Providers: endpoints, keys (OS keychain) and connection tests. */
 export function ProvidersSection() {
   const { data: providers, isPending, error } = useProviders();
   const [adding, setAdding] = useState(false);

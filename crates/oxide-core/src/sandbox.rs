@@ -62,7 +62,7 @@ pub enum SandboxStorage {
     Folder,
 }
 
-/// Settings → Sandbox. Off by default: it needs Docker.
+/// Settings → Capabilities → Sandbox. Off by default: it needs Docker.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SandboxSettings {
@@ -233,7 +233,7 @@ pub struct SandboxImage {
     pub size_bytes: Option<u64>,
 }
 
-/// Docker and the sandbox's images (Settings → Sandbox).
+/// Docker and the sandbox's images (Settings → Capabilities → Sandbox).
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DockerStatus {

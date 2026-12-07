@@ -156,7 +156,7 @@ impl ModelRegistry {
             error: None,
         };
         if config.kind.requires_key() && config.key_hint.is_none() {
-            out.error = Some("No API key yet. Add one in Settings → Providers.".into());
+            out.error = Some("No API key yet. Add one in Settings → Models → Providers.".into());
             return out;
         }
         let provider = match self.connect(config).await {

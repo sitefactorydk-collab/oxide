@@ -207,12 +207,12 @@ class BrowserHost:
         if self.cfg.mode == "cdp":
             return (
                 f"Couldn't connect to Chrome at {self.cfg.cdp_url}: {msg}. Start Chrome with "
-                "--remote-debugging-port (see Settings → Browser), or switch Oxide to its own "
+                "--remote-debugging-port (see Settings → Capabilities → Browser), or switch Oxide to its own "
                 "browser."
             )
         if "Executable doesn't exist" in msg or "playwright install" in msg:
             return (
-                "The browser isn't installed yet. Open Settings → Browser and choose Install "
+                "The browser isn't installed yet. Open Settings → Capabilities → Browser and choose Install "
                 "Chromium, or pick a browser installed on this computer."
             )
         return f"The browser didn't start: {msg}"
@@ -441,7 +441,7 @@ class BrowserHost:
         return (
             "The search was refused: the search engine showed Oxide's hidden browser a check "
             "for robots. Don't try to get around it. Use web_search if you have it; otherwise "
-            "tell the user, who can switch Settings → Browser to “My own Chrome” (their own, "
+            "tell the user, who can switch Settings → Capabilities → Browser to “My own Chrome” (their own, "
             "visible Chrome) for searching."
         )
 

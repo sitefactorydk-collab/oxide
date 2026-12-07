@@ -1,4 +1,4 @@
-//! Settings → Data (export everything, delete everything) and app updates (Phase 17).
+//! Settings → Data & privacy (export everything, delete everything) and app updates (Phase 17).
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -8,7 +8,7 @@ use crate::Timestamp;
 /// The word a user types to confirm "Delete all data".
 pub const DELETE_ALL_CONFIRMATION: &str = "delete";
 
-/// Where Oxide keeps its files (Settings → Data).
+/// Where Oxide keeps its files (Settings → Data & privacy).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DataLocations {

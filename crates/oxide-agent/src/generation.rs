@@ -1,7 +1,7 @@
-//! Media generation for chats and Settings → Media generation (Phase 19).
+//! Media generation for chats and Settings → Models → Media generation (Phase 19).
 //!
 //! [`Generation`] resolves the endpoint of each kind of generation (a provider from Settings →
-//! Providers or a custom URL, with an optional key of its own in the keychain), tests it, lists
+//! Models → Providers or a custom URL, with an optional key of its own in the keychain), tests it, lists
 //! its models, and runs the chat tools `generate_image`, `generate_video` and
 //! `generate_music`. Results are stored with the attachments, so they show in the transcript
 //! and can be downloaded.
@@ -124,7 +124,7 @@ impl Generation {
                 Err(_) => {
                     return Err(format!(
                         "The endpoint “{id}” chosen for {what} generation no longer exists. \
-                         Pick another in Settings → Media generation."
+                         Pick another in Settings → Models → Media generation."
                     ));
                 }
             },
@@ -152,12 +152,12 @@ impl Generation {
         match provider {
             Some(p) if p.kind == ProviderKind::Anthropic => Err(format!(
                 "{} is an Anthropic endpoint, and Anthropic's API doesn't do {what} generation. \
-                 Pick an OpenAI-compatible endpoint in Settings → Media generation.",
+                 Pick an OpenAI-compatible endpoint in Settings → Models → Media generation.",
                 p.name
             )),
             Some(p) => Ok(Endpoint::new(p.id.clone(), p.kind, &p.base_url, key)),
             None => Err(format!(
-                "No endpoint is set for {what} generation. Choose one in Settings → Media generation."
+                "No endpoint is set for {what} generation. Choose one in Settings → Models → Media generation."
             )),
         }
     }
@@ -174,7 +174,7 @@ impl Generation {
             .map_err(|e| e.to_string())
     }
 
-    /// Test in Settings → Media generation: reaches the endpoint and looks for the model in its list
+    /// Test in Settings → Models → Media generation: reaches the endpoint and looks for the model in its list
     /// (nothing is generated, so it costs nothing).
     pub async fn test(&self, kind: GenerationKind, ep: &GenerationEndpoint) -> GenerationTest {
         let fail = |message: String| GenerationTest { ok: false, message };

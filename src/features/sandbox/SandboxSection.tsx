@@ -19,7 +19,7 @@ import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useDockerStatus, usePrepareSandbox, useRefreshDocker } from "./queries";
 
-/** Settings → Sandbox: Docker's status, the images, and how sandboxes are made. */
+/** Settings → Capabilities → Sandbox: Docker's status, the images, and how sandboxes are made. */
 export function SandboxSection() {
   const { data } = useSettings();
   const sandbox = (data ?? DEFAULT_SETTINGS).sandbox;

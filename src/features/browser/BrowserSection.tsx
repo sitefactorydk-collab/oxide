@@ -12,7 +12,7 @@ import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useBrowserSetup, useBrowserStatus, useRemoveChromium } from "./queries";
 
-/** Settings → Browser: what is installed, which browser chats use, and how they may use it. */
+/** Settings → Capabilities → Browser: what is installed, which browser chats use, and how they may use it. */
 export function BrowserSection() {
   const { data } = useSettings();
   const browser = (data ?? DEFAULT_SETTINGS).browser;

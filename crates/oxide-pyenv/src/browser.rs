@@ -432,7 +432,7 @@ impl BrowserAgents {
         }
     }
 
-    /// What Settings → Browser shows.
+    /// What Settings → Capabilities → Browser shows.
     pub async fn status(&self) -> BrowserStatus {
         let mut s = self.live_status();
         let packages = self.0.env.group_ready(BROWSER_PACKAGE_GROUP).await;
@@ -1085,7 +1085,7 @@ impl BrowserAgents {
         futures_util::future::join_all(closes).await;
     }
 
-    /// Removes Oxide's Chromium (packages stay; Settings → Advanced resets those).
+    /// Removes Oxide's Chromium (packages stay; Settings → Developer → Managed Python resets those).
     pub async fn remove_chromium(&self) -> Result<(), BrowserError> {
         let _one = self.0.setup.lock().await;
         remove_dir(&self.browsers_dir())

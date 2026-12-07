@@ -1,4 +1,4 @@
-//! Settings → Chrome: the extension's bridge, pairing and paired browsers.
+//! Settings → Capabilities → Chrome: the extension's bridge, pairing and paired browsers.
 
 use oxide_core::{ChromeStatus, PairingCode};
 use tauri::{AppHandle, State};

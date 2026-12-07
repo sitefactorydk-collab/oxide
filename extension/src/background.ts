@@ -204,7 +204,7 @@ function openLink(
       clearTimeout(timer);
       finish({
         ok: false,
-        error: `Oxide isn't reachable on port ${port}. Check that Oxide is running and that Settings → Chrome is on there, with the same port.`,
+        error: `Oxide isn't reachable on port ${port}. Check that Oxide is running and that Settings → Capabilities → Chrome is on there, with the same port.`,
       });
       onClosed(sock, e.code, e.reason);
     };

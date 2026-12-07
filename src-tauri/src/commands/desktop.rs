@@ -1,5 +1,5 @@
 //! Desktop integration commands: quick entry, the main window's queued actions, and the
-//! state Settings → Desktop shows.
+//! state Settings → Desktop app shows.
 
 use base64::Engine as _;
 use oxide_core::{Attachment, AttachmentSource, DesktopAction};
@@ -11,7 +11,7 @@ use crate::desktop::{self, DesktopState, quick, shortcut::ShortcutStatus};
 use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
-/// What Settings → Desktop shows besides the saved settings.
+/// What Settings → Desktop app shows besides the saved settings.
 #[derive(Debug, Clone, Serialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct DesktopStatus {

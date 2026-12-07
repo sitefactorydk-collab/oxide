@@ -18,7 +18,7 @@ const PROVIDERS: Array<{ id: WebSearchProvider; label: string; hint: string }> =
   { id: "searxng", label: "SearXNG", hint: "Your own SearXNG instance, with JSON output on." },
 ];
 
-/** Settings → Web search: which service `web_search` uses, keys and a test. */
+/** Settings → Capabilities → Web search: which service `web_search` uses, keys and a test. */
 export function WebSearchSection() {
   const { data } = useSettings();
   const ws = (data ?? DEFAULT_SETTINGS).webSearch;

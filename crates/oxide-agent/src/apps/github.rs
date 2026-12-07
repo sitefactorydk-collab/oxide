@@ -564,7 +564,7 @@ impl GitHub {
         Ok(())
     }
 
-    /// The keychain entries of the signed-in accounts (Settings → Data → Delete all).
+    /// The keychain entries of the signed-in accounts (Settings → Data & privacy → Delete all).
     pub async fn secret_names(store: &Store) -> Vec<String> {
         store
             .github_accounts()

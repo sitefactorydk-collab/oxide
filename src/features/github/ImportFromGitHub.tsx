@@ -73,7 +73,8 @@ export function ImportFromGitHub({
             />
             <p className="text-sm text-fg-subtle">
               Public repositories need no sign-in; private ones are read with your GitHub account
-              (Settings → GitHub). You see what the app holds and asks for before it is installed.
+              (Settings → Accounts → GitHub). You see what the app holds and asks for before it is
+              installed.
             </p>
             {read.error && (
               <p role="alert" className="text-sm text-danger">

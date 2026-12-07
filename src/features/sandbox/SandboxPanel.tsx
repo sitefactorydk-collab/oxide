@@ -75,7 +75,7 @@ export function SandboxSection({
             className="underline underline-offset-2"
             onClick={() => openSettings("sandbox")}
           >
-            Settings → Sandbox
+            Settings → Capabilities → Sandbox
           </button>
         </p>
       )}

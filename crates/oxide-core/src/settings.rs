@@ -70,7 +70,7 @@ pub struct AppearanceSettings {
 /// Default transcription model for dictation.
 pub const DEFAULT_DICTATION_MODEL: &str = "whisper-1";
 
-/// Settings → Voice: dictation in the composer through an OpenAI-compatible
+/// Settings → Models → Voice: dictation in the composer through an OpenAI-compatible
 /// `/audio/transcriptions` endpoint (Phase 18).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -235,7 +235,7 @@ pub enum WebSearchProvider {
     Searxng,
 }
 
-/// Web search (Settings → Web search). API keys live in the keychain.
+/// Web search (Settings → Capabilities → Web search). API keys live in the keychain.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct WebSearchSettings {
@@ -293,7 +293,7 @@ pub struct MemorySettings {
     pub model: Option<String>,
 }
 
-/// Tray, quick entry, start at login and notifications (Settings → Desktop).
+/// Tray, quick entry, start at login and notifications (Settings → Desktop app).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct DesktopSettings {
@@ -364,17 +364,17 @@ pub struct AppSettings {
     pub python: PythonSettings,
     pub sandbox: SandboxSettings,
     pub browser: BrowserSettings,
-    /// Settings → Chrome (the extension and its bridge).
+    /// Settings → Capabilities → Chrome (the extension and its bridge).
     pub chrome: crate::chrome::ChromeSettings,
-    /// Settings → Computer use.
+    /// Settings → Capabilities → Computer use.
     pub computer: crate::computer::ComputerSettings,
     /// Context management (shown in Settings → Models).
     pub context: ContextSettings,
     /// Settings → About → Updates.
     pub updates: crate::data::UpdateSettings,
-    /// Settings → Voice (dictation).
+    /// Settings → Models → Voice (dictation).
     pub dictation: DictationSettings,
-    /// Settings → Media generation (Phase 19).
+    /// Settings → Models → Media generation (Phase 19).
     pub generation: crate::generation::GenerationSettings,
 }
 

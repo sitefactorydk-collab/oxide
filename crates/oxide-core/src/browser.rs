@@ -73,7 +73,7 @@ pub enum BrowserSource {
     Cdp,
 }
 
-/// Settings → Browser. Off by default: it installs extra packages and a browser.
+/// Settings → Capabilities → Browser. Off by default: it installs extra packages and a browser.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BrowserSettings {

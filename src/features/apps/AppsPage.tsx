@@ -59,7 +59,10 @@ export function AppsPage() {
 
   const newApp = () => {
     if (!model) {
-      toast("Add a chat model in Settings → Providers first: the builder needs one.", "error");
+      toast(
+        "Add a chat model in Settings → Models → Providers first: the builder needs one.",
+        "error",
+      );
       return;
     }
     openBuilder.mutate(

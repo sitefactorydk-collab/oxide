@@ -60,7 +60,7 @@ and the data folder anyway.
 ### 4. MCP servers
 - **Trust prompts for local commands** (`crates/oxide-mcp/src/trust.rs`):
   - A stdio server whose command line Oxide hasn't run before waits in `needsTrust`, and
-    Settings → Connectors shows **Trust and start**. This covers servers added by editing
+    the Plugins page shows **Trust and start**. This covers servers added by editing
     `oxide_config.json` by hand or by another program, and servers changed since they were
     last trusted.
   - Oxide remembers a SHA-256 fingerprint of command, arguments and environment per server

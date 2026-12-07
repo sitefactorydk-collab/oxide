@@ -1,5 +1,5 @@
 //! Global shortcuts (`tauri-plugin-global-shortcut`): quick entry's, and computer use's
-//! panic shortcut (Ctrl+Alt+Esc), registered while Settings → Computer use is on.
+//! panic shortcut (Ctrl+Alt+Esc), registered while Settings → Capabilities → Computer use is on.
 
 use oxide_core::DesktopSettings;
 use serde::Serialize;

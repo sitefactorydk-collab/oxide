@@ -23,7 +23,7 @@ const PYTHON_STEPS: { step: PythonStep; label: string }[] = [
   { step: "check", label: "Check that they import" },
 ];
 
-/** Settings → Advanced: the managed Python environment (setup, repair, reset). */
+/** Settings → Developer → Managed Python: the managed Python environment (setup, repair, reset). */
 export function PythonSection() {
   const { data: status } = usePythonStatus();
   const setup = usePythonSetup();

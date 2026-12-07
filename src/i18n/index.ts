@@ -1,7 +1,7 @@
 /**
  * Interface language (Phase 18): English and Danish catalogs and `useT()`.
  *
- * The setting lives in Settings → Appearance (`appearance.language`: system, en, da) and is
+ * The setting lives in Settings → General (`appearance.language`: system, en, da) and is
  * cached in `useUi` for the first frame like the theme. "System" follows the web view's
  * language (`navigator.language`, which is the system's). Strings not moved to the catalog
  * yet stay English.

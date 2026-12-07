@@ -12,7 +12,7 @@ export const reportKeys = {
 
 /**
  * The repository reports go to and the signed-in accounts, read again each time the dialog
- * opens (`session`): signing in or out in Settings → GitHub happens elsewhere.
+ * opens (`session`): signing in or out in Settings → Accounts → GitHub happens elsewhere.
  */
 export function useReportTarget(session = 0) {
   return useQuery({

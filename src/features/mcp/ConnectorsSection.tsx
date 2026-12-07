@@ -447,7 +447,7 @@ function ServerFormFields({
 
 /**
  * The browser agent (Phase 13): Oxide's own MCP server, run per chat in the managed Python, so
- * it isn't an entry of the config file. Its switch is Settings → Browser's.
+ * it isn't an entry of the config file. Its switch is Settings → Capabilities → Browser's.
  */
 export function BuiltInBrowserServer() {
   const { data } = useSettings();
@@ -495,7 +495,7 @@ export function BuiltInBrowserServer() {
 
 /**
  * The Chrome extension (Phase 14): Oxide's own bridge to the user's Chrome, so it isn't an
- * entry of the config file. Its switch is Settings → Chrome's.
+ * entry of the config file. Its switch is Settings → Capabilities → Chrome's.
  */
 export function BuiltInChromeServer() {
   const { data } = useSettings();

@@ -77,7 +77,7 @@ function RunsWhileOpenNote() {
           onClick={() => openSettings("desktop")}
           className="text-accent hover:underline"
         >
-          Settings → Desktop
+          Settings → Desktop app
         </button>
       </span>
     </p>

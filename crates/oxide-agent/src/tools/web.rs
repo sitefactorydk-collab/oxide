@@ -170,12 +170,14 @@ impl WebTools {
         };
         let hits = match s.provider {
             WebSearchProvider::None => {
-                return Err("no web search service is set up (Settings → Web search)".into());
+                return Err(
+                    "no web search service is set up (Settings → Capabilities → Web search)".into(),
+                );
             }
             WebSearchProvider::Brave => {
-                let key = key_for(SearchKeyKind::Brave)
-                    .await
-                    .ok_or("Brave Search needs an API key (Settings → Web search)")?;
+                let key = key_for(SearchKeyKind::Brave).await.ok_or(
+                    "Brave Search needs an API key (Settings → Capabilities → Web search)",
+                )?;
                 let v = self
                     .json(
                         self.http
@@ -193,7 +195,7 @@ impl WebTools {
             WebSearchProvider::Tavily => {
                 let key = key_for(SearchKeyKind::Tavily)
                     .await
-                    .ok_or("Tavily needs an API key (Settings → Web search)")?;
+                    .ok_or("Tavily needs an API key (Settings → Capabilities → Web search)")?;
                 let v = self
                     .json(
                         self.http
@@ -212,7 +214,9 @@ impl WebTools {
             WebSearchProvider::Searxng => {
                 let base = s.searxng_url.trim().trim_end_matches('/');
                 if base.is_empty() {
-                    return Err("SearXNG needs its URL (Settings → Web search)".into());
+                    return Err(
+                        "SearXNG needs its URL (Settings → Capabilities → Web search)".into(),
+                    );
                 }
                 let v = self
                     .json(

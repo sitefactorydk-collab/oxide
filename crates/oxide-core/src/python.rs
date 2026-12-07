@@ -120,7 +120,7 @@ pub struct PythonPackage {
     pub version: String,
 }
 
-/// The managed Python environment, as Settings → Advanced shows it. Also sent as the
+/// The managed Python environment, as Settings → Developer → Managed Python shows it. Also sent as the
 /// `pythonChanged` event while it installs.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]

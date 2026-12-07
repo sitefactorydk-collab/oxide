@@ -19,7 +19,7 @@ const SUGGESTED: Record<ProviderKind, string[]> = {
 const input =
   "h-9 w-80 max-w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none focus:border-accent";
 
-/** Settings → Voice: dictation through an OpenAI-compatible speech-to-text endpoint. */
+/** Settings → Models → Voice: dictation through an OpenAI-compatible speech-to-text endpoint. */
 export function VoiceSection() {
   const { data } = useSettings();
   const d = (data ?? DEFAULT_SETTINGS).dictation;
@@ -58,7 +58,7 @@ export function VoiceSection() {
         </select>
         <span className="text-sm text-fg-subtle">
           Any OpenAI-compatible endpoint with <code>/audio/transcriptions</code>: OpenAI, Groq, or a
-          local Whisper server added in Settings → Providers. Its key is used.
+          local Whisper server added in Settings → Models → Providers. Its key is used.
         </span>
       </label>
       <label className="flex flex-col gap-2">

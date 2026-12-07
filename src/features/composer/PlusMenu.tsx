@@ -235,7 +235,8 @@ export function PlusMenu({
               <span className="flex min-w-0 flex-col gap-0.5">
                 <span>Generate media</span>
                 <span className="text-xs leading-4 text-fg-subtle">
-                  Images, video and music from Settings → Media generation; each asks you first
+                  Images, video and music from Settings → Models → Media generation; each asks you
+                  first
                 </span>
               </span>
             </MenuCheckboxItem>

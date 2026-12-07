@@ -59,7 +59,7 @@ pub const COMPUTER_ACTIONS: [&str; 17] = [
 
 // ---- Settings, displays, apps ----------------------------------------------------------------
 
-/// Settings → Computer use. Off by default: while on, models in a chat may ask to control
+/// Settings → Capabilities → Computer use. Off by default: while on, models in a chat may ask to control
 /// the computer (each chat asks first, and each app it uses asks too).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -78,7 +78,7 @@ pub struct ComputerSettings {
     pub models: Vec<ComputerModelSettings>,
 }
 
-/// How one model sees the screen (Settings → Computer use → Models).
+/// How one model sees the screen (Settings → Capabilities → Computer use → Models).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerModelSettings {
@@ -1500,7 +1500,7 @@ pub struct ComputerActivity {
     pub action: Option<String>,
 }
 
-/// Settings → Computer use.
+/// Settings → Capabilities → Computer use.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ComputerStatus {

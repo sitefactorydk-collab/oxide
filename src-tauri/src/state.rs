@@ -38,7 +38,7 @@ pub struct AppState {
     pub sandboxes: Sandboxes,
     /// The browser agent: a server (and browser) per chat, in the managed Python.
     pub browser: BrowserAgents,
-    /// The Chrome extension's bridge (a WebSocket on 127.0.0.1 while Settings → Chrome is on).
+    /// The Chrome extension's bridge (a WebSocket on 127.0.0.1 while Settings → Capabilities → Chrome is on).
     pub chrome: Bridge,
     /// Scheduled tasks: runs them in new chats while Oxide is open or in the tray.
     pub scheduler: Arc<Scheduler>,
@@ -46,7 +46,7 @@ pub struct AppState {
     pub computer: Option<ComputerUse>,
     /// The control bar and Oxide's window around computer use.
     pub computer_bar: Arc<crate::computer::TauriComputerSink>,
-    /// Oxide's data, config and log folders (Settings → Data).
+    /// Oxide's data, config and log folders (Settings → Data & privacy).
     pub dirs: oxide_agent::data::DataDirs,
     /// Generation endpoints and the generation tools (Phase 19).
     pub generation: Generation,

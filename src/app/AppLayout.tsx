@@ -18,6 +18,7 @@ import { SearchDialog } from "@/features/search/SearchDialog";
 import { SettingsDialog } from "@/features/settings/SettingsDialog";
 import {
   isSettingsPath,
+  settingsSubpath,
   useOpenSettings,
   type SettingsLocationState,
 } from "@/features/settings/useOpenSettings";
@@ -58,7 +59,7 @@ export function AppLayout() {
   }, []);
 
   const settingsOpen = isSettingsPath(location.pathname);
-  const settingsSection = settingsOpen ? location.pathname.split("/")[2] : undefined;
+  const settingsTarget = settingsOpen ? settingsSubpath(location.pathname) : undefined;
   const from = (location.state as SettingsLocationState | null)?.from ?? "/new";
   const pagePath = settingsOpen ? from : location.pathname;
   const activeChatId = matchPath("/chat/:id", pagePath)?.params.id;
@@ -75,7 +76,8 @@ export function AppLayout() {
 
       <SettingsDialog
         open={settingsOpen}
-        sectionId={settingsSection}
+        target={settingsTarget}
+        navKey={location.key}
         onSelect={(id) => openSettings(id)}
         onClose={() => navigate(from, { replace: true })}
       />

@@ -17,7 +17,7 @@ import {
 /** The word the delete dialog asks for (the backend checks it too). */
 const CONFIRM_WORD = "delete";
 
-/** Settings → Data: where Oxide keeps things, "Export all" and "Delete all". */
+/** Settings → Data & privacy: where Oxide keeps things, "Export all" and "Delete all". */
 export function DataSection() {
   const { data: where } = useDataLocations();
   const exportAll = useExportAll();

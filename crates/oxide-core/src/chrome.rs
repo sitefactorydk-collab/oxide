@@ -66,7 +66,7 @@ pub fn chrome_tool_reads_only(tool: &str) -> bool {
     )
 }
 
-/// Settings → Chrome. Off by default: while on, Oxide listens for its extension. Once a
+/// Settings → Capabilities → Chrome. Off by default: while on, Oxide listens for its extension. Once a
 /// Chrome is paired, nothing asks unless the user switches asking on.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
@@ -131,7 +131,7 @@ pub struct PairingCode {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChromeStatus {
-    /// Settings → Chrome is on.
+    /// Settings → Capabilities → Chrome is on.
     pub enabled: bool,
     /// The bridge is listening.
     pub listening: bool,

@@ -7,7 +7,7 @@ pub enum LlmError {
     Unreachable { url: String, reason: String },
     #[error("the API key was rejected ({status})")]
     Unauthorized { status: u16 },
-    #[error("no API key is set for this endpoint. Add one in Settings → Providers.")]
+    #[error("no API key is set for this endpoint. Add one in Settings → Models → Providers.")]
     MissingKey,
     #[error("the provider is rate limiting requests: {message}")]
     RateLimited { message: String },

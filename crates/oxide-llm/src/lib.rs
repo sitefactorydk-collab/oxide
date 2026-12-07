@@ -5,7 +5,7 @@
 //!   caching, retry on 429/529).
 //! - [`openai`]: OpenAI-compatible Chat Completions, used for OpenAI, LM Studio and Strata.
 //! - [`capabilities`]: which models support tools, thinking, images and PDFs.
-//! - [`probe`]: the connection test behind Settings → Providers.
+//! - [`probe`]: the connection test behind Settings → Models → Providers.
 //!
 //! Both clients are hand-written on `reqwest` and share one SSE parser ([`sse`]). API keys
 //! never appear in errors, logs or `Debug` output.

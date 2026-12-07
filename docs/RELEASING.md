@@ -10,7 +10,7 @@ Installers, in-app updates and CI (Phase 17).
 | macOS | `Oxide_<v>_universal.dmg` (Apple Silicon and Intel, macOS 11+) | Signed ad hoc unless the Apple secrets below are set. |
 | Linux x64 | `Oxide_<v>_amd64.AppImage`, `Oxide_<v>_amd64.deb`, `Oxide-<v>-1.x86_64.rpm` | Built on Ubuntu 24.04 (PipeWire 1.x is needed), so they run on 24.04 and newer. |
 | All | `latest.json` and a `.sig` per update bundle (the Windows installers themselves, `Oxide.app.tar.gz`, the AppImage) | For the in-app updater. |
-| Chrome | `oxide-chrome-extension-<v>.zip` | The installers also carry the unpacked extension; Settings → Chrome shows its folder. |
+| Chrome | `oxide-chrome-extension-<v>.zip` | The installers also carry the unpacked extension; Settings → Capabilities → Chrome shows its folder. |
 
 Every installer bundles the `uv` sidecar for its platform (`scripts/uv-pins.json`) and the built
 Chrome extension (`bundle.resources`). Python and its packages are installed on first use, as
@@ -67,8 +67,9 @@ Drafts and pre-releases are invisible to the updater; only the latest published 
 
 - **Windows 11** (a fresh VM or Windows Sandbox): run the `-setup.exe`. Without code signing
   SmartScreen says “Windows protected your PC” → **More info** → **Run anyway**. Start Oxide from
-  the Start menu, add a provider key, send a message, open Settings → Chrome (the extension folder
-  is under the install folder), Settings → Data → Export all. Uninstall from Settings → Apps.
+  the Start menu, add a provider key, send a message, open Settings → Capabilities → Chrome (the
+  extension folder is under the install folder), Settings → Data & privacy → Export all. Uninstall
+  from Settings → Apps.
   Try the `.msi` too.
 - **macOS** (a fresh VM, e.g. UTM or Tart): open the `.dmg`, drag Oxide to Applications. An
   ad-hoc signed app downloaded from the internet is quarantined: right-click → **Open** → **Open**,

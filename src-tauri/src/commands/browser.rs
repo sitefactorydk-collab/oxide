@@ -1,4 +1,4 @@
-//! The browser agent: Settings → Browser and a chat's browser.
+//! The browser agent: Settings → Capabilities → Browser and a chat's browser.
 
 use oxide_core::BrowserStatus;
 use tauri::State;

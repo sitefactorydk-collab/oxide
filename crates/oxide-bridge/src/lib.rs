@@ -1,6 +1,6 @@
 //! Localhost WebSocket bridge between Oxide and its Chrome extension, with token pairing.
 //!
-//! - Listens on `127.0.0.1` only, on a port from Settings → Chrome.
+//! - Listens on `127.0.0.1` only, on a port from Settings → Capabilities → Chrome.
 //! - Accepts a WebSocket upgrade only from a `chrome-extension://<id>` origin and only with a
 //!   `Host` of this computer (so a web page, or a DNS-rebinding site, can't connect).
 //! - The first message must be `pair` (with the six-word code Oxide shows) or `hello` (with
@@ -102,7 +102,7 @@ pub mod close {
 pub enum BridgeError {
     #[error(
         "Chrome isn't connected to Oxide. Open Chrome with the Oxide extension and check that \
-         its popup says “Connected” (Settings → Chrome in Oxide shows how to pair it)."
+         its popup says “Connected” (Settings → Capabilities → Chrome in Oxide shows how to pair it)."
     )]
     NotConnected,
     #[error("Chrome disconnected before the action finished.")]
@@ -314,7 +314,7 @@ impl Bridge {
         lock(&self.inner.state).extension_dir = dir;
     }
 
-    /// Applies Settings → Chrome: starts, moves or stops the listener.
+    /// Applies Settings → Capabilities → Chrome: starts, moves or stops the listener.
     pub async fn configure(&self, settings: &ChromeSettings) {
         let settings = settings.clone().normalized();
         let (old, start) = {
@@ -482,7 +482,7 @@ impl Bridge {
     }
 
     /// The chat is done with Chrome for now: the extension takes its banner down and, with
-    /// `close_tabs` and Settings → Chrome's "Close the tabs Oxide opened" on, closes the tabs
+    /// `close_tabs` and Settings → Capabilities → Chrome's "Close the tabs Oxide opened" on, closes the tabs
     /// it opened for the chat (never the user's own; never after Stop was pressed in Chrome).
     /// Calls after this start a new session.
     pub async fn release(&self, session: &str, close_tabs: bool) {
@@ -607,7 +607,7 @@ impl Inner {
             st.pairing = None;
             return Err((
                 codes::NO_PAIRING,
-                "Oxide isn't waiting for a pairing. In Oxide, open Settings → Chrome and \
+                "Oxide isn't waiting for a pairing. In Oxide, open Settings → Capabilities → Chrome and \
                  click Pair, then type the code shown there."
                     .into(),
             ));
@@ -651,7 +651,7 @@ impl Inner {
             return Err((
                 codes::PROTOCOL,
                 "This extension doesn't match this version of Oxide. Load the extension from \
-                 the folder Settings → Chrome shows, then pair again."
+                 the folder Settings → Capabilities → Chrome shows, then pair again."
                     .into(),
             ));
         }
@@ -720,7 +720,7 @@ impl Inner {
             (
                 codes::UNAUTHORIZED,
                 "Oxide doesn't know this pairing (it may have been removed). Pair again: \
-                 Settings → Chrome → Pair in Oxide."
+                 Settings → Capabilities → Chrome → Pair in Oxide."
                     .to_owned(),
             )
         };

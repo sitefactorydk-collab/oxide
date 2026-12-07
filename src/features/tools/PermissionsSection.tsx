@@ -219,7 +219,7 @@ function PythonToolSection() {
       <h3 className="text-md font-semibold text-fg">Python</h3>
       <Toggle
         label="Let models run Python code"
-        hint="Code runs on this computer as you, in Oxide’s own Python with pandas, numpy, matplotlib and openpyxl, in a folder for the chat (or a folder you share with it). It is not sandboxed, so each run asks first; Allow always applies to the current chat only. Set up and repair Python in Settings → Advanced."
+        hint="Code runs on this computer as you, in Oxide’s own Python with pandas, numpy, matplotlib and openpyxl, in a folder for the chat (or a folder you share with it). It is not sandboxed, so each run asks first; Allow always applies to the current chat only. Set up and repair Python in Settings → Developer → Managed Python."
         checked={python.enabled}
         onChange={(enabled) => set({ enabled })}
       />

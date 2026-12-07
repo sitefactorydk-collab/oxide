@@ -1,4 +1,4 @@
-//! Settings → Computer use and the control bar.
+//! Settings → Capabilities → Computer use and the control bar.
 
 use oxide_core::computer::{ComputerActivity, ComputerStatus, PANIC_SHORTCUT_LABEL};
 use tauri::{AppHandle, Manager, State};
@@ -58,7 +58,7 @@ pub async fn computer_activity(state: State<'_, AppState>) -> CmdResult<Vec<Comp
 }
 
 /// Measures how a model points at things on screenshots and saves the correction (Settings
-/// → Computer use). Takes as long as two short replies of that model.
+/// → Capabilities → Computer use). Takes as long as two short replies of that model.
 #[tauri::command]
 #[specta::specta]
 pub async fn computer_calibrate(

@@ -94,7 +94,7 @@ export function BuilderPage() {
       <Centered>
         <p className="text-md text-fg">The builder needs a chat model.</p>
         <Link to="/settings/providers" className="text-accent hover:underline">
-          Add one in Settings → Providers
+          Add one in Settings → Models → Providers
         </Link>
       </Centered>
     );

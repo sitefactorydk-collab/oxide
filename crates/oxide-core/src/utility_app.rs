@@ -315,11 +315,11 @@ pub struct AppBundle {
 }
 
 /// A per-app override of a generation endpoint. Empty fields use the global default
-/// (Settings → Media generation): only the model, only a custom URL, or both can be set.
+/// (Settings → Models → Media generation): only the model, only a custom URL, or both can be set.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct AppGenerationOverride {
-    /// An endpoint from Settings → Providers.
+    /// An endpoint from Settings → Models → Providers.
     pub provider_id: Option<String>,
     /// A custom OpenAI-compatible base URL (`https://…/v1`).
     pub base_url: String,

@@ -18,7 +18,7 @@ pub const ISSUES_REPO: &str = match option_env!("OXIDE_ISSUES_REPO") {
 /// The chat tool that files a report (always asks first).
 pub const REPORT_ISSUE: &str = "report_issue";
 /// The scope a sign-in from the report dialog asks for: issues on public repositories only.
-/// (Settings → GitHub asks for more, for Utility Apps' repositories.)
+/// (Settings → Accounts → GitHub asks for more, for Utility Apps' repositories.)
 pub const REPORT_SCOPES: &str = "public_repo";
 /// The label every report gets beside `bug` / `enhancement`.
 pub const LABEL_FROM_OXIDE: &str = "from-oxide";
