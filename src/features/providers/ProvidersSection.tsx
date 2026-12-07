@@ -4,6 +4,7 @@ import type { ProviderConfig, ProviderKind, ProviderTestResult } from "@/binding
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { KIND_ORDER, PROVIDER_KINDS } from "./kinds";
+import { RowButton, SettingsGroup } from "@/features/settings/ui";
 import {
   useClearProviderKey,
   useDeleteProvider,
@@ -22,28 +23,29 @@ export function ProvidersSection() {
   if (error) return <p className="text-danger">Couldn’t load providers: {errorMessage(error)}</p>;
 
   return (
-    <div className="flex max-w-2xl flex-col gap-3">
+    <SettingsGroup
+      title="Endpoints"
+      description="API keys are stored in your system’s credential store, never in Oxide’s database or logs."
+      action={
+        !adding && (
+          <RowButton onClick={() => setAdding(true)}>
+            <Plus />
+            Add endpoint
+          </RowButton>
+        )
+      }
+    >
       {providers.map((p) => (
         <ProviderCard key={p.id} provider={p} />
       ))}
-      {adding ? (
-        <div className="rounded-xl border border-line-strong bg-raised p-4 shadow-sm">
-          <ProviderForm onDone={() => setAdding(false)} />
+      {adding && (
+        <div className="py-4">
+          <div className="rounded-xl border border-line-strong bg-raised p-4 shadow-sm">
+            <ProviderForm onDone={() => setAdding(false)} />
+          </div>
         </div>
-      ) : (
-        <button
-          type="button"
-          onClick={() => setAdding(true)}
-          className="inline-flex h-10 items-center justify-center gap-2 rounded-xl border border-dashed border-line-strong text-base text-fg-muted transition-colors hover:bg-hover hover:text-fg"
-        >
-          <Plus className="size-4" />
-          Add endpoint
-        </button>
       )}
-      <p className="mt-2 text-sm text-fg-subtle">
-        API keys are stored in your system’s credential store, never in Oxide’s database or logs.
-      </p>
-    </div>
+    </SettingsGroup>
   );
 }
 
@@ -51,20 +53,16 @@ function ProviderCard({ provider }: { provider: ProviderConfig }) {
   const [editing, setEditing] = useState(false);
   const meta = PROVIDER_KINDS[provider.kind];
   return (
-    <section
-      aria-label={provider.name}
-      className={cn(
-        "rounded-xl border bg-raised p-4 shadow-sm",
-        editing ? "border-line-strong" : "border-line",
-      )}
-    >
+    <section aria-label={provider.name} className="py-3.5">
       {editing ? (
-        <ProviderForm provider={provider} onDone={() => setEditing(false)} />
+        <div className="rounded-xl border border-line-strong bg-raised p-4 shadow-sm">
+          <ProviderForm provider={provider} onDone={() => setEditing(false)} />
+        </div>
       ) : (
         <div className="flex items-start gap-4">
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
-              <h3 className="text-md font-medium text-fg">{provider.name}</h3>
+              <h4 className="text-md text-fg">{provider.name}</h4>
               {provider.name !== meta.label && (
                 <span className="rounded-md bg-sunken px-1.5 py-0.5 text-xs text-fg-muted">
                   {meta.label}

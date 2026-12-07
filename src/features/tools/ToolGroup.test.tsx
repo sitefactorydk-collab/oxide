@@ -513,12 +513,10 @@ describe("tool groups in the transcript", () => {
 
   it("Settings → Appearance → Show tool steps: expanded keeps groups open", async () => {
     renderApp("/settings/appearance", { backend: { settings: { toolSteps: "collapsed" } } });
-    const radio = await screen.findByRole("radio", { name: "Expanded" });
-    expect(screen.getByRole("radio", { name: "Collapsed" })).toHaveAttribute(
-      "aria-checked",
-      "true",
-    );
-    fireEvent.click(radio);
+    // A select since Phase 32b.
+    const select = await screen.findByRole("combobox", { name: "Show tool steps" });
+    await waitFor(() => expect(select).toHaveValue("collapsed"));
+    fireEvent.change(select, { target: { value: "expanded" } });
     await waitFor(() => expect(fakeState().settings.appearance.toolSteps).toBe("expanded"));
   });
 

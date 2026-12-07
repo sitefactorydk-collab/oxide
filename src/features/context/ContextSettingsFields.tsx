@@ -1,6 +1,6 @@
-import { useEffect, useState, type ReactNode } from "react";
+import { useEffect, useState } from "react";
 import type { ModelInfo } from "@/bindings";
-import { NumberSetting } from "@/components/NumberSetting";
+import { NumberSetting, Select, SettingRow, SettingsGroup, Toggle } from "@/features/settings/ui";
 import { DEFAULT_SETTINGS, useSetContextSettings, useSettings } from "@/features/settings/queries";
 import { tokenCount } from "./queries";
 
@@ -9,30 +9,23 @@ const MAX_THRESHOLD = 95;
 const MIN_WINDOW = 2048;
 const MAX_WINDOW = 10_000_000;
 
-/** Settings → Models: automatic compaction, its threshold and model, Anthropic's clearing. */
+/** Settings → Models → Models → Long chats: automatic compaction, its threshold and model, Anthropic's clearing. */
 export function ContextSettingsFields({
   models,
   modelLabel,
-  Toggle,
 }: {
   models: ModelInfo[];
   modelLabel: (m: ModelInfo) => string;
-  Toggle: (p: {
-    label: string;
-    hint: string;
-    checked: boolean;
-    onChange: (on: boolean) => void;
-  }) => ReactNode;
 }) {
   const { data: settings } = useSettings();
   const context = (settings ?? DEFAULT_SETTINGS).context;
   const set = useSetContextSettings();
   return (
-    <section aria-label="Long chats" className="flex flex-col gap-6 border-t border-line pt-6">
-      <h3 className="text-md font-medium text-fg">Long chats</h3>
+    <SettingsGroup title="Long chats">
       <Toggle
         label="Compact long chats automatically"
-        hint="When a chat fills most of the model’s context window, old tool results are cleared first, then the start of the chat is summarized. The transcript keeps everything; a divider shows where it happened."
+        hint="When a chat fills most of the model’s context window, its start is summarized."
+        more="Old tool results are cleared first, then the start of the chat is summarized. The transcript keeps everything; a divider shows where it happened."
         checked={context.compaction}
         onChange={(compaction) => set({ compaction })}
       />
@@ -44,32 +37,33 @@ export function ContextSettingsFields({
         max={MAX_THRESHOLD}
         onChange={(threshold) => set({ threshold })}
       />
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Compaction model</span>
-        <select
-          value={context.compactionModel ?? ""}
-          onChange={(e) => set({ compactionModel: e.target.value || null })}
-          className="h-10 w-96 max-w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none focus:border-accent"
-        >
-          <option value="">The chat’s own model</option>
-          {models.map((m) => (
-            <option key={m.id} value={m.id}>
-              {modelLabel(m)}
-            </option>
-          ))}
-        </select>
-        <span className="text-sm text-fg-subtle">
-          Writes the summaries. Pick one with a large context window: long chats are summarized in
-          parts when they don’t fit it at once.
-        </span>
-      </label>
+      <SettingRow
+        label="Compaction model"
+        description="Writes the summaries; pick one with a large context window."
+        more="Long chats are summarized in parts when they don’t fit it at once."
+        control={
+          <Select
+            aria-label="Compaction model"
+            value={context.compactionModel ?? ""}
+            onChange={(e) => set({ compactionModel: e.target.value || null })}
+          >
+            <option value="">The chat’s own model</option>
+            {models.map((m) => (
+              <option key={m.id} value={m.id}>
+                {modelLabel(m)}
+              </option>
+            ))}
+          </Select>
+        }
+      />
       <Toggle
         label="Let Anthropic clear old tool results"
-        hint="On Anthropic models, the API clears old tool results itself (context editing), which keeps its prompt cache working. Oxide still summarizes when that isn’t enough."
+        hint="On Anthropic models, the API clears old tool results itself (context editing)."
+        more="That keeps its prompt cache working. Oxide still summarizes when that isn’t enough."
         checked={context.anthropicClearing}
         onChange={(anthropicClearing) => set({ anthropicClearing })}
       />
-    </section>
+    </SettingsGroup>
   );
 }
 

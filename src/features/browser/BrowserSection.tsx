@@ -1,14 +1,23 @@
 import { Check, Download, LoaderCircle, Trash2, X } from "lucide-react";
-import { useEffect, useState } from "react";
 import type { BrowserSettings, BrowserStatus } from "@/bindings";
-import { NumberSetting } from "@/components/NumberSetting";
-import { Toggle } from "@/features/models/ModelsSection";
 import { allModels, isUsable } from "@/features/models/models";
 import { useModels } from "@/features/models/queries";
 import { SmallButton } from "@/features/sandbox/SandboxSection";
 import { DEFAULT_SETTINGS, useSetBrowserSettings, useSettings } from "@/features/settings/queries";
+import {
+  More,
+  NumberSetting,
+  RadioRows,
+  Select,
+  SettingBlock,
+  SettingRow,
+  SettingsGroup,
+  SettingsIntro,
+  StatusCard,
+  TextSetting,
+  Toggle,
+} from "@/features/settings/ui";
 import { errorMessage } from "@/lib/api";
-import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useBrowserSetup, useBrowserStatus, useRemoveChromium } from "./queries";
 
@@ -19,30 +28,35 @@ export function BrowserSection() {
   const set = useSetBrowserSettings();
   const { data: status } = useBrowserStatus();
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <p className="text-base text-fg-muted">
+    <>
+      <SettingsIntro>
         The browser lets models open web pages, read them, click and type, take screenshots, and
         hand whole browsing tasks to an autonomous agent (Browser-Use). Each chat gets a browser of
         its own with a fresh profile, so your own sign-ins aren&apos;t used unless you connect your
         Chrome below. You see what it does as screenshots in the chat.
-      </p>
-      <SetupCard status={status} settings={browser} />
-      <Toggle
-        label="Let models use a browser"
-        hint="Adds the browser's tools to chats (switch it off per chat in the + menu). The first use installs the browser packages, and Chromium if needed."
-        checked={browser.enabled}
-        onChange={(enabled) => set({ enabled })}
-      />
+      </SettingsIntro>
+      <SettingsGroup title="Status">
+        <SettingBlock>
+          <SetupCard status={status} settings={browser} />
+        </SettingBlock>
+        <Toggle
+          label="Let models use a browser"
+          hint="Adds the browser's tools to chats (switch it off per chat in the + menu)."
+          more="The first use installs the browser packages, and Chromium if needed."
+          checked={browser.enabled}
+          onChange={(enabled) => set({ enabled })}
+        />
+        <Toggle
+          label="Show the browser window"
+          hint="Off: the browser runs out of sight and the chat shows screenshots."
+          more="On: its window opens on your screen while chats use it."
+          checked={browser.showWindow}
+          onChange={(showWindow) => set({ showWindow })}
+        />
+        <AgentModel settings={browser} onChange={set} />
+      </SettingsGroup>
       <Source status={status} settings={browser} onChange={set} />
-      <Toggle
-        label="Show the browser window"
-        hint="Off: the browser runs out of sight and the chat shows screenshots. On: its window opens on your screen while chats use it."
-        checked={browser.showWindow}
-        onChange={(showWindow) => set({ showWindow })}
-      />
-      <AgentModel settings={browser} onChange={set} />
-      <section aria-label="Limits" className="flex flex-col gap-5 border-t border-line pt-5">
-        <h3 className="text-md font-semibold text-fg">Limits</h3>
+      <SettingsGroup title="Limits">
         <NumberSetting
           label="Steps per browsing task"
           hint="Most actions one browsing task may take before it stops and reports. 1–200."
@@ -61,23 +75,23 @@ export function BrowserSection() {
         />
         <NumberSetting
           label="Close when idle (minutes)"
-          hint="A chat's browser nobody used for this long is closed. It opens again when needed."
+          hint="A chat's browser nobody used for this long is closed until it's needed again."
           value={browser.idleMinutes}
           min={1}
           max={1440}
           onChange={(idleMinutes) => set({ idleMinutes })}
         />
-      </section>
-      <section aria-label="Approvals" className="flex flex-col gap-4 border-t border-line pt-5">
-        <h3 className="text-md font-semibold text-fg">Approvals</h3>
+      </SettingsGroup>
+      <SettingsGroup title="Approvals">
         <Toggle
           label="Ask before opening pages, clicking, typing and browsing tasks"
-          hint="Each one asks, with Allow always for this chat. Reading the page and screenshots never ask. Models are told never to type passwords or payment details, and not to buy, post or send anything you didn't ask for."
+          hint="Each one asks, with Allow always for this chat."
+          more="Reading the page and screenshots never ask. Models are told never to type passwords or payment details, and not to buy, post or send anything you didn't ask for."
           checked={browser.ask}
           onChange={(ask) => set({ ask })}
         />
-      </section>
-    </div>
+      </SettingsGroup>
+    </>
   );
 }
 
@@ -114,13 +128,7 @@ function SetupCard({
       ? `Your Chrome at ${settings.cdpUrl}`
       : (status.using ?? "Chromium (downloaded the first time a chat uses the browser)");
   return (
-    <section
-      aria-label="Browser setup"
-      className={cn(
-        "flex flex-col gap-2 rounded-xl border p-4",
-        failed ? "border-danger bg-danger-soft" : "border-line bg-raised",
-      )}
-    >
+    <StatusCard label="Browser setup" failed={failed}>
       <div className="flex items-center gap-2 text-md font-medium text-fg" role="status">
         {status.installing ? (
           <LoaderCircle className="size-4 animate-spin" />
@@ -209,7 +217,7 @@ function SetupCard({
           />
         )}
       </div>
-    </section>
+    </StatusCard>
   );
 }
 
@@ -224,51 +232,60 @@ function Source({
 }) {
   const found = status?.installed[0]?.name;
   return (
-    <section aria-label="Which browser" className="flex flex-col gap-3 border-t border-line pt-5">
-      <h3 className="text-md font-semibold text-fg">Which browser</h3>
-      <div role="radiogroup" aria-label="Browser" className="flex flex-col gap-2">
-        <Radio
-          checked={settings.source === "auto"}
-          onSelect={() => onChange({ source: "auto" })}
-          label="A browser on this computer"
-          hint={`${found ? `${found}, ` : "Chrome or Edge, "}with a profile of Oxide's own. Without one, Oxide downloads Chromium.`}
-        />
-        <Radio
-          checked={settings.source === "bundled"}
-          onSelect={() => onChange({ source: "bundled" })}
-          label="Chromium downloaded by Oxide"
-          hint="Always the same build, kept with Oxide's Python (about 150 MB, downloaded once)."
-        />
-        <Radio
-          checked={settings.source === "cdp"}
-          onSelect={() => onChange({ source: "cdp" })}
-          label="My own Chrome (connect over remote debugging)"
-          hint="Recommended for searching: search engines often answer a hidden browser with checks for robots, and Oxide never tries to get around them. In your own visible Chrome you can complete a check yourself. Oxide works in a tab of its own (searches use a tab you keep on Google, if there is one) and never closes your tabs."
-        />
-      </div>
+    <SettingsGroup title="Which browser">
+      <RadioRows<BrowserSettings["source"]>
+        label="Browser"
+        value={settings.source}
+        onChange={(source) => onChange({ source })}
+        options={[
+          {
+            id: "auto",
+            label: "A browser on this computer",
+            hint: `${found ? `${found}, ` : "Chrome or Edge, "}with a profile of Oxide's own. Without one, Oxide downloads Chromium.`,
+          },
+          {
+            id: "bundled",
+            label: "Chromium downloaded by Oxide",
+            hint: "Always the same build, kept with Oxide's Python (about 150 MB, downloaded once).",
+          },
+          {
+            id: "cdp",
+            label: "My own Chrome (connect over remote debugging)",
+            hint: (
+              <>
+                Recommended for searching: search engines often answer a hidden browser with checks
+                for robots, and Oxide never tries to get around them. In your own visible Chrome you
+                can complete a check yourself.
+                <More>
+                  Oxide works in a tab of its own (searches use a tab you keep on Google, if there
+                  is one) and never closes your tabs.
+                </More>
+              </>
+            ),
+          },
+        ]}
+      />
       {settings.source === "cdp" && (
-        <div className="flex flex-col gap-2 pl-6">
+        <>
           <TextSetting
             label="Chrome's debugging address"
             hint="Only addresses on this computer (127.0.0.1 or localhost)."
             value={settings.cdpUrl}
+            mono
             onSave={(cdpUrl) => onChange({ cdpUrl })}
           />
-          <p className="text-sm text-fg-subtle">
-            Start Chrome like this (Chrome needs a profile folder other than your default one for
-            remote debugging). The first time, search something on Google yourself in that Chrome
-            and answer its cookie page:
-          </p>
-          <pre className="overflow-auto rounded-lg bg-sunken px-3 py-2 font-mono text-xs text-fg">
-            chrome.exe --remote-debugging-port=9222 --user-data-dir=%LOCALAPPDATA%\OxideChrome
-          </pre>
-          <p className="text-sm text-danger">
-            While it runs, any program on this computer can control that Chrome. Close it when
-            you&apos;re done.
-          </p>
-        </div>
+          <SettingBlock description="Start Chrome like this (Chrome needs a profile folder other than your default one for remote debugging). The first time, search something on Google yourself in that Chrome and answer its cookie page:">
+            <pre className="overflow-auto rounded-lg bg-sunken px-3 py-2 font-mono text-xs text-fg">
+              chrome.exe --remote-debugging-port=9222 --user-data-dir=%LOCALAPPDATA%\OxideChrome
+            </pre>
+            <p className="mt-2 text-sm text-danger">
+              While it runs, any program on this computer can control that Chrome. Close it when
+              you&apos;re done.
+            </p>
+          </SettingBlock>
+        </>
       )}
-    </section>
+    </SettingsGroup>
   );
 }
 
@@ -282,93 +299,25 @@ function AgentModel({
   const { data: lists } = useModels();
   const usable = allModels(lists).filter(isUsable);
   return (
-    <label className="flex flex-col gap-2 border-t border-line pt-5">
-      <span className="text-md font-medium text-fg">Model for browsing tasks</span>
-      <select
-        aria-label="Model for browsing tasks"
-        value={settings.agentModel ?? ""}
-        onChange={(e) => onChange({ agentModel: e.target.value || null })}
-        className="h-10 w-96 max-w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none focus:border-accent"
-      >
-        <option value="">The chat&apos;s model</option>
-        {usable.map((m) => (
-          <option key={m.id} value={m.id}>
-            {m.label} (
-            {lists.find((l) => l.providerId === m.providerId)?.providerName ?? m.providerId})
-          </option>
-        ))}
-      </select>
-      <span className="text-sm text-fg-subtle">
-        Browser-Use calls this model through the same endpoint and key Oxide uses. It works best
-        with a capable model that can see images.
-      </span>
-    </label>
-  );
-}
-
-function Radio({
-  checked,
-  onSelect,
-  label,
-  hint,
-}: {
-  checked: boolean;
-  onSelect: () => void;
-  label: string;
-  hint: string;
-}) {
-  return (
-    <label className="flex cursor-pointer items-start gap-2">
-      <input
-        type="radio"
-        className="mt-1 accent-accent"
-        checked={checked}
-        onChange={onSelect}
-        aria-label={label}
-      />
-      <span>
-        <span className="block text-md text-fg">{label}</span>
-        <span className="block text-sm text-fg-subtle">{hint}</span>
-      </span>
-    </label>
-  );
-}
-
-/** A text field that saves when it loses focus or on Enter. */
-function TextSetting({
-  label,
-  hint,
-  value,
-  onSave,
-}: {
-  label: string;
-  hint: string;
-  value: string;
-  onSave: (v: string) => void;
-}) {
-  const [text, setText] = useState(value);
-  useEffect(() => setText(value), [value]);
-  const commit = () => {
-    const v = text.trim();
-    if (v && v !== value) onSave(v);
-    else setText(value);
-  };
-  return (
-    <label className="flex flex-col gap-1.5">
-      <span className="text-md font-medium text-fg">{label}</span>
-      <input
-        aria-label={label}
-        value={text}
-        spellCheck={false}
-        onChange={(e) => setText(e.target.value)}
-        onBlur={commit}
-        onKeyDown={(e) => {
-          if (e.key === "Enter") commit();
-          if (e.key === "Escape") setText(value);
-        }}
-        className="h-10 rounded-lg border border-line bg-raised px-3 font-mono text-sm text-fg outline-none focus:border-accent"
-      />
-      <span className="text-sm text-fg-subtle">{hint}</span>
-    </label>
+    <SettingRow
+      label="Model for browsing tasks"
+      description="Browser-Use calls it through the same endpoint and key Oxide uses."
+      more="It works best with a capable model that can see images."
+      control={
+        <Select
+          aria-label="Model for browsing tasks"
+          value={settings.agentModel ?? ""}
+          onChange={(e) => onChange({ agentModel: e.target.value || null })}
+        >
+          <option value="">The chat&apos;s model</option>
+          {usable.map((m) => (
+            <option key={m.id} value={m.id}>
+              {m.label} (
+              {lists.find((l) => l.providerId === m.providerId)?.providerName ?? m.providerId})
+            </option>
+          ))}
+        </Select>
+      }
+    />
   );
 }

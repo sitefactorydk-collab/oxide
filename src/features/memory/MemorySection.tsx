@@ -2,11 +2,9 @@ import { Check, MessageSquare, Pencil, Plus, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { Link } from "react-router";
 import type { MemoryItem } from "@/bindings";
-import { NumberSetting } from "@/components/NumberSetting";
 import { IconButton } from "@/components/ui/IconButton";
 import { allModels, isUsable } from "@/features/models/models";
 import { useModels } from "@/features/models/queries";
-import { Toggle } from "@/features/models/ModelsSection";
 import { ConfirmDialog } from "@/features/projects/ProjectDialogs";
 import { useProjects } from "@/features/projects/queries";
 import {
@@ -16,6 +14,15 @@ import {
   useSettings,
 } from "@/features/settings/queries";
 import { errorMessage } from "@/lib/api";
+import {
+  NumberSetting,
+  RowButton,
+  Select,
+  SettingBlock,
+  SettingRow,
+  SettingsGroup,
+  Toggle,
+} from "@/features/settings/ui";
 import {
   groupMemory,
   useAddMemory,
@@ -41,40 +48,46 @@ export function MemorySection() {
   const usable = allModels(lists).filter(isUsable);
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <Toggle
-        label="Remember things across chats"
-        hint="After each reply a small model notes lasting facts about you (your name, preferences, ongoing work) and later chats get them. Items learned in a project stay in that project. Off by default; nothing leaves your computer except to the model you chose."
-        checked={settings.memory.enabled}
-        onChange={(enabled) => setMemory({ enabled })}
-      />
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Memory model</span>
-        <select
-          value={settings.memory.model ?? ""}
+    <>
+      <SettingsGroup title="Memory">
+        <Toggle
+          label="Remember things across chats"
+          hint="After each reply a small model notes lasting facts about you, and later chats get them."
+          more="Your name, preferences, ongoing work. Items learned in a project stay in that project. Off by default; nothing leaves your computer except to the model you chose."
+          checked={settings.memory.enabled}
+          onChange={(enabled) => setMemory({ enabled })}
+        />
+        <SettingRow
+          label="Memory model"
+          description="The model that notes what to remember."
           disabled={!settings.memory.enabled}
-          onChange={(e) => setMemory({ model: e.target.value || null })}
-          className="h-10 w-96 max-w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none focus:border-accent disabled:opacity-50"
-        >
-          <option value="">Automatic (a small model from the chat’s provider)</option>
-          {usable.map((m) => (
-            <option key={m.id} value={m.id}>
-              {m.label}
-            </option>
-          ))}
-        </select>
-      </label>
+          control={
+            <Select
+              aria-label="Memory model"
+              value={settings.memory.model ?? ""}
+              disabled={!settings.memory.enabled}
+              onChange={(e) => setMemory({ model: e.target.value || null })}
+            >
+              <option value="">Automatic (a small model from the chat’s provider)</option>
+              {usable.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label}
+                </option>
+              ))}
+            </Select>
+          }
+        />
+      </SettingsGroup>
 
       <MemoryList enabled={settings.memory.enabled} />
 
-      <div className="border-t border-line pt-6">
-        <h3 className="mb-1 text-md font-medium text-fg">Project knowledge</h3>
+      <SettingsGroup title="Project knowledge">
         <BudgetField
           value={settings.projects.knowledgeBudget}
           onChange={(knowledgeBudget) => setProjects({ knowledgeBudget })}
         />
-      </div>
-    </div>
+      </SettingsGroup>
+    </>
   );
 }
 
@@ -86,43 +99,43 @@ function MemoryList({ enabled }: { enabled: boolean }) {
   const groups = groupMemory(items, (id) => projects.find((p) => p.id === id)?.name);
 
   return (
-    <section aria-label="Saved memory" className="flex flex-col gap-4">
-      <div className="flex items-center justify-between">
-        <h3 className="text-md font-medium text-fg">
-          What Oxide remembers <span className="font-normal text-fg-subtle">({items.length})</span>
-        </h3>
-        {items.length > 0 && (
-          <button
-            type="button"
-            onClick={() => setConfirming(true)}
-            className="h-8 rounded-lg px-3 text-sm text-danger hover:bg-danger-soft"
-          >
+    <SettingsGroup
+      title={`What Oxide remembers (${items.length})`}
+      label="Saved memory"
+      action={
+        items.length > 0 && (
+          <RowButton danger onClick={() => setConfirming(true)}>
             Delete all
-          </button>
-        )}
-      </div>
-      {!enabled && items.length > 0 && (
-        <p className="text-sm text-fg-subtle">
-          Memory is off: these items are kept but not given to models.
-        </p>
-      )}
-      {error && <p className="text-base text-danger">{errorMessage(error)}</p>}
-      {groups.map((g) =>
-        g.items.length === 0 && g.projectId !== null ? null : (
-          <div key={g.key}>
-            <h4 className="mb-1 text-sm font-medium text-fg-subtle">{g.title}</h4>
-            <ul className="divide-y divide-line rounded-xl border border-line bg-raised">
-              {g.items.map((m) => (
-                <MemoryRow key={m.id} item={m} />
-              ))}
-              {g.items.length === 0 && (
-                <li className="px-3 py-3 text-base text-fg-subtle">Nothing yet.</li>
-              )}
-            </ul>
-          </div>
-        ),
-      )}
-      <AddMemory projects={projects.filter((p) => !p.archived)} />
+          </RowButton>
+        )
+      }
+    >
+      <SettingBlock>
+        <div className="flex flex-col gap-4">
+          {!enabled && items.length > 0 && (
+            <p className="text-sm text-fg-subtle">
+              Memory is off: these items are kept but not given to models.
+            </p>
+          )}
+          {error && <p className="text-base text-danger">{errorMessage(error)}</p>}
+          {groups.map((g) =>
+            g.items.length === 0 && g.projectId !== null ? null : (
+              <div key={g.key}>
+                <h4 className="mb-1 text-sm font-medium text-fg-subtle">{g.title}</h4>
+                <ul className="divide-y divide-line rounded-xl border border-line bg-raised">
+                  {g.items.map((m) => (
+                    <MemoryRow key={m.id} item={m} />
+                  ))}
+                  {g.items.length === 0 && (
+                    <li className="px-3 py-3 text-base text-fg-subtle">Nothing yet.</li>
+                  )}
+                </ul>
+              </div>
+            ),
+          )}
+          <AddMemory projects={projects.filter((p) => !p.archived)} />
+        </div>
+      </SettingBlock>
       <ConfirmDialog
         open={confirming}
         onOpenChange={setConfirming}
@@ -131,7 +144,7 @@ function MemoryList({ enabled }: { enabled: boolean }) {
         confirmLabel="Delete all"
         onConfirm={() => clear.mutate(null)}
       />
-    </section>
+    </SettingsGroup>
   );
 }
 
@@ -256,7 +269,8 @@ function BudgetField({ value, onChange }: { value: number; onChange: (n: number)
   return (
     <NumberSetting
       label="Knowledge budget (tokens)"
-      hint="A project whose files fit this many tokens goes into every chat in full (cached on Anthropic). Larger projects are searched instead. A chat also keeps it under a quarter of the model’s context window."
+      hint="A project whose files fit this many tokens goes into every chat in full; larger ones are searched."
+      more="Full knowledge is cached on Anthropic. A chat also keeps it under a quarter of the model’s context window."
       value={value}
       min={MIN_BUDGET}
       max={MAX_BUDGET}

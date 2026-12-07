@@ -17,7 +17,7 @@ export function PrivacyNote() {
     </button>
   );
   return (
-    <div className="max-w-2xl text-base text-fg-muted">
+    <div className="text-base text-fg-muted">
       <p className="mb-3">
         Oxide keeps your chats, projects and settings on this computer. Things leave it only like
         this:

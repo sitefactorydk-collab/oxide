@@ -1,12 +1,12 @@
 import { useEffect, useState } from "react";
 import type { ProviderKind } from "@/bindings";
-import { Toggle } from "@/features/models/ModelsSection";
 import { useProviders } from "@/features/providers/queries";
 import {
   DEFAULT_SETTINGS,
   useSetDictationSettings,
   useSettings,
 } from "@/features/settings/queries";
+import { Select, SettingRow, SettingsGroup, TextInput, Toggle } from "@/features/settings/ui";
 
 /** Models that usually fit each kind of endpoint (typed models work too). */
 const SUGGESTED: Record<ProviderKind, string[]> = {
@@ -15,9 +15,6 @@ const SUGGESTED: Record<ProviderKind, string[]> = {
   strata: ["whisper-1"],
   anthropic: [],
 };
-
-const input =
-  "h-9 w-80 max-w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none focus:border-accent";
 
 /** Settings → Models → Voice: dictation through an OpenAI-compatible speech-to-text endpoint. */
 export function VoiceSection() {
@@ -34,64 +31,76 @@ export function VoiceSection() {
   useEffect(() => setLanguage(d.language), [d.language]);
 
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
+    <SettingsGroup>
       <Toggle
         label="Show the microphone in the composer"
-        hint="Click it to talk, click again to stop; what you said is added to your message. The recording goes to the endpoint below and isn’t kept."
+        hint="Click it to talk, click again to stop; what you said is added to your message."
+        more="The recording goes to the endpoint below and isn’t kept."
         checked={d.enabled}
         onChange={(enabled) => set({ enabled })}
       />
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Speech-to-text endpoint</span>
-        <select
-          aria-label="Speech-to-text endpoint"
-          value={chosen?.id ?? ""}
-          onChange={(e) => set({ providerId: e.target.value || null })}
-          className={input}
-        >
-          <option value="">Not set up</option>
-          {usable.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <span className="text-sm text-fg-subtle">
-          Any OpenAI-compatible endpoint with <code>/audio/transcriptions</code>: OpenAI, Groq, or a
-          local Whisper server added in Settings → Models → Providers. Its key is used.
-        </span>
-      </label>
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Model</span>
-        <input
-          aria-label="Transcription model"
-          list="dictation-models"
-          value={model}
-          onChange={(e) => setModel(e.target.value)}
-          onBlur={() => model.trim() !== d.model && set({ model: model.trim() })}
-          className={input}
-        />
-        <datalist id="dictation-models">
-          {(chosen ? SUGGESTED[chosen.kind] : SUGGESTED.openai).map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-      </label>
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Language of your speech</span>
-        <input
-          aria-label="Speech language"
-          placeholder="Detect it"
-          value={language}
-          onChange={(e) => setLanguage(e.target.value)}
-          onBlur={() => language.trim() !== d.language && set({ language: language.trim() })}
-          className={`${input} w-40`}
-        />
-        <span className="text-sm text-fg-subtle">
-          A two-letter code such as <code>da</code> or <code>en</code> helps the model; leave it
-          empty to let it detect the language.
-        </span>
-      </label>
-    </div>
+      <SettingRow
+        label="Speech-to-text endpoint"
+        description={
+          <>
+            Any OpenAI-compatible endpoint with <code>/audio/transcriptions</code>; its key is used.
+          </>
+        }
+        more="OpenAI, Groq, or a local Whisper server added in Settings → Models → Providers."
+        control={
+          <Select
+            aria-label="Speech-to-text endpoint"
+            value={chosen?.id ?? ""}
+            onChange={(e) => set({ providerId: e.target.value || null })}
+          >
+            <option value="">Not set up</option>
+            {usable.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        }
+      />
+      <SettingRow
+        label="Model"
+        description="Pick a suggestion or type the endpoint’s model name."
+        control={
+          <>
+            <TextInput
+              aria-label="Transcription model"
+              list="dictation-models"
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              onBlur={() => model.trim() !== d.model && set({ model: model.trim() })}
+            />
+            <datalist id="dictation-models">
+              {(chosen ? SUGGESTED[chosen.kind] : SUGGESTED.openai).map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </>
+        }
+      />
+      <SettingRow
+        label="Language of your speech"
+        description={
+          <>
+            A two-letter code such as <code>da</code> or <code>en</code>; empty lets the model
+            detect it.
+          </>
+        }
+        control={
+          <TextInput
+            aria-label="Speech language"
+            placeholder="Detect it"
+            value={language}
+            onChange={(e) => setLanguage(e.target.value)}
+            onBlur={() => language.trim() !== d.language && set({ language: language.trim() })}
+            className="w-32"
+          />
+        }
+      />
+    </SettingsGroup>
   );
 }

@@ -5,6 +5,7 @@ import { useProviders } from "@/features/providers/queries";
 import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { compactNumber, usageKeys } from "./format";
+import { Segmented, SettingBlock, SettingRow, SettingsGroup } from "@/features/settings/ui";
 
 const RANGES: Array<{ days: number; label: string }> = [
   { days: 7, label: "7 days" },
@@ -28,34 +29,39 @@ export function UsageSection() {
   const r = report.data;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-6">
-      <div role="radiogroup" aria-label="Range" className="flex gap-1">
-        {RANGES.map((x) => (
-          <button
-            key={x.days}
-            type="button"
-            role="radio"
-            aria-checked={days === x.days}
-            onClick={() => setDays(x.days)}
-            className={cn(
-              "h-8 rounded-lg px-3 text-sm transition-colors",
-              days === x.days ? "bg-active text-fg" : "text-fg-muted hover:bg-hover hover:text-fg",
-            )}
-          >
-            {x.label}
-          </button>
-        ))}
-      </div>
+    <>
+      <SettingsGroup>
+        <SettingRow
+          label="Range"
+          description="The days the numbers below cover."
+          control={
+            <Segmented<string>
+              label="Range"
+              value={String(days)}
+              onChange={(d) => setDays(Number(d))}
+              options={RANGES.map((x) => ({ id: String(x.days), label: x.label }))}
+            />
+          }
+        />
+      </SettingsGroup>
       {report.error && <p className="text-danger">{errorMessage(report.error)}</p>}
       {r && (
         <>
-          <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
-            <Stat label="Tokens" value={compactNumber(tokens(r.totals))} />
-            <Stat label="Input" value={compactNumber(r.totals.inputTokens)} />
-            <Stat label="Output" value={compactNumber(r.totals.outputTokens)} />
-            <Stat label="Replies" value={`${r.totals.replies}`} hint={`in ${r.chats} chats`} />
-          </div>
-          {r.days.length > 0 && <DayChart days={r.days} />}
+          <SettingsGroup title="Totals">
+            <SettingBlock>
+              <div className="grid grid-cols-2 gap-3 sm:grid-cols-4">
+                <Stat label="Tokens" value={compactNumber(tokens(r.totals))} />
+                <Stat label="Input" value={compactNumber(r.totals.inputTokens)} />
+                <Stat label="Output" value={compactNumber(r.totals.outputTokens)} />
+                <Stat label="Replies" value={`${r.totals.replies}`} hint={`in ${r.chats} chats`} />
+              </div>
+              {r.days.length > 0 && (
+                <div className="mt-4">
+                  <DayChart days={r.days} />
+                </div>
+              )}
+            </SettingBlock>
+          </SettingsGroup>
           <Table
             title="By provider"
             rows={r.byProvider.map((p) => ({
@@ -82,7 +88,7 @@ export function UsageSection() {
           </p>
         </>
       )}
-    </div>
+    </>
   );
 }
 
@@ -149,39 +155,42 @@ function Table({
   rows: Array<{ key: string; name: string; sub?: string; totals: UsageTotals }>;
 }) {
   return (
-    <section aria-label={title}>
-      <h3 className="mb-2 text-md font-semibold text-fg">{title}</h3>
-      {rows.length === 0 ? (
-        <p className="text-sm text-fg-muted">Nothing in this range yet.</p>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="border-b border-line text-left text-fg-muted">
-              <th className="py-1.5 font-normal">Name</th>
-              <th className="py-1.5 text-right font-normal">Replies</th>
-              <th className="py-1.5 text-right font-normal">Input</th>
-              <th className="py-1.5 text-right font-normal">Output</th>
-            </tr>
-          </thead>
-          <tbody>
-            {rows.map((r) => (
-              <tr key={r.key} className="border-b border-line last:border-0">
-                <td className="py-1.5 text-fg">
-                  {r.name}
-                  {r.sub && <span className="ml-2 text-fg-subtle">{r.sub}</span>}
-                </td>
-                <td className="py-1.5 text-right tabular-nums text-fg-muted">{r.totals.replies}</td>
-                <td className="py-1.5 text-right tabular-nums text-fg">
-                  {compactNumber(r.totals.inputTokens)}
-                </td>
-                <td className="py-1.5 text-right tabular-nums text-fg">
-                  {compactNumber(r.totals.outputTokens)}
-                </td>
+    <SettingsGroup title={title}>
+      <SettingBlock>
+        {rows.length === 0 ? (
+          <p className="text-sm text-fg-muted">Nothing in this range yet.</p>
+        ) : (
+          <table className="w-full text-sm">
+            <thead>
+              <tr className="border-b border-line text-left text-fg-muted">
+                <th className="py-1.5 font-normal">Name</th>
+                <th className="py-1.5 text-right font-normal">Replies</th>
+                <th className="py-1.5 text-right font-normal">Input</th>
+                <th className="py-1.5 text-right font-normal">Output</th>
               </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
-    </section>
+            </thead>
+            <tbody>
+              {rows.map((r) => (
+                <tr key={r.key} className="border-b border-line last:border-0">
+                  <td className="py-1.5 text-fg">
+                    {r.name}
+                    {r.sub && <span className="ml-2 text-fg-subtle">{r.sub}</span>}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums text-fg-muted">
+                    {r.totals.replies}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums text-fg">
+                    {compactNumber(r.totals.inputTokens)}
+                  </td>
+                  <td className="py-1.5 text-right tabular-nums text-fg">
+                    {compactNumber(r.totals.outputTokens)}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        )}
+      </SettingBlock>
+    </SettingsGroup>
   );
 }

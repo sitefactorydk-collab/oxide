@@ -1,10 +1,15 @@
 import { Check, Copy, FolderOpen, LoaderCircle, Plug, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import type { ChromeSettings, ChromeStatus, PairingCode } from "@/bindings";
-import { NumberSetting } from "@/components/NumberSetting";
-import { Toggle } from "@/features/models/ModelsSection";
 import { SmallButton } from "@/features/sandbox/SandboxSection";
 import { DEFAULT_SETTINGS, useSetChromeSettings, useSettings } from "@/features/settings/queries";
+import {
+  NumberSetting,
+  SettingBlock,
+  SettingsGroup,
+  SettingsIntro,
+  Toggle,
+} from "@/features/settings/ui";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
@@ -23,53 +28,58 @@ export function ChromeSection() {
   const set = useSetChromeSettings();
   const { data: status } = useChromeStatus();
   return (
-    <div className="flex max-w-2xl flex-col gap-6">
-      <p className="text-base text-fg-muted">
+    <>
+      <SettingsIntro>
         With Oxide&apos;s Chrome extension, models can work in tabs of your everyday Chrome: open
         pages, read them, click, type and take screenshots, with your sign-ins. Once your Chrome is
         paired, nothing asks unless you want it to; the extension shows a banner with Stop in every
         tab Oxide works in, skips sites you block in its popup, and never types into password or
         payment fields.
-      </p>
-      <ConnectionCard status={status} settings={chrome} />
-      <Toggle
-        label="Let models use Chrome"
-        hint="Oxide listens for its extension on this computer only (127.0.0.1). Chats get the Chrome tools while a paired Chrome is connected (switch it off per chat in the + menu)."
-        checked={chrome.enabled}
-        onChange={(enabled) => set({ enabled })}
-      />
+      </SettingsIntro>
+      <SettingsGroup title="Status">
+        <SettingBlock>
+          <ConnectionCard status={status} settings={chrome} />
+        </SettingBlock>
+        <Toggle
+          label="Let models use Chrome"
+          hint="Chats get the Chrome tools while a paired Chrome is connected."
+          more="Oxide listens for its extension on this computer only (127.0.0.1). Switch it off per chat in the + menu."
+          checked={chrome.enabled}
+          onChange={(enabled) => set({ enabled })}
+        />
+      </SettingsGroup>
       <Install status={status} />
       <Paired status={status} />
-      <section aria-label="Connection" className="flex flex-col gap-5 border-t border-line pt-5">
-        <h3 className="text-md font-semibold text-fg">Connection</h3>
+      <SettingsGroup title="Connection">
         <NumberSetting
           label="Port"
-          hint="Where Oxide listens for the extension (127.0.0.1 only). Change it if another program uses it, and type the same port in the extension's popup."
+          hint="Where Oxide listens for the extension (127.0.0.1 only)."
+          more="Change it if another program uses it, and type the same port in the extension's popup."
           value={chrome.port}
           min={1024}
           max={65535}
           onChange={(port) => set({ port })}
         />
-      </section>
-      <section aria-label="Approvals" className="flex flex-col gap-4 border-t border-line pt-5">
-        <h3 className="text-md font-semibold text-fg">Approvals</h3>
+      </SettingsGroup>
+      <SettingsGroup title="Approvals">
         <Toggle
           label="Ask before opening pages, clicking and typing in Chrome"
-          hint="Off: a paired Chrome is all the permission Oxide needs. On: each action asks, with Allow always for this chat (reading, finding, scrolling and screenshots never ask). The extension's popup has its own switch to ask once per site, and a list of sites never to use."
+          hint="Off: a paired Chrome is all the permission Oxide needs."
+          more="On: each action asks, with Allow always for this chat (reading, finding, scrolling and screenshots never ask). The extension's popup has its own switch to ask once per site, and a list of sites never to use."
           checked={chrome.ask}
           onChange={(ask) => set({ ask })}
         />
-      </section>
-      <section aria-label="Tabs" className="flex flex-col gap-4 border-t border-line pt-5">
-        <h3 className="text-md font-semibold text-fg">Tabs</h3>
+      </SettingsGroup>
+      <SettingsGroup title="Tabs">
         <Toggle
           label="Close the tabs Oxide opened when a reply ends"
-          hint="Your own tabs are never closed. After you press Stop, the tabs stay open so you can see where Oxide was. Off: models close their tabs themselves."
+          hint="Your own tabs are never closed."
+          more="After you press Stop, the tabs stay open so you can see where Oxide was. Off: models close their tabs themselves."
           checked={chrome.closeTabs}
           onChange={(closeTabs) => set({ closeTabs })}
         />
-      </section>
-    </div>
+      </SettingsGroup>
+    </>
   );
 }
 
@@ -206,39 +216,40 @@ function Install({ status }: { status: ChromeStatus | undefined }) {
   const open = useOpenExtensionFolder();
   const dir = status?.extensionDir ?? null;
   return (
-    <section
-      aria-label="Install the extension"
-      className="flex flex-col gap-3 border-t border-line pt-5"
-    >
-      <h3 className="text-md font-semibold text-fg">Install the extension</h3>
-      <ol className="list-decimal space-y-1.5 pl-5 text-sm text-fg-muted">
-        <li>
-          In Chrome, open <span className="font-mono text-fg">chrome://extensions</span> and switch
-          on <b className="text-fg">Developer mode</b> (top right).
-        </li>
-        <li>
-          Click <b className="text-fg">Load unpacked</b> and pick this folder:{" "}
-          {dir ? (
-            <span className="break-all font-mono text-fg">{dir}</span>
-          ) : (
-            <span className="text-fg">
-              the extension isn&apos;t built yet: run{" "}
-              <span className="font-mono">npm run extension</span> in Oxide&apos;s folder.
-            </span>
-          )}
-        </li>
-        <li>Pin the Oxide icon (puzzle-piece menu), click it and type the code from Pair.</li>
-      </ol>
-      {dir && (
-        <SmallButton
-          icon={<FolderOpen className="size-4" />}
-          label="Open the folder"
-          onClick={() =>
-            open.mutate(undefined, { onError: (e) => toast(errorMessage(e), "error") })
-          }
-        />
-      )}
-    </section>
+    <SettingsGroup title="Install the extension">
+      <SettingBlock
+        action={
+          dir && (
+            <SmallButton
+              icon={<FolderOpen className="size-4" />}
+              label="Open the folder"
+              onClick={() =>
+                open.mutate(undefined, { onError: (e) => toast(errorMessage(e), "error") })
+              }
+            />
+          )
+        }
+      >
+        <ol className="list-decimal space-y-1.5 pl-5 text-sm text-fg-muted">
+          <li>
+            In Chrome, open <span className="font-mono text-fg">chrome://extensions</span> and
+            switch on <b className="text-fg">Developer mode</b> (top right).
+          </li>
+          <li>
+            Click <b className="text-fg">Load unpacked</b> and pick this folder:{" "}
+            {dir ? (
+              <span className="break-all font-mono text-fg">{dir}</span>
+            ) : (
+              <span className="text-fg">
+                the extension isn&apos;t built yet: run{" "}
+                <span className="font-mono">npm run extension</span> in Oxide&apos;s folder.
+              </span>
+            )}
+          </li>
+          <li>Pin the Oxide icon (puzzle-piece menu), click it and type the code from Pair.</li>
+        </ol>
+      </SettingBlock>
+    </SettingsGroup>
   );
 }
 
@@ -246,19 +257,17 @@ function Paired({ status }: { status: ChromeStatus | undefined }) {
   const forget = useForgetBrowser();
   const paired = status?.paired ?? [];
   return (
-    <section aria-label="Paired browsers" className="flex flex-col gap-3 border-t border-line pt-5">
-      <h3 className="text-md font-semibold text-fg">Paired browsers</h3>
+    <SettingsGroup title="Paired browsers">
       {paired.length === 0 ? (
-        <p className="text-sm text-fg-subtle">None yet.</p>
+        <SettingBlock>
+          <p className="text-sm text-fg-subtle">None yet.</p>
+        </SettingBlock>
       ) : (
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col divide-y divide-line">
           {paired.map((p) => {
             const online = status?.connected !== null && status?.connected === p.name;
             return (
-              <li
-                key={p.id}
-                className="flex items-center gap-3 rounded-lg border border-line bg-raised px-3 py-2"
-              >
+              <li key={p.id} className="flex items-center gap-3 py-3">
                 <span
                   aria-hidden
                   className={cn("size-2 rounded-full", online ? "bg-success" : "bg-line-strong")}
@@ -282,6 +291,6 @@ function Paired({ status }: { status: ChromeStatus | undefined }) {
           })}
         </ul>
       )}
-    </section>
+    </SettingsGroup>
   );
 }

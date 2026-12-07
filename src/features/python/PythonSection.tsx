@@ -1,11 +1,19 @@
 import { Check, Circle, FolderOpen, LoaderCircle, RefreshCw, Trash2, X } from "lucide-react";
-import { useState, type ReactNode } from "react";
+import { useState } from "react";
 import type { PythonStatus, PythonStep } from "@/bindings";
 import { formatBytes } from "@/features/attachments/limits";
 import { ConfirmDialog } from "@/features/projects/ProjectDialogs";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
+import {
+  DangerZone,
+  RowButton,
+  SettingBlock,
+  SettingRow,
+  SettingsGroup,
+  SettingsIntro,
+} from "@/features/settings/ui";
 import {
   openPythonFolder,
   usePythonRepair,
@@ -37,59 +45,87 @@ export function PythonSection() {
   const fail = (e: unknown) => toast(errorMessage(e), "error");
 
   return (
-    <section aria-label="Managed Python" className="flex max-w-2xl flex-col gap-5">
-      <p className="text-base text-fg-muted">
+    <section aria-label="Managed Python">
+      <SettingsIntro>
         Oxide keeps its own Python, installed with <code>uv</code>, so models can run code with
         pandas, numpy, matplotlib and openpyxl without anything installed on your computer. It is
         set up the first time a model runs Python, or here.
-      </p>
+      </SettingsIntro>
 
-      <StatusLine status={status} />
-      {installing && <Steps status={status} />}
-      {status.state === "failed" && status.error && (
-        <p role="alert" className="rounded-lg border border-danger p-3 text-sm text-danger">
-          {status.error}
-        </p>
-      )}
-      {status.state === "ready" && <Details status={status} />}
-      {status.log.length > 0 && (status.state === "failed" || installing) && (
-        <pre
-          aria-label="uv output"
-          className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-sunken p-3 font-mono text-xs text-fg-muted"
+      <SettingsGroup title="Environment">
+        <SettingBlock
+          label={<StatusLine status={status} />}
+          action={
+            (status.state === "missing" || status.state === "failed") && (
+              <RowButton
+                primary
+                onClick={() => setup.mutate(undefined, { onError: fail })}
+                disabled={installing || setup.isPending}
+              >
+                {status.state === "failed" ? "Try again" : "Set up Python"}
+              </RowButton>
+            )
+          }
         >
-          {status.log.join("\n")}
-        </pre>
-      )}
-
-      <div className="flex flex-wrap gap-2">
-        {(status.state === "missing" || status.state === "failed") && (
-          <ActionButton
-            label={status.state === "failed" ? "Try again" : "Set up Python"}
-            onClick={() => setup.mutate(undefined, { onError: fail })}
-            disabled={installing || setup.isPending}
-          />
-        )}
-        <ActionButton
+          <div className="flex flex-col gap-3">
+            {installing && <Steps status={status} />}
+            {status.state === "failed" && status.error && (
+              <p role="alert" className="rounded-lg border border-danger p-3 text-sm text-danger">
+                {status.error}
+              </p>
+            )}
+            {status.state === "ready" && <Details status={status} />}
+            {status.log.length > 0 && (status.state === "failed" || installing) && (
+              <pre
+                aria-label="uv output"
+                className="max-h-48 overflow-auto whitespace-pre-wrap rounded-lg border border-line bg-sunken p-3 font-mono text-xs text-fg-muted"
+              >
+                {status.log.join("\n")}
+              </pre>
+            )}
+          </div>
+        </SettingBlock>
+        <SettingRow
           label="Repair"
-          icon={<RefreshCw className="size-4" />}
-          onClick={() => repair.mutate(undefined, { onError: fail })}
-          disabled={installing || repair.isPending}
-          hint="Builds the environment again. Downloaded Pythons and packages are reused."
+          description="Builds the environment again; downloaded Pythons and packages are reused."
+          control={
+            <RowButton
+              onClick={() => repair.mutate(undefined, { onError: fail })}
+              disabled={installing || repair.isPending}
+            >
+              <RefreshCw />
+              Repair
+            </RowButton>
+          }
         />
-        <ActionButton
-          label="Reset"
-          icon={<Trash2 className="size-4" />}
-          danger
-          onClick={() => setConfirmReset(true)}
-          disabled={installing || reset.isPending}
-          hint="Removes the environment, the downloaded Pythons and the package cache."
+        <SettingRow
+          label="Python's folder"
+          description="Where the environment, the downloaded Pythons and the package cache live."
+          control={
+            <RowButton onClick={() => void openPythonFolder().catch(fail)}>
+              <FolderOpen />
+              Show folder
+            </RowButton>
+          }
         />
-        <ActionButton
-          label="Show folder"
-          icon={<FolderOpen className="size-4" />}
-          onClick={() => void openPythonFolder().catch(fail)}
+      </SettingsGroup>
+
+      <DangerZone>
+        <SettingRow
+          label="Reset Python"
+          description="Removes the environment, the downloaded Pythons and the package cache."
+          control={
+            <RowButton
+              danger
+              onClick={() => setConfirmReset(true)}
+              disabled={installing || reset.isPending}
+            >
+              <Trash2 />
+              Reset
+            </RowButton>
+          }
         />
-      </div>
+      </DangerZone>
 
       <ConfirmDialog
         open={confirmReset}
@@ -116,7 +152,7 @@ function StatusLine({ status }: { status: PythonStatus }) {
     failed: "Setup failed",
   }[status.state];
   return (
-    <div className="flex items-center gap-2 text-md font-medium text-fg" role="status">
+    <div className="flex items-center gap-2 text-md text-fg" role="status">
       {status.state === "installing" && <LoaderCircle className="size-4 animate-spin" />}
       {status.state === "ready" && <Check className="size-4 text-success" />}
       {status.state === "failed" && <X className="size-4 text-danger" />}
@@ -192,37 +228,5 @@ function Details({ status }: { status: PythonStatus }) {
         </div>
       )}
     </div>
-  );
-}
-
-function ActionButton({
-  label,
-  icon,
-  hint,
-  danger,
-  disabled,
-  onClick,
-}: {
-  label: string;
-  icon?: ReactNode;
-  hint?: string;
-  danger?: boolean;
-  disabled?: boolean;
-  onClick: () => void;
-}) {
-  return (
-    <button
-      type="button"
-      title={hint}
-      disabled={disabled}
-      onClick={onClick}
-      className={cn(
-        "inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3 text-sm transition-colors disabled:opacity-50",
-        danger ? "text-danger hover:bg-danger-soft" : "text-fg hover:bg-hover",
-      )}
-    >
-      {icon}
-      {label}
-    </button>
   );
 }

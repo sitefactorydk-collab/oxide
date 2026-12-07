@@ -40,6 +40,11 @@ export interface SettingsPage {
   parts: SettingsPart[];
   /** A page that lives elsewhere: the entry navigates there (Plugins). */
   href?: string;
+  /**
+   * Each part is a single setting: the page shows them as rows of one group (no part headings,
+   * no jump row); a row carries its part's `part-<id>` anchor (Phase 32b).
+   */
+  inline?: boolean;
 }
 
 const parts = (...ids: string[]): SettingsPart[] => ids.map((id) => ({ id }));
@@ -51,6 +56,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
     group: "you",
     blurb: "Your name and the language of the interface.",
     parts: parts("name", "language"),
+    inline: true,
   },
   {
     id: "appearance",
@@ -58,6 +64,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
     group: "you",
     blurb: "Theme, chat font and how tool steps show in replies.",
     parts: parts("theme", "chat-font", "tool-steps"),
+    inline: true,
   },
   {
     id: "accounts",

@@ -7,6 +7,7 @@ import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { describeCalibration } from "./calibration";
 import { useCalibrate } from "./queries";
+import { SettingBlock, SettingsGroup } from "@/features/settings/ui";
 
 /**
  * Settings → Capabilities → Computer use → Models: per model that sees images, a labelled grid on its
@@ -26,20 +27,25 @@ export function ModelTuning() {
     set({ models: [...tuning.filter((t) => t.model !== model), change(old)] });
   };
   return (
-    <section aria-label="Models" className="flex flex-col gap-3 border-t border-line pt-5">
-      <h3 className="text-md font-semibold text-fg">Models</h3>
-      <p className="text-sm text-fg-subtle">
-        Some models click a little beside what they mean. <strong>Calibrate</strong> shows a model
-        two test pictures and asks where six dots are; Oxide then corrects its clicks by what it
-        measured. A <strong>grid</strong> on screenshots (lines every 100 pixels, labelled) helps
-        some models read positions. Calibrate again after switching the grid.
-      </p>
+    <SettingsGroup
+      title="Models"
+      description={
+        <>
+          Some models click a little beside what they mean. <strong>Calibrate</strong> shows a model
+          two test pictures and asks where six dots are; Oxide then corrects its clicks by what it
+          measured. A <strong>grid</strong> on screenshots (lines every 100 pixels, labelled) helps
+          some models read positions. Calibrate again after switching the grid.
+        </>
+      }
+    >
       {models.length === 0 ? (
-        <p className="text-sm text-fg-muted">
-          No model that sees images yet. Mark one in Settings → Models.
-        </p>
+        <SettingBlock>
+          <p className="text-sm text-fg-muted">
+            No model that sees images yet. Mark one in Settings → Models.
+          </p>
+        </SettingBlock>
       ) : (
-        <ul className="flex flex-col divide-y divide-line rounded-xl border border-line">
+        <ul className="flex flex-col divide-y divide-line">
           {models.map((m) => (
             <ModelRow
               key={m.id}
@@ -59,7 +65,7 @@ export function ModelTuning() {
           ))}
         </ul>
       )}
-    </section>
+    </SettingsGroup>
   );
 }
 
@@ -85,7 +91,7 @@ function ModelRow({
   const grid = tuning?.grid ?? false;
   const c = tuning?.calibration ?? null;
   return (
-    <li className="flex flex-col gap-1.5 px-3 py-2.5">
+    <li className="flex flex-col gap-1.5 py-3">
       <div className="flex items-center gap-2">
         <span className="min-w-0 flex-1 truncate text-md text-fg">{model.label}</span>
         <button

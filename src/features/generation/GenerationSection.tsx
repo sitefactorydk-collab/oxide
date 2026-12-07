@@ -15,6 +15,15 @@ import {
 } from "@/features/settings/queries";
 import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { settingsInputClass } from "@/features/settings/classes";
+import {
+  RowButton,
+  Select,
+  SettingRow,
+  SettingsGroup,
+  SettingsIntro,
+  TextInput,
+} from "@/features/settings/ui";
 
 const generationKeys = {
   keys: ["generation", "keys"] as const,
@@ -56,11 +65,6 @@ const GROUPS: { kind: GenerationKind; title: string; icon: LucideIcon; hint: str
   },
 ];
 
-const input =
-  "h-9 w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none focus:border-accent";
-const button =
-  "inline-flex h-9 shrink-0 items-center rounded-lg border border-line bg-raised px-3 text-md text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50";
-
 function useGenerationKeys() {
   return useQuery({
     queryKey: generationKeys.keys,
@@ -74,23 +78,25 @@ export function GenerationSection() {
   const g = (data ?? DEFAULT_SETTINGS).generation;
   const [open, setOpen] = useState<GenerationKind | null>("image");
   return (
-    <div className="flex max-w-2xl flex-col gap-3">
-      <p className="text-sm text-fg-subtle">
+    <>
+      <SettingsIntro>
         Every endpoint here speaks the OpenAI-compatible API: OpenAI, Gemini’s and Groq’s compatible
         endpoints, LM Studio, LocalAI, vLLM and other servers. Pick one from Settings → Models →
         Providers or give a URL. Generating costs money, so each chat asks before it runs a
         generation tool. Text comes from the chat’s own model (Providers and Models).
-      </p>
-      {GROUPS.map((group) => (
-        <GroupCard
-          key={group.kind}
-          group={group}
-          endpoint={g[group.kind]}
-          open={open === group.kind}
-          onToggle={() => setOpen((o) => (o === group.kind ? null : group.kind))}
-        />
-      ))}
-    </div>
+      </SettingsIntro>
+      <SettingsGroup title="Endpoints" label="Generation endpoints">
+        {GROUPS.map((group) => (
+          <GroupCard
+            key={group.kind}
+            group={group}
+            endpoint={g[group.kind]}
+            open={open === group.kind}
+            onToggle={() => setOpen((o) => (o === group.kind ? null : group.kind))}
+          />
+        ))}
+      </SettingsGroup>
+    </>
   );
 }
 
@@ -108,18 +114,15 @@ function GroupCard({
   const Icon = group.icon;
   const ready = endpoint.model !== "" && (endpoint.providerId !== null || endpoint.baseUrl !== "");
   return (
-    <section
-      aria-label={group.title}
-      className="overflow-hidden rounded-xl border border-line bg-raised"
-    >
+    <section aria-label={group.title} className="py-1.5">
       <button
         type="button"
         aria-expanded={open}
         onClick={onToggle}
-        className="flex w-full items-center gap-3 px-4 py-3 text-left hover:bg-hover"
+        className="-mx-2 flex w-[calc(100%+1rem)] items-center gap-3 rounded-md px-2 py-2.5 text-left hover:bg-hover"
       >
         <Icon aria-hidden className="size-4 shrink-0 text-fg-muted" />
-        <span className="text-md font-medium text-fg">{group.title}</span>
+        <span className="text-md text-fg">{group.title}</span>
         <span
           className={cn(
             "ml-auto truncate rounded-md px-2 py-0.5 font-mono text-xs",
@@ -178,100 +181,104 @@ function GroupForm({
 
   const listId = `generation-models-${kind}`;
   return (
-    <div className="flex flex-col gap-5 border-t border-line px-4 py-4">
-      <p className="text-sm text-fg-subtle">{hint}</p>
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Endpoint</span>
-        <select
-          aria-label={`${kind} endpoint`}
-          value={endpoint.providerId ?? ""}
-          onChange={(e) => save({ providerId: e.target.value || null })}
-          className={input}
-        >
-          <option value="">{url.trim() ? "Custom URL (below)" : "Not set up"}</option>
-          {usable.map((p) => (
-            <option key={p.id} value={p.id}>
-              {p.name}
-            </option>
-          ))}
-        </select>
-        <span className="text-sm text-fg-subtle">
-          An endpoint from Settings → Models → Providers; its URL and key are used.
-        </span>
-      </label>
-      <label className="flex flex-col gap-2">
-        <span className="text-md font-medium text-fg">Custom URL (optional)</span>
-        <input
-          aria-label={`${kind} custom URL`}
-          placeholder="https://…/v1"
-          value={url}
-          onChange={(e) => setUrl(e.target.value)}
-          onBlur={() => url.trim() !== endpoint.baseUrl && save({ baseUrl: url.trim() })}
-          className={input}
-        />
-        <span className="text-sm text-fg-subtle">
-          An OpenAI-compatible base URL ending in <code>/v1</code>. It takes the place of the
-          endpoint’s URL.
-        </span>
-      </label>
-      <div className="flex flex-col gap-2">
-        <label htmlFor={`generation-model-${kind}`} className="text-md font-medium text-fg">
-          Model
-        </label>
-        <div className="flex gap-2">
-          <input
-            id={`generation-model-${kind}`}
-            aria-label={`${kind} model`}
-            list={listId}
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            onBlur={() => model.trim() !== endpoint.model && save({ model: model.trim() })}
-            className={input}
-          />
-          <button
-            type="button"
-            className={button}
-            disabled={!reachable || models.isFetching}
-            onClick={() => {
-              setListing(true);
-              if (listing) void models.refetch();
-            }}
+    <div className="mb-2 ml-7 flex flex-col divide-y divide-line border-t border-line">
+      <p className="py-3 text-sm text-fg-subtle">{hint}</p>
+      <SettingRow
+        label="Endpoint"
+        description="An endpoint from Settings → Models → Providers; its URL and key are used."
+        control={
+          <Select
+            aria-label={`${kind} endpoint`}
+            value={endpoint.providerId ?? ""}
+            onChange={(e) => save({ providerId: e.target.value || null })}
+            className="w-52"
           >
-            {models.isFetching ? "Loading…" : "List models"}
-          </button>
-        </div>
-        <datalist id={listId}>
-          {suggestions.map((m) => (
-            <option key={m} value={m} />
-          ))}
-        </datalist>
-        <span className="text-sm text-fg-subtle">
-          {models.isError
+            <option value="">{url.trim() ? "Custom URL (below)" : "Not set up"}</option>
+            {usable.map((p) => (
+              <option key={p.id} value={p.id}>
+                {p.name}
+              </option>
+            ))}
+          </Select>
+        }
+      />
+      <SettingRow
+        label="Custom URL (optional)"
+        description={
+          <>
+            An OpenAI-compatible base URL ending in <code>/v1</code>, instead of the endpoint’s.
+          </>
+        }
+        control={
+          <TextInput
+            aria-label={`${kind} custom URL`}
+            placeholder="https://…/v1"
+            value={url}
+            onChange={(e) => setUrl(e.target.value)}
+            onBlur={() => url.trim() !== endpoint.baseUrl && save({ baseUrl: url.trim() })}
+            className="w-52"
+          />
+        }
+      />
+      <SettingRow
+        label="Model"
+        description={
+          models.isError
             ? `The models couldn’t be listed: ${errorMessage(models.error)}`
             : models.data
               ? `The endpoint lists ${models.data.length} models; pick one or type a name.`
-              : "Pick a suggestion, list the endpoint’s models, or type a name."}
-        </span>
-      </div>
+              : "Pick a suggestion, list the endpoint’s models, or type a name."
+        }
+        control={
+          <>
+            <TextInput
+              id={`generation-model-${kind}`}
+              aria-label={`${kind} model`}
+              list={listId}
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              onBlur={() => model.trim() !== endpoint.model && save({ model: model.trim() })}
+              className="w-40"
+            />
+            <RowButton
+              disabled={!reachable || models.isFetching}
+              onClick={() => {
+                setListing(true);
+                if (listing) void models.refetch();
+              }}
+            >
+              {models.isFetching ? "Loading…" : "List models"}
+            </RowButton>
+            <datalist id={listId}>
+              {suggestions.map((m) => (
+                <option key={m} value={m} />
+              ))}
+            </datalist>
+          </>
+        }
+      />
       <KeyField kind={kind} />
-      <div className="flex items-center gap-3">
-        <button
-          type="button"
-          className={button}
-          disabled={runTest.isPending}
-          onClick={() => {
-            setTest(null);
-            runTest.mutate();
-          }}
-        >
-          {runTest.isPending ? "Testing…" : "Test"}
-        </button>
+      <SettingRow
+        label="Test"
+        description="Checks the model against the endpoint’s model list; nothing is generated."
+        control={
+          <RowButton
+            disabled={runTest.isPending}
+            onClick={() => {
+              setTest(null);
+              runTest.mutate();
+            }}
+          >
+            {runTest.isPending ? "Testing…" : "Test"}
+          </RowButton>
+        }
+      >
         {test && (
           <span role="status" className={cn("text-sm", test.ok ? "text-fg-muted" : "text-danger")}>
             {test.message}
           </span>
         )}
-      </div>
+      </SettingRow>
     </div>
   );
 }
@@ -291,45 +298,38 @@ function KeyField({ kind }: { kind: GenerationKind }) {
     },
   });
   return (
-    <div className="flex flex-col gap-2">
-      <label htmlFor={`generation-key-${kind}`} className="text-md font-medium text-fg">
-        API key (optional)
-      </label>
-      <div className="flex gap-2">
-        <input
-          id={`generation-key-${kind}`}
-          aria-label={`${kind} API key`}
-          type="password"
-          autoComplete="off"
-          placeholder={saved ? "•••• saved in the keychain" : "Use the endpoint’s key"}
-          value={key}
-          onChange={(e) => setKey(e.target.value)}
-          className={input}
-        />
-        <button
-          type="button"
-          className={button}
-          disabled={key.trim() === "" || setSaved.isPending}
-          onClick={() => setSaved.mutate(key.trim())}
-        >
-          Save key
-        </button>
-        {saved && (
-          <button
-            type="button"
-            className={button}
-            disabled={setSaved.isPending}
-            onClick={() => setSaved.mutate(null)}
-          >
-            Remove
-          </button>
-        )}
-      </div>
-      <span className="text-sm text-fg-subtle">
-        {setSaved.isError
+    <SettingRow
+      label="API key (optional)"
+      description={
+        setSaved.isError
           ? errorMessage(setSaved.error)
-          : "Overrides the endpoint’s own key for this kind of generation only."}
-      </span>
-    </div>
+          : "Overrides the endpoint’s own key for this kind of generation only."
+      }
+      control={
+        <>
+          <input
+            id={`generation-key-${kind}`}
+            aria-label={`${kind} API key`}
+            type="password"
+            autoComplete="off"
+            placeholder={saved ? "•••• saved in the keychain" : "Use the endpoint’s key"}
+            value={key}
+            onChange={(e) => setKey(e.target.value)}
+            className={cn(settingsInputClass, "w-44")}
+          />
+          <RowButton
+            disabled={key.trim() === "" || setSaved.isPending}
+            onClick={() => setSaved.mutate(key.trim())}
+          >
+            Save key
+          </RowButton>
+          {saved && (
+            <RowButton disabled={setSaved.isPending} onClick={() => setSaved.mutate(null)}>
+              Remove
+            </RowButton>
+          )}
+        </>
+      }
+    />
   );
 }
