@@ -84,7 +84,7 @@ function ReportForm({ t, onClose }: { t: T; onClose: () => void }) {
   const [account, setAccount] = useState<string | null>(null);
   const [model] = useNewChatModel();
   const context = useReportContext(chatId, session);
-  const target = useReportTarget();
+  const target = useReportTarget(session);
   const writeUp = useWriteUp();
   const send = useSendReport();
   const qc = useQueryClient();
@@ -115,7 +115,14 @@ function ReportForm({ t, onClose }: { t: T; onClose: () => void }) {
     setError(null);
     send.mutate(
       { draft, context: ctx, account: login },
-      { onSuccess: setSent, onError: (e) => setError(errorMessage(e)) },
+      {
+        onSuccess: setSent,
+        onError: (e) => {
+          setError(errorMessage(e));
+          // A sign-in that stopped working: show the signed-out choices.
+          void qc.invalidateQueries({ queryKey: reportKeys.target });
+        },
+      },
     );
   };
 

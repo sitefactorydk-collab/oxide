@@ -10,10 +10,13 @@ export const reportKeys = {
   status: (n: number) => ["reports", "status", n] as const,
 };
 
-/** The repository reports go to and the signed-in accounts. */
-export function useReportTarget() {
+/**
+ * The repository reports go to and the signed-in accounts, read again each time the dialog
+ * opens (`session`): signing in or out in Settings → GitHub happens elsewhere.
+ */
+export function useReportTarget(session = 0) {
   return useQuery({
-    queryKey: reportKeys.target,
+    queryKey: [...reportKeys.target, session],
     queryFn: () => unwrap(commands.reportTarget()),
   });
 }

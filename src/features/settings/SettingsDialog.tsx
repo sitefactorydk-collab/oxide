@@ -416,8 +416,9 @@ function AboutSection() {
   }, []);
   return (
     <div className="flex items-start gap-5">
-      <OxideMark className="size-16" />
-      <div className="text-md">
+      <OxideMark className="size-16 shrink-0" />
+      {/* min-w-0: long report titles in My reports truncate instead of widening the page. */}
+      <div className="min-w-0 flex-1 text-md">
         <p className="font-serif text-xl text-fg">Oxide</p>
         <p className="text-fg-muted" data-testid="about-version">
           {info

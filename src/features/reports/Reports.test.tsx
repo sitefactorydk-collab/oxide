@@ -168,6 +168,27 @@ describe("bug reports and feature requests", () => {
     expect(fakeReports().signInStarts).toBe(1);
   });
 
+  it("reads the accounts again each time it opens (signed out in Settings meanwhile)", async () => {
+    renderApp("/new");
+    signIn();
+    let dialog = await openFromHelp("Report a bug…");
+    await describeAndWriteUp(dialog, "it crashed");
+    expect(
+      await within(dialog).findByRole("button", { name: "Send as @octo" }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    // Signed out in Settings → GitHub.
+    fakeGitHub().accounts = [];
+    dialog = await openFromHelp("Report a bug…");
+    await describeAndWriteUp(dialog, "it crashed");
+    expect(
+      await within(dialog).findByText(/Sending a report needs a GitHub account/),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByRole("button", { name: "Open on GitHub" })).toBeInTheDocument();
+    expect(within(dialog).queryByRole("button", { name: /Send as/ })).not.toBeInTheDocument();
+  });
+
   it("an error toast's Report this opens a bug report with the error", async () => {
     renderApp("/new");
     act(() => toast("The export failed: disk full", "error"));
