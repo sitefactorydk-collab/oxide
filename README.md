@@ -139,6 +139,8 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 **Desktop**
 - Tray icon, a global quick-entry hotkey (Alt+Space), `oxide://` links, start at login, notifications.
 - Light and dark themes. English and Danish.
+- Settings in 13 pages and four groups, with search (Ctrl+F, English and Danish words): each setting is a row with a short explanation, longer ones behind **More**, and the destructive actions in a Danger zone at the bottom of their page. **Data & privacy** says plainly what leaves your computer.
+- Report a bug or request a feature from inside Oxide (Help menu); see [below](#report-a-bug-or-request-a-feature).
 - Updates install from within the app.
 
 ## Install

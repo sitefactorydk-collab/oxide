@@ -3826,7 +3826,7 @@ dependencies = [
 
 [[package]]
 name = "oxide"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "anyhow",
  "base64 0.22.1",
@@ -3866,7 +3866,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-agent"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3892,7 +3892,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-bridge"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "base64 0.22.1",
  "oxide-core",
@@ -3910,7 +3910,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-computer"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "enigo",
  "image",
@@ -3924,7 +3924,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-core"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "serde",
  "serde_json",
@@ -3934,7 +3934,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-llm"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "base64 0.22.1",
  "futures-util",
@@ -3950,7 +3950,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-mcp"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "base64 0.22.1",
  "crc32fast",
@@ -3972,7 +3972,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-pyenv"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "futures-util",
  "oxide-core",
@@ -3987,7 +3987,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-sandbox"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "futures-util",
  "oxide-core",
@@ -4001,7 +4001,7 @@ dependencies = [
 
 [[package]]
 name = "oxide-store"
-version = "1.0.14"
+version = "1.0.15"
 dependencies = [
  "keyring",
  "oxide-core",
