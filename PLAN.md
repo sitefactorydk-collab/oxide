@@ -858,7 +858,7 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 
 **Exit:** on Windows, every Settings page uses the row layout in light and dark, nothing that worked before is lost, the danger actions sit at the bottom of their pages, and the user is happy with how it looks next to the Claude desktop app.
 
-*Built 2026-12-07* (see PROGRESS.md). Deviations: General and Appearance show their parts as rows of one group (no part headings; the rows keep the parts' anchors); Language stays segmented buttons; long descriptions keep the rest of their text behind **More**; the screenshots come from `scripts\win\settings-shots.cmd` (deep links + a window capture), since computer use gives blank screenshots on this PC.
+*Done 2026-12-07* (see PROGRESS.md; `ef1d4c7`, screenshots `7ba9c38`, every manual check passed by the user). Deviations: General and Appearance show their parts as rows of one group (no part headings; the rows keep the parts' anchors); Language stays segmented buttons; long descriptions keep the rest of their text behind **More**; the screenshots come from `scripts\win\settings-shots.cmd` (deep links + a window capture), since computer use gives blank screenshots on this PC.
 
 ---
 
