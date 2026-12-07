@@ -759,7 +759,7 @@ Requested by the user on 2026-12-06, after comparing with the Claude desktop app
 6. Open a running scheduled task's chat and add a note → it is read the same way.
 7. Works with a local model (LM Studio/Strata, OpenAI-compatible) and with Claude (Anthropic).
 
-*Built 2026-12-07* (see PROGRESS.md). Deviations: `noteRead` carries the block (the window appends it), `noteRemoved` says why (removed / stopped / failed) and every removal gives the text back, `noteSentAfter` carries the message, `queue_chat_note` answers `None` when no reply runs (the window then sends normally); replies without tools have no step boundary, so their notes always go out as the next message; a full context or an error gives the note back instead of sending it on.
+*Done 2026-12-07* (see PROGRESS.md; `5794e66`, every manual check passed). Deviations: `noteRead` carries the block (the window appends it), `noteRemoved` says why (removed / stopped / failed) and every removal gives the text back, `noteSentAfter` carries the message, `queue_chat_note` answers `None` when no reply runs (the window then sends normally); replies without tools have no step boundary, so their notes always go out as the next message; a full context or an error gives the note back instead of sending it on.
 
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
