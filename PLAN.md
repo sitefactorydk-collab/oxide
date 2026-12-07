@@ -175,6 +175,8 @@ This is what "all major features" means for Oxide. The phase that delivers each 
 **Utility Apps:** a sidebar page (after Projects) with a gallery of AI utility apps — small React apps in a sandboxed frame that use everything a chat can (each capability asked once per app), per-app model overrides, clone, export/import — and an AI Studio-style builder (chat + Preview/Code) to create and edit them [P20–P22].
 **Plugins:** a sidebar page that brings together everything models can use (connectors, extensions, skills and the built-in tools) with search, filters, on/off switches and one **Add** menu [P28]; a catalogue of ready-made connectors from the official MCP Registry, with sign-in for remote servers [P28b]; plugin bundles and marketplaces in Claude Code's public plugin format [P28c].
 **Utility Apps on GitHub:** link an app to a GitHub repository from the builder (sign in with GitHub, create or link a repository), see what changed, push with a commit message, pull changes made on GitHub, and import an app from a repository [P29].
+**Bug reports and feature requests:** from inside the app to GitHub Issues, written up with AI, with duplicate search and a chat tool that always asks [P31].
+**Settings:** 13 entries in four groups with search [P32], and pages as calm rows [P32b].
 
 ---
 
@@ -804,6 +806,59 @@ Requested by the user on 2026-12-07: anyone who installs Oxide can report a bug 
 4. In a chat, after a tool error: “report this as a bug” → the approval card shows the full issue and any duplicates → **Send** files it and the chat gets the link; **Don't send** files nothing; the same in Auto.
 5. Settings → About → **My reports** lists both issues with their state; closing one on github.com → **Refresh** shows it closed.
 6. Works with Claude and with a local model (LM Studio/Strata) for the AI parts.
+
+*Done 2026-12-07* (see PROGRESS.md; `2a72c08`, `3372c76`, every manual check passed). Deviations: the user name becomes `[user]` (common names like `info` only lose their home folder); extra commands `report_preview`, `report_target`, `report_sign_in_start`, `report_card_options`, `report_card_outcome`; the dialog's write-up sends only the description; `report_issue` is switched per chat and per scheduled task, not on the Plugins page; Edit… on a card answers it with Don't send and opens the dialog.
+
+### Phase 32 — Settings, reorganised: fewer entries, groups and search
+Requested by the user on 2026-12-07, after comparing Oxide's Settings with the Claude desktop app's (screenshots of both): Oxide's left list has 24 flat entries, three of which (Connectors, Extensions, Skills) only say "moved to Plugins", and nothing is grouped or searchable. Claude's list is short because related settings share a page and the list is split into a few groups. Clean-room: only the idea (few entries, groups, search) is taken; layout, wording and icons are Oxide's own. **Decided with the user (2026-12-07):** the grouping below; Voice goes under Models (dictation picks a speech-to-text endpoint and model, like the other model settings); the look of the pages (rows) is a separate phase, 32b.
+
+**Today:** `src/features/settings/sections.ts` (`SETTINGS_SECTIONS`: id, label, icon, blurb), `SettingsDialog.tsx` (`SectionBody` switch, one component per section, `Field`), `useOpenSettings.ts` (`/settings/<id>`, `MOVED_TO_PLUGINS`), i18n labels (`settings.*`). `openSettings("<id>")` is called from about a dozen places, and 21 test files open `/settings/<id>` directly.
+
+**The new list (13 entries, four groups, separated by thin dividers; group names not shown, like a menu):**
+
+| Group | Entry (id) | Holds (existing section components, in this order) |
+|---|---|---|
+| You | **General** (`general`) | Your name; **Language** (moved from Appearance) |
+| | **Appearance** (`appearance`) | Theme, chat font, show tool steps |
+| | **Accounts** (`accounts`) | GitHub (`GitHubSection`) |
+| AI | **Models** (`models`) | Providers, Models, Media generation, Voice |
+| | **Capabilities** (`capabilities`) | Web search, Browser, Chrome, Computer use, Sandbox |
+| | **Permissions** (`permissions`) | As today |
+| | **Memory** (`memory`) | As today |
+| | **Plugins ↗** | Opens `/plugins` (closes Settings); replaces Connectors, Extensions, Skills |
+| App | **Desktop app** (`desktop`) | Tray, quick entry and its shortcut, start at login, notifications |
+| | **Usage** (`usage`) | As today |
+| | **Data & privacy** (`data`) | Data (where things live, export, delete all) plus a short **What leaves this computer** note: chats go to the providers you chose; Auto's safety check and AI write-ups go to your chosen model; reports and GitHub pushes go to GitHub only when you send them; nothing else |
+| Bottom | **Developer** (`developer`) | Developer (MCP config, server logs) and Advanced (managed Python: repair, reset) |
+| | **About** (`about`) | Version, updates, report buttons, My reports |
+
+**Tasks:**
+- **Sections with parts:** `sections.ts` becomes pages with **parts**: `{ id, label, icon, blurb, group, parts: [{ id, label, keywords }] }` (a part = one of today's section components, e.g. `models/voice`, `capabilities/chrome`). A page shows its parts one after the other, each under its own heading (`<h3 id="part-…">`); a page with more than two parts gets a small **jump row** under the title (the parts' names as links that scroll to them). Every part keeps its component as it is (no behaviour changes in this phase).
+- **Old ids keep working:** a map of the 24 old ids → page + part (`providers` → `models#providers`, `generation` → `models#generation`, `voice` → `models#voice`, `web-search`/`browser`/`chrome`/`computer`/`sandbox` → `capabilities#…`, `github` → `accounts#github`, `advanced` → `developer#python`, `connectors`/`extensions`/`skills` → `/plugins?kind=…` as today). `openSettings(id)` and the route `/settings/<id>` accept old ids and part ids (`/settings/capabilities/chrome`), open the page and scroll the part into view (and briefly highlight its heading). So every existing caller and the 21 test files keep working without changes; new code uses the new ids.
+- **The left list:** the 13 entries in four groups with thin dividers; **Plugins** shows a small ↗ and navigates to `/plugins`. The language picker moves from Appearance to General.
+- **Search** at the top of the list (Ctrl/Cmd+F while Settings is open focuses it): matches page labels, part labels, each part's `keywords` (e.g. Chrome: "extension, pairing, tabs, overlays"; Desktop app: "tray, shortcut, hotkey, quick entry, start at login, autostart, notifications"; Models: "API key, endpoint, LM Studio, Strata, OpenAI, Anthropic, thinking, compaction, dictation, speech"), in English and the interface language. Results replace the list while typing (page › part, Enter or click opens it scrolled to the part; Esc clears); "No settings match" otherwise.
+- **Data & privacy:** the **What leaves this computer** note (plain words, links to Permissions, Models and About).
+- **Developer:** Advanced's managed Python part moves here, under its own heading.
+- **i18n:** new labels and keywords in `en.ts` and `da.ts` (`settings.group.*` aren't shown; `settings.page.*`, `settings.part.*`, `settings.keywords.*`), Danish search words too ("genvej", "bakke", "nøgle", …).
+- **README / docs:** mentions of "Settings → X" in the README, `docs/*.md` and in-app texts (e.g. "Settings → Chrome", "Settings → Media generation", "Settings → Skills") updated to the new places ("Settings → Capabilities → Chrome").
+- **Tests (Vitest):** the list has 13 entries in four groups; every old id opens the right page and part (one table-driven test over the 24 old ids); `/settings/capabilities/chrome` scrolls to Chrome; search finds a part by label, by keyword and in Danish, Enter opens it, Esc clears, no match; Plugins ↗ goes to `/plugins`; language is under General; Developer holds the Python part; existing settings tests pass unchanged (they use old ids).
+
+**Exit:** on Windows, Settings shows 13 entries in four groups; every setting from before is still there (check each old page's contents on its new page); searching "chrome", "shortcut", "dictation" and "genvej" (Danish) finds the right part and opens it scrolled into view; links elsewhere in the app (e.g. a chat's "Open Chrome settings", the composer's voice button, Plugins' built-in rows) land on the right part; Plugins ↗ opens the Plugins page.
+
+### Phase 32b — Settings pages as rows
+**Goal:** the pages look calm and consistent, with Oxide's own styling: each setting is a **row** — its name and one line of explanation on the left, the control (switch, select, segmented buttons, short input) on the right — separated by thin lines, grouped under small section headings. Longer things (lists of providers, models, servers, memory items, the usage chart, logs) stay as blocks under their heading, in the same width and spacing.
+
+**Tasks:**
+- **Shared pieces** (`src/features/settings/ui.tsx`): `SettingsPage` (title + blurb + jump row), `SettingsGroup` (heading + rows with dividers), `SettingRow` (label, description, control, optional "more" below for an expanding detail), `SettingBlock` (a full-width block in a group), and the controls they use (Switch, Select, Segmented, small input) built on the existing tokens and Radix; no hard-coded colours.
+- **Convert every part** of the 13 pages to these pieces, page by page, without changing what any setting does (each part's behaviour tests keep passing; only labels/roles that tests rely on are kept stable or updated with them).
+- **Consistency pass:** one width for the content column, one heading size, one spacing scale, the same wording pattern for descriptions (one short sentence), danger actions (Delete all, Reset Python) in a separate **Danger zone** group at the bottom of their page.
+- **Theme** in Appearance as three icon buttons (system, light, dark) in a row; chat font and tool steps as selects.
+- **Screenshots** of every page in light and dark go into `docs/ui-parity/settings/` for the record.
+- **Tests (Vitest):** the row pieces (label/description/control wiring, accessible names), a smoke test that renders every page in both themes without errors, and the existing settings tests.
+
+**Exit:** on Windows, every Settings page uses the row layout in light and dark, nothing that worked before is lost, the danger actions sit at the bottom of their pages, and the user is happy with how it looks next to the Claude desktop app.
+
+---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
 ```
