@@ -61,6 +61,7 @@ export function Composer({
   placeholder,
   autoFocus,
   conversationId,
+  projectId = null,
   leafId = null,
 }: {
   value: string;
@@ -76,13 +77,15 @@ export function Composer({
   autoFocus?: boolean;
   /** The chat this composer writes in (`undefined` on the new chat screens). */
   conversationId?: string;
+  /** The project a new chat starts in (its linked folders show as chips; Phase 33). */
+  projectId?: string | null;
   /** The last message of the thread shown (for the context meter). */
   leafId?: string | null;
 }) {
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const files = useAttachments();
-  const folders = useFolderControls(conversationId);
+  const folders = useFolderControls(conversationId, projectId);
   const { data: models } = useModels();
   const model = findModel(models, modelId);
   const providerKind = findListing(models, modelId)?.providerKind;

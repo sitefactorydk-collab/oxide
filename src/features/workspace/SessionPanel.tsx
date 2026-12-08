@@ -14,6 +14,7 @@ import {
   FolderSearch,
   Globe,
   Lightbulb,
+  Link2,
   MonitorSmartphone,
   PanelTop,
   Plug,
@@ -225,19 +226,27 @@ function Folders({ id }: { id: string }) {
                 <span className="min-w-0 flex-1">
                   <span className="block truncate text-base text-fg">{f.name}</span>
                   <span className="block truncate text-xs text-fg-subtle" title={f.path}>
-                    {f.path}
+                    {f.fromProject ? `From the project · ${f.path}` : f.path}
                   </span>
                 </span>
                 <IconButton size="sm" label={`Open ${f.name}`} onClick={() => open(f.path)}>
                   <ExternalLink className="size-3.5" />
                 </IconButton>
-                <IconButton
-                  size="sm"
-                  label={`Stop sharing ${f.name}`}
-                  onClick={() => controls.remove(f.path)}
-                >
-                  <X className="size-3.5" />
-                </IconButton>
+                {f.fromProject ? (
+                  <Tooltip label="Linked to the project; unlink it on the project page">
+                    <span className="inline-flex size-7 shrink-0 items-center justify-center text-fg-subtle">
+                      <Link2 aria-label="From the project" className="size-3.5" />
+                    </span>
+                  </Tooltip>
+                ) : (
+                  <IconButton
+                    size="sm"
+                    label={`Stop sharing ${f.name}`}
+                    onClick={() => controls.remove(f.path)}
+                  >
+                    <X className="size-3.5" />
+                  </IconButton>
+                )}
               </li>
             ))}
           </ul>

@@ -2,14 +2,18 @@ import {
   Archive,
   ArchiveRestore,
   Ellipsis,
+  ExternalLink,
   FileCode2,
   FileText,
+  Folder,
   FolderMinus,
+  FolderPlus,
   NotebookPen,
   Pencil,
   Plus,
   Search,
   Trash2,
+  Unlink,
   Upload,
 } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
@@ -23,7 +27,8 @@ import { useConversations, useStartConversation } from "@/features/chats/queries
 import { Composer } from "@/features/composer/Composer";
 import { useGenerateOptions } from "@/features/composer/options";
 import { useNewChatModel } from "@/features/models/queries";
-import { errorMessage } from "@/lib/api";
+import { pickFolder } from "@/features/workspace/queries";
+import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { inTauri } from "@/lib/platform";
 import { formatRelative } from "@/lib/time";
@@ -39,10 +44,13 @@ import {
 import {
   patchOf,
   useAddProjectFiles,
+  useAddProjectFolder,
   useDeleteKnowledgeFile,
   useDeleteProject,
   useProject,
+  useProjectFolders,
   useProjectKnowledge,
+  useRemoveProjectFolder,
   useSetConversationProject,
   useUpdateProject,
   type AddFilesResult,
@@ -103,6 +111,7 @@ export function ProjectPage() {
             value={draft}
             onChange={setDraft}
             placeholder={`Start a chat in ${project.name}…`}
+            projectId={project.id}
             modelId={modelId}
             onModelChange={setModelId}
             onSubmit={(text, attachments) => {
@@ -163,6 +172,7 @@ export function ProjectPage() {
         <aside className="flex flex-col gap-3">
           <InstructionsCard project={project} />
           <KnowledgeCard projectId={project.id} />
+          <FoldersCard projectId={project.id} />
         </aside>
       </div>
     </div>
@@ -449,6 +459,87 @@ function KnowledgeCard({ projectId }: { projectId: string }) {
       )}
       <KnowledgeFileDialog fileId={viewing} onClose={() => setViewing(null)} />
       <AddTextDialog projectId={projectId} open={addingText} onOpenChange={setAddingText} />
+    </Card>
+  );
+}
+
+/** Folders on this computer linked to the project: every chat in it can use them (Phase 33). */
+function FoldersCard({ projectId }: { projectId: string }) {
+  const { data: folders, error } = useProjectFolders(projectId);
+  const add = useAddProjectFolder(projectId);
+  const remove = useRemoveProjectFolder(projectId);
+
+  const link = async () => {
+    try {
+      const path = await pickFolder();
+      if (path) await add.mutateAsync(path);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
+  };
+  const open = (path: string) =>
+    void unwrap(commands.openProjectFolder(projectId, path)).catch((e: unknown) =>
+      toast(errorMessage(e), "error"),
+    );
+
+  return (
+    <Card
+      title="Folders"
+      action={
+        <IconButton size="sm" label="Link a folder" onClick={() => void link()}>
+          <FolderPlus className="size-4" />
+        </IconButton>
+      }
+    >
+      {error && <p className="text-base text-danger">{errorMessage(error)}</p>}
+      {folders.length === 0 ? (
+        <button
+          type="button"
+          onClick={() => void link()}
+          className="text-left text-base text-fg-subtle hover:text-fg"
+        >
+          Link a folder on this computer so every chat in this project can work with its files.
+        </button>
+      ) : (
+        <>
+          <p className="mb-2 text-sm text-fg-subtle">
+            Every chat in this project can work with these files. Unlinking a folder removes it from
+            all of them.
+          </p>
+          <ul aria-label="Linked folders" className="-mx-2 flex flex-col">
+            {folders.map((f) => (
+              <li
+                key={f.path}
+                className="group flex items-center gap-1 rounded-lg px-2 py-1.5 hover:bg-hover"
+              >
+                <Folder aria-hidden className="size-4 shrink-0 text-fg-muted" />
+                <span className="min-w-0 flex-1 pl-1">
+                  <span className="block truncate text-base text-fg">{f.name}</span>
+                  <span className="block truncate text-xs text-fg-subtle" title={f.path}>
+                    {f.path}
+                  </span>
+                </span>
+                <span className="flex opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
+                  <IconButton size="sm" label={`Open ${f.name}`} onClick={() => open(f.path)}>
+                    <ExternalLink className="size-3.5" />
+                  </IconButton>
+                  <IconButton
+                    size="sm"
+                    label={`Unlink ${f.name}`}
+                    onClick={() =>
+                      remove.mutate(f.path, {
+                        onError: (e) => toast(errorMessage(e), "error"),
+                      })
+                    }
+                  >
+                    <Unlink className="size-3.5" />
+                  </IconButton>
+                </span>
+              </li>
+            ))}
+          </ul>
+        </>
+      )}
     </Card>
   );
 }

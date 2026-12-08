@@ -1,6 +1,7 @@
-//! Per-chat folder grants, workspace options and task lists (Phase 11).
+//! Per-chat folder grants, workspace options and task lists (Phase 11), and folders linked
+//! to a project, which every chat in it gets (Phase 33).
 
-use oxide_core::workspace::{MAX_CHAT_FOLDERS, MAX_TASKS};
+use oxide_core::workspace::{MAX_CHAT_FOLDERS, MAX_PROJECT_FOLDERS, MAX_TASKS};
 use oxide_core::{ChatFolder, ChatWorkspace, TaskItem, TaskList};
 
 use crate::{Result, Store, StoreError, now_ms};
@@ -49,10 +50,31 @@ pub(crate) async fn insert_folder(
     Ok(())
 }
 
+fn folders_of(rows: Vec<(String, String, i64)>, from_project: bool) -> Vec<ChatFolder> {
+    rows.into_iter()
+        .map(|(path, name, added_at)| ChatFolder {
+            path,
+            name,
+            added_at,
+            from_project,
+        })
+        .collect()
+}
+
 impl Store {
-    /// The chat's folders (in the order they were added) and options.
+    /// The chat's folders and options: its project's folders first (`from_project`), then
+    /// its own, each in the order they were added. A path in both is listed once, as the
+    /// project's.
     pub async fn chat_workspace(&self, conversation_id: &str) -> Result<ChatWorkspace> {
-        let rows: Vec<(String, String, i64)> = sqlx::query_as(
+        let linked: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT f.path, f.name, f.added_at FROM project_folders f
+             JOIN conversations c ON c.project_id = f.project_id
+             WHERE c.id = ? ORDER BY f.added_at, f.rowid",
+        )
+        .bind(conversation_id)
+        .fetch_all(&self.pool)
+        .await?;
+        let own: Vec<(String, String, i64)> = sqlx::query_as(
             "SELECT path, name, added_at FROM chat_folders WHERE conversation_id = ?
              ORDER BY added_at, path",
         )
@@ -64,17 +86,79 @@ impl Store {
                 .bind(conversation_id)
                 .fetch_optional(&self.pool)
                 .await?;
+        let mut folders = folders_of(linked, true);
+        for f in folders_of(own, false) {
+            if !folders.iter().any(|p| p.path == f.path) {
+                folders.push(f);
+            }
+        }
         Ok(ChatWorkspace {
-            folders: rows
-                .into_iter()
-                .map(|(path, name, added_at)| ChatFolder {
-                    path,
-                    name,
-                    added_at,
-                })
-                .collect(),
+            folders,
             allow_delete: allow.is_some_and(|(a,)| a),
         })
+    }
+
+    /// The folders linked to a project, in the order they were linked.
+    pub async fn project_folders(&self, project_id: &str) -> Result<Vec<ChatFolder>> {
+        let rows: Vec<(String, String, i64)> = sqlx::query_as(
+            "SELECT path, name, added_at FROM project_folders WHERE project_id = ?
+             ORDER BY added_at, rowid",
+        )
+        .bind(project_id)
+        .fetch_all(&self.pool)
+        .await?;
+        Ok(folders_of(rows, true))
+    }
+
+    /// Links a folder (already resolved by the caller) to a project. Linking it again
+    /// changes nothing.
+    pub async fn add_project_folder(
+        &self,
+        project_id: &str,
+        path: &str,
+    ) -> Result<Vec<ChatFolder>> {
+        self.get_project(project_id).await?;
+        let path = path.trim();
+        if path.is_empty() {
+            return Err(StoreError::Invalid("the folder path is empty".into()));
+        }
+        let (count,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM project_folders WHERE project_id = ? AND path <> ?",
+        )
+        .bind(project_id)
+        .bind(path)
+        .fetch_one(&self.pool)
+        .await?;
+        if usize::try_from(count).unwrap_or(usize::MAX) >= MAX_PROJECT_FOLDERS {
+            return Err(StoreError::Invalid(format!(
+                "a project can have at most {MAX_PROJECT_FOLDERS} folders"
+            )));
+        }
+        sqlx::query(
+            "INSERT INTO project_folders (project_id, path, name, added_at) VALUES (?, ?, ?, ?)
+             ON CONFLICT(project_id, path) DO NOTHING",
+        )
+        .bind(project_id)
+        .bind(path)
+        .bind(folder_name(path))
+        .bind(now_ms())
+        .execute(&self.pool)
+        .await?;
+        self.project_folders(project_id).await
+    }
+
+    /// Unlinks a folder from a project (and so from every chat in it).
+    pub async fn remove_project_folder(
+        &self,
+        project_id: &str,
+        path: &str,
+    ) -> Result<Vec<ChatFolder>> {
+        sqlx::query("DELETE FROM project_folders WHERE project_id = ? AND path = ?")
+            .bind(project_id)
+            .bind(path)
+            .execute(&self.pool)
+            .await?;
+        self.project_folders(project_id).await
     }
 
     /// Grants a folder (already resolved by the caller). Granting it again changes nothing.
@@ -174,17 +258,21 @@ impl Store {
 
 #[cfg(test)]
 mod tests {
-    use oxide_core::{StartConversation, TaskItem, TaskStatus};
+    use oxide_core::{NewProject, StartConversation, TaskItem, TaskStatus};
 
     use super::folder_name;
     use crate::Store;
 
     async fn chat(store: &Store, folders: Vec<String>) -> String {
+        chat_in(store, None, folders).await
+    }
+
+    async fn chat_in(store: &Store, project_id: Option<&str>, folders: Vec<String>) -> String {
         store
             .start_conversation(StartConversation {
                 text: "hi".into(),
                 model: "p/m".into(),
-                project_id: None,
+                project_id: project_id.map(str::to_owned),
                 attachments: vec![],
                 folders,
                 tools: None,
@@ -274,5 +362,154 @@ mod tests {
         assert!(store.set_task_list(&id, &many).await.is_err());
         store.delete_conversation(&id).await.expect("deletes");
         assert!(store.task_list(&id).await.expect("list").items.is_empty());
+    }
+
+    fn paths(ws: &oxide_core::ChatWorkspace) -> Vec<(&str, bool)> {
+        ws.folders
+            .iter()
+            .map(|f| (f.path.as_str(), f.from_project))
+            .collect()
+    }
+
+    #[tokio::test]
+    async fn project_folders_reach_every_chat_in_the_project() {
+        let store = Store::open_in_memory().await.expect("store");
+        let project = store
+            .create_project(NewProject {
+                name: "Site".into(),
+                description: String::new(),
+            })
+            .await
+            .expect("project")
+            .id;
+        let older = chat_in(
+            &store,
+            Some(&project),
+            vec!["/own".into(), "/shared".into()],
+        )
+        .await;
+        let outside = chat(&store, vec![]).await;
+
+        let linked = store
+            .add_project_folder(&project, "/shared")
+            .await
+            .expect("links");
+        assert_eq!(linked.len(), 1);
+        assert!(linked[0].from_project);
+        assert_eq!(linked[0].name, "shared");
+        store
+            .add_project_folder(&project, "/code")
+            .await
+            .expect("links");
+        // Linking again changes nothing.
+        assert_eq!(
+            store
+                .add_project_folder(&project, "/code")
+                .await
+                .expect("again")
+                .len(),
+            2
+        );
+
+        // The project's first, then the chat's own; "/shared" only once, as the project's.
+        let ws = store.chat_workspace(&older).await.expect("ws");
+        assert_eq!(
+            paths(&ws),
+            vec![("/shared", true), ("/code", true), ("/own", false)]
+        );
+        let newer = chat_in(&store, Some(&project), vec![]).await;
+        let ws = store.chat_workspace(&newer).await.expect("ws");
+        assert_eq!(paths(&ws), vec![("/shared", true), ("/code", true)]);
+        assert!(
+            store
+                .chat_workspace(&outside)
+                .await
+                .expect("ws")
+                .folders
+                .is_empty()
+        );
+
+        // Removing a project folder from one chat doesn't unlink it.
+        let ws = store
+            .remove_chat_folder(&newer, "/code")
+            .await
+            .expect("no-op");
+        assert_eq!(ws.folders.len(), 2);
+
+        // Unlinking: the chat's own grant of "/shared" shows again.
+        store
+            .remove_project_folder(&project, "/shared")
+            .await
+            .expect("unlinks");
+        let ws = store.chat_workspace(&older).await.expect("ws");
+        assert_eq!(
+            paths(&ws),
+            vec![("/code", true), ("/own", false), ("/shared", false)]
+        );
+
+        // Moving chats in and out.
+        store
+            .set_conversation_project(&newer, None)
+            .await
+            .expect("moves out");
+        assert!(
+            store
+                .chat_workspace(&newer)
+                .await
+                .expect("ws")
+                .folders
+                .is_empty()
+        );
+        store
+            .set_conversation_project(&outside, Some(&project))
+            .await
+            .expect("moves in");
+        assert_eq!(
+            paths(&store.chat_workspace(&outside).await.expect("ws")),
+            vec![("/code", true)]
+        );
+
+        // Deleting the project drops its folders; the chats keep their own.
+        store.delete_project(&project).await.expect("deletes");
+        assert!(
+            store
+                .project_folders(&project)
+                .await
+                .expect("list")
+                .is_empty()
+        );
+        let ws = store.chat_workspace(&older).await.expect("ws");
+        assert_eq!(paths(&ws), vec![("/own", false), ("/shared", false)]);
+    }
+
+    #[tokio::test]
+    async fn project_folders_are_checked_and_limited() {
+        let store = Store::open_in_memory().await.expect("store");
+        assert!(store.add_project_folder("nope", "/x").await.is_err());
+        let project = store
+            .create_project(NewProject {
+                name: "P".into(),
+                description: String::new(),
+            })
+            .await
+            .expect("project")
+            .id;
+        assert!(store.add_project_folder(&project, "  ").await.is_err());
+        for i in 0..oxide_core::workspace::MAX_PROJECT_FOLDERS {
+            store
+                .add_project_folder(&project, &format!("/f{i}"))
+                .await
+                .expect("links");
+        }
+        assert!(
+            store
+                .add_project_folder(&project, "/one-more")
+                .await
+                .is_err()
+        );
+        store
+            .add_project_folder(&project, "/f0")
+            .await
+            .expect("same");
     }
 }

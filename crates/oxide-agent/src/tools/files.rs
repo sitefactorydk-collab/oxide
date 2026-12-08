@@ -872,6 +872,7 @@ mod tests {
                     .map(|n| n.to_string_lossy().into_owned())
                     .unwrap_or_default(),
                 added_at: 0,
+                from_project: false,
             })
             .collect();
         Sandbox::from_folders(&folders, allow_delete)
@@ -1086,6 +1087,7 @@ mod tests {
                 path: "/definitely/not/here".into(),
                 name: "here".into(),
                 added_at: 0,
+                from_project: false,
             }],
             false,
         );

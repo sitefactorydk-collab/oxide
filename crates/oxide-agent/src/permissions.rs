@@ -578,6 +578,7 @@ mod tests {
                 path: resolve_grant(&dir.to_string_lossy()).expect("grant"),
                 name: "work".into(),
                 added_at: 0,
+                from_project: false,
             }],
             allow_delete,
         )

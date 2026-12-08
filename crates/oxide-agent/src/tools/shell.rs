@@ -394,6 +394,7 @@ mod tests {
                 path: dir.to_string_lossy().into_owned(),
                 name: "work".into(),
                 added_at: 0,
+                from_project: false,
             }],
             false,
         )
@@ -554,6 +555,7 @@ mod windows_tests {
                 path: tmp.path().to_string_lossy().into_owned(),
                 name: "work".into(),
                 added_at: 0,
+                from_project: false,
             }],
             false,
         );

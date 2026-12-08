@@ -2,6 +2,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   commands,
   type AttachmentSource,
+  type ChatFolder,
   type Conversation,
   type KnowledgeFile,
   type NewProject,
@@ -10,6 +11,7 @@ import {
 } from "@/bindings";
 import { errorMessage, unwrap } from "@/lib/api";
 import { chatKeys, replaceConversation } from "@/features/chats/queries";
+import { workspaceKeys } from "@/features/workspace/queries";
 
 export const projectKeys = {
   all: ["projects"] as const,
@@ -17,6 +19,7 @@ export const projectKeys = {
   allKnowledge: () => [...projectKeys.all, "knowledge"] as const,
   knowledge: (id: string) => [...projectKeys.all, "knowledge", id] as const,
   file: (id: string) => [...projectKeys.all, "file", id] as const,
+  folders: (id: string) => [...projectKeys.all, "folders", id] as const,
 };
 
 const NO_PROJECTS: Project[] = [];
@@ -70,6 +73,8 @@ export function useDeleteProject() {
       // Its chats are now outside any project; its memory items are gone.
       await qc.invalidateQueries({ queryKey: chatKeys.all });
       await qc.invalidateQueries({ queryKey: ["memory"] });
+      // Its linked folders are gone from its chats.
+      await qc.invalidateQueries({ queryKey: workspaceKeys.all });
     },
   });
 }
@@ -83,8 +88,46 @@ export function useSetConversationProject() {
     onSuccess: (c: Conversation) => {
       replaceConversation(qc, c);
       void qc.invalidateQueries({ queryKey: chatKeys.all });
+      // The chat gains or loses its project's folders.
+      void qc.invalidateQueries({ queryKey: workspaceKeys.folders(c.id) });
     },
   });
+}
+
+const NO_FOLDERS: ChatFolder[] = [];
+
+/** The folders linked to a project (Phase 33). Every chat in the project can use them. */
+export function useProjectFolders(projectId: string | null | undefined) {
+  const q = useQuery({
+    queryKey: projectKeys.folders(projectId ?? ""),
+    queryFn: () => unwrap(commands.projectFolders(projectId ?? "")),
+    enabled: !!projectId,
+  });
+  return { ...q, data: q.data ?? NO_FOLDERS };
+}
+
+function useProjectFolderMutation<V>(projectId: string, run: (v: V) => Promise<ChatFolder[]>) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: run,
+    onSuccess: (folders) => {
+      qc.setQueryData(projectKeys.folders(projectId), folders);
+      // Every chat in the project sees the change.
+      return qc.invalidateQueries({ queryKey: workspaceKeys.all });
+    },
+  });
+}
+
+export function useAddProjectFolder(projectId: string) {
+  return useProjectFolderMutation(projectId, (path: string) =>
+    unwrap(commands.addProjectFolder(projectId, path)),
+  );
+}
+
+export function useRemoveProjectFolder(projectId: string) {
+  return useProjectFolderMutation(projectId, (path: string) =>
+    unwrap(commands.removeProjectFolder(projectId, path)),
+  );
 }
 
 export function useProjectKnowledge(projectId: string) {

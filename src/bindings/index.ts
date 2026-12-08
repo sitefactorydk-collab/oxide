@@ -1591,6 +1591,50 @@ async openChatFolder(conversationId: string, path: string) : Promise<Result<null
 }
 },
 /**
+ * The folders linked to a project (every chat in it can use them).
+ */
+async projectFolders(projectId: string) : Promise<Result<ChatFolder[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("project_folders", { projectId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Links a folder to a project: every chat in the project, old and new, can use it.
+ */
+async addProjectFolder(projectId: string, path: string) : Promise<Result<ChatFolder[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_project_folder", { projectId, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Unlinks a folder from a project (and so from every chat in it).
+ */
+async removeProjectFolder(projectId: string, path: string) : Promise<Result<ChatFolder[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_project_folder", { projectId, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Opens one of a project's folders in the file manager.
+ */
+async openProjectFolder(projectId: string, path: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_project_folder", { projectId, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Where the environment stands (also how much space it takes).
  */
 async pythonStatus() : Promise<Result<PythonStatus, CommandError>> {
@@ -3609,7 +3653,8 @@ fetchedAt: number | null;
  */
 missing: string[] }
 /**
- * A folder the user gave a chat. Its file tools can only reach paths inside it.
+ * A folder the user gave a chat (or linked to its project). Its file tools can only reach
+ * paths inside it.
  */
 export type ChatFolder = { 
 /**
@@ -3619,7 +3664,12 @@ path: string;
 /**
  * The folder's own name (last part of the path).
  */
-name: string; addedAt: number }
+name: string; addedAt: number; 
+/**
+ * Linked to the chat's project (Phase 33): every chat in the project has it, and it is
+ * unlinked on the project page, not removed from one chat.
+ */
+fromProject?: boolean }
 export type ChatFont = "serif" | "sans" | "system"
 /**
  * One chat's sandbox (the session panel's Sandbox tab).

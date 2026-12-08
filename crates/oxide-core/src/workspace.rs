@@ -43,14 +43,17 @@ pub const FILE_TOOLS: [&str; 7] = [
 /// allows deleting for good.
 pub const TO_DELETE_DIR: &str = "_to_delete";
 
-/// Most folders one chat may be granted.
+/// Most folders one chat may be granted (its own; a project's folders count apart).
 pub const MAX_CHAT_FOLDERS: usize = 20;
+/// Most folders one project may link (Phase 33).
+pub const MAX_PROJECT_FOLDERS: usize = 20;
 /// Most steps in a task list.
 pub const MAX_TASKS: usize = 50;
 /// Longest task title, in characters.
 pub const MAX_TASK_CHARS: usize = 200;
 
-/// A folder the user gave a chat. Its file tools can only reach paths inside it.
+/// A folder the user gave a chat (or linked to its project). Its file tools can only reach
+/// paths inside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
 pub struct ChatFolder {
@@ -59,6 +62,10 @@ pub struct ChatFolder {
     /// The folder's own name (last part of the path).
     pub name: String,
     pub added_at: Timestamp,
+    /// Linked to the chat's project (Phase 33): every chat in the project has it, and it is
+    /// unlinked on the project page, not removed from one chat.
+    #[serde(default)]
+    pub from_project: bool,
 }
 
 /// The folders of a chat and what its file tools may do there.

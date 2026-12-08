@@ -223,6 +223,10 @@ fn specta_builder() -> Builder<tauri::Wry> {
             workspace::set_chat_allow_delete,
             workspace::chat_task_list,
             workspace::open_chat_folder,
+            workspace::project_folders,
+            workspace::add_project_folder,
+            workspace::remove_project_folder,
+            workspace::open_project_folder,
             // Managed Python
             python::python_status,
             python::python_setup,

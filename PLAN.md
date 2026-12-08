@@ -860,6 +860,20 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 
 *Done 2026-12-07* (see PROGRESS.md; `ef1d4c7`, screenshots `7ba9c38`, every manual check passed by the user). Deviations: General and Appearance show their parts as rows of one group (no part headings; the rows keep the parts' anchors); Language stays segmented buttons; long descriptions keep the rest of their text behind **More**; the screenshots come from `scripts\win\settings-shots.cmd` (deep links + a window capture), since computer use gives blank screenshots on this PC.
 
+### Phase 33 — Linked folders in Projects
+**Goal:** like the Claude desktop app's **Link local folder** in a project's context, a project can have folders on this computer. Every chat in the project, old and new, works in them with the file tools (and the shell, when it's on) without sharing them chat by chat. Linking or unlinking applies to all of the project's chats at once. Nothing is copied or indexed: models read the live files (the user's choices, 2026-12-08: live in every chat; file tools only, not knowledge).
+
+**Tasks:**
+- **Store:** migration `0018_project_folders.sql` (`project_folders`: `project_id` → `projects` ON DELETE CASCADE, `path`, `name`, `added_at`, primary key `(project_id, path)`); `Store::project_folders`, `add_project_folder` (the project must exist; at most `MAX_PROJECT_FOLDERS` = 20; linking again changes nothing), `remove_project_folder`.
+- **One merge point:** `Store::chat_workspace` returns the chat's project's folders first (`ChatFolder.from_project = true`), then the chat's own (a path in both is listed once, as the project's). So the file tools, the shell, permissions, the system prompt's folder list, `open_chat_folder` and scheduled tasks in a project all get them with no other change. A chat moved into or out of a project gains or loses them at once; deleting the project drops them; the chat's own folders still count against `MAX_CHAT_FOLDERS` on their own.
+- **Core:** `ChatFolder.from_project: bool` (`#[serde(default)]`), `MAX_PROJECT_FOLDERS`.
+- **Commands:** `project_folders`, `add_project_folder` (resolved and confirmed like a chat's folder; the native confirm says "give the chats in a project access to this folder"), `remove_project_folder`, `open_project_folder`; registered, `allow-…` in `default.json`, bindings regenerated.
+- **Project page:** a **Folders** card under Knowledge: **Link a folder** (the system picker), each folder with its path, Open and Unlink, and one line saying every chat in the project can use them and Oxide asks before changing anything (in Manual mode). The new-chat composer on the project page shows the project's folders as chips.
+- **In a chat:** the composer's chips and the session panel's Folders list show project folders with a link icon and "From the project", and no remove button (unlink them on the project page, which the tooltip says). Project folder changes and moving a chat between projects refresh the chats' folder lists.
+- **Tests:** store (linking, limit, a chat sees them first and only once, moving a chat in and out, deleting the project), Vitest (link and unlink on the project page, the new-chat chips, a project chat's chips and session panel with no remove button, the cache refreshed after unlinking).
+
+**Exit:** on Windows, link a folder to a project; a new chat and an older chat in the project both list it (chips and session panel, marked as from the project) and a model can list and read its files; unlink it on the project page and both chats lose it; move a chat out of the project and it loses the folder; a chat's own folders keep working beside the project's.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

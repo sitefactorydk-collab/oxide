@@ -35,6 +35,7 @@ import type {
   ApprovalDecision,
   BrowserFrame,
   BrowserStatus,
+  ChatFolder,
   ChatWorkspace,
   ChromeStatus,
   ComputerChanged,
@@ -137,6 +138,8 @@ interface FakeState {
   permissionModes: Map<string, PermissionMode>;
   /** Granted folders per chat. */
   workspaces: Map<string, ChatWorkspace>;
+  /** Folders linked to each project (Phase 33); every chat in it gets them. */
+  projectFolders: Map<string, ChatFolder[]>;
   tasks: Map<string, TaskList>;
   /** Stored summaries ("Compact now", or `compactHeldReply`). */
   compactions: Compaction[];
@@ -196,6 +199,8 @@ export interface FakeSeed {
   replies?: ReplyMode;
   /** Desktop actions that arrived before the window was listening (e.g. a start-up link). */
   desktopActions?: DesktopAction[];
+  /** Folders linked to projects (Phase 33): project id → full paths. */
+  projectFolders?: Record<string, string[]>;
 }
 
 let state: FakeState;
@@ -329,6 +334,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     grants: new Map(),
     permissionModes: new Map(),
     workspaces: new Map(),
+    projectFolders: new Map(),
     tasks: new Map(),
     compactions: [],
     searchKeys: { brave: null, tavily: null },
@@ -363,6 +369,9 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
   resetFakeInsights();
   resetFakeGeneration();
   configureFakeChrome(state.settings.chrome.enabled, state.settings.chrome.port);
+  for (const [projectId, paths] of Object.entries(seed.projectFolders ?? {})) {
+    for (const p of paths) linkProjectFolder(projectId, p);
+  }
 }
 
 export const FAKE_LIMITS: AttachmentLimits = {
@@ -542,7 +551,25 @@ function grantFolder(conversationId: string, path: string): void {
   const ws = workspaceOf(conversationId);
   if (ws.folders.some((f) => f.path === path)) return;
   const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
-  ws.folders.push({ path, name, addedAt: Date.now() });
+  ws.folders.push({ path, name, addedAt: Date.now(), fromProject: false });
+}
+
+/** A chat's workspace as the backend returns it: its project's folders first, then its own. */
+function mergedWorkspace(conversationId: string): ChatWorkspace {
+  const ws = structuredClone(workspaceOf(conversationId));
+  const projectId = state.conversations.find((c) => c.id === conversationId)?.projectId;
+  const linked = projectId ? structuredClone(state.projectFolders.get(projectId) ?? []) : [];
+  const own = ws.folders.filter((f) => !linked.some((l) => l.path === f.path));
+  return { ...ws, folders: [...linked, ...own] };
+}
+
+/** Links a folder to a project (tests can call it directly). */
+export function linkProjectFolder(projectId: string, path: string): void {
+  const list = state.projectFolders.get(projectId) ?? [];
+  if (list.some((f) => f.path === path)) return;
+  const name = path.split(/[\\/]/).filter(Boolean).pop() ?? path;
+  list.push({ path, name, addedAt: Date.now(), fromProject: true });
+  state.projectFolders.set(projectId, list);
 }
 
 /** The tray, a menu or a deep link asks the main window to do something. */
@@ -1340,6 +1367,7 @@ export const fakeCommands: typeof RealCommands = {
     state.projects = state.projects.filter((p) => p.id !== id);
     state.knowledge = state.knowledge.filter((k) => k.file.projectId !== id);
     state.memory = state.memory.filter((m) => m.projectId !== id);
+    state.projectFolders.delete(id);
     for (const c of state.conversations) if (c.projectId === id) c.projectId = null;
     return ok(null);
   },
@@ -1498,7 +1526,7 @@ export const fakeCommands: typeof RealCommands = {
     return ok(state.grants.get(conversationId) ?? []);
   },
   resolveFolder: (path) => Promise.resolve(resolvePath(path)),
-  chatWorkspace: (conversationId) => ok(structuredClone(workspaceOf(conversationId))),
+  chatWorkspace: (conversationId) => ok(mergedWorkspace(conversationId)),
   addChatFolder: (conversationId, path) => {
     if (!state.conversations.some((c) => c.id === conversationId)) {
       return fail("notFound", "conversation not found");
@@ -1506,20 +1534,39 @@ export const fakeCommands: typeof RealCommands = {
     const r = resolvePath(path);
     if (r.status === "error") return Promise.resolve(r);
     grantFolder(conversationId, r.data);
-    return ok(structuredClone(workspaceOf(conversationId)));
+    return ok(mergedWorkspace(conversationId));
   },
   removeChatFolder: (conversationId, path) => {
     const ws = workspaceOf(conversationId);
     ws.folders = ws.folders.filter((f) => f.path !== path);
-    return ok(structuredClone(ws));
+    return ok(mergedWorkspace(conversationId));
   },
   setChatAllowDelete: (conversationId, allow) => {
     workspaceOf(conversationId).allowDelete = allow;
-    return ok(structuredClone(workspaceOf(conversationId)));
+    return ok(mergedWorkspace(conversationId));
   },
   chatTaskList: (conversationId) =>
     ok(state.tasks.get(conversationId) ?? { conversationId, items: [], updatedAt: 0 }),
   openChatFolder: (_conversationId, path) => {
+    state.opened.push(path);
+    return ok(null);
+  },
+  projectFolders: (projectId) => ok(structuredClone(state.projectFolders.get(projectId) ?? [])),
+  addProjectFolder: (projectId, path) => {
+    if (!state.projects.some((p) => p.id === projectId)) {
+      return fail("notFound", "project not found");
+    }
+    const r = resolvePath(path);
+    if (r.status === "error") return Promise.resolve(r);
+    linkProjectFolder(projectId, r.data);
+    return ok(structuredClone(state.projectFolders.get(projectId) ?? []));
+  },
+  removeProjectFolder: (projectId, path) => {
+    const list = (state.projectFolders.get(projectId) ?? []).filter((f) => f.path !== path);
+    state.projectFolders.set(projectId, list);
+    return ok(structuredClone(list));
+  },
+  openProjectFolder: (_projectId, path) => {
     state.opened.push(path);
     return ok(null);
   },
