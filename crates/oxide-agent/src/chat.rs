@@ -84,6 +84,41 @@ const MAX_REPEATS: u32 = 2;
 const REPEAT_NUDGE: &str = "[Note from Oxide] Your last answer got stuck repeating the same \
 words, so it was cut off. Don't try to recall facts from memory: use what is in this \
 conversation, or look it up again with your tools. Then continue the task.";
+
+/// Most open steps [`continue_nudge`] names.
+const NUDGE_MAX_STEPS: usize = 8;
+
+/// What a model is told when its reply ends while its task list still has steps that aren't
+/// done (Phase 34: a local model wrote "Let me check the entrypoint, then write the files."
+/// and ended, with 5 of 6 steps open). `None` when every step is done or there is no list.
+fn continue_nudge(list: &oxide_core::TaskList) -> Option<String> {
+    use oxide_core::TaskStatus;
+    let open: Vec<String> = list
+        .items
+        .iter()
+        .enumerate()
+        .filter(|(_, t)| t.status != TaskStatus::Done)
+        .take(NUDGE_MAX_STEPS)
+        .map(|(i, t)| {
+            let state = if t.status == TaskStatus::InProgress {
+                "in progress"
+            } else {
+                "not started"
+            };
+            format!("{}. {} ({state})", i + 1, t.title.trim())
+        })
+        .collect();
+    if open.is_empty() {
+        return None;
+    }
+    Some(format!(
+        "[Note from Oxide] Your reply ended, but your task list still has unfinished steps:\n{}\n\
+         If you meant to keep working, continue now with the next step: call your tools, don't \
+         only say what you will do. If the task is finished, or you are blocked or need the \
+         user, update the task list and end with a short summary or your question.",
+        open.join("\n")
+    ))
+}
 /// How a reply ends when the model keeps repeating itself.
 const REPEAT_FAILURE: &str = "The model got stuck repeating the same words, so Oxide stopped \
 it. Try again, or use a stronger model for this task.";
@@ -218,6 +253,61 @@ enum Outcome {
     },
 }
 
+/// How a step's request ended, as logged (`end_turn`, `max_tokens`, `stopped`, …).
+fn outcome_label(outcome: &Outcome) -> &'static str {
+    match outcome {
+        Outcome::Finished(r) => r.as_str(),
+        Outcome::Stopped => "stopped",
+        Outcome::Failed(_) => "failed",
+        Outcome::Repeating => "repeating",
+        Outcome::ContextFull { .. } => "contextFull",
+    }
+}
+
+/// What one step wrote, counted for the log: a model whose output was cut off shows up as
+/// a step that `ends_mid_sentence` (its last text or thinking stops without an ending mark)
+/// although it ended normally.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct StepSummary {
+    text_chars: usize,
+    thinking_chars: usize,
+    tool_calls: usize,
+    ends_mid_sentence: bool,
+}
+
+impl StepSummary {
+    fn of(blocks: &[ContentBlock]) -> Self {
+        let mut s = Self::default();
+        let mut last_words: Option<&str> = None;
+        for b in blocks {
+            match b {
+                ContentBlock::Text { text } => {
+                    s.text_chars += text.chars().count();
+                    last_words = Some(text);
+                }
+                ContentBlock::Thinking { text, .. } => {
+                    s.thinking_chars += text.chars().count();
+                    last_words = Some(text);
+                }
+                ContentBlock::ToolUse { .. } => {
+                    s.tool_calls += 1;
+                    last_words = None;
+                }
+                _ => {}
+            }
+        }
+        s.ends_mid_sentence = last_words.is_some_and(|t| {
+            let t = t.trim_end();
+            !t.is_empty()
+                && !t.ends_with([
+                    '.', '!', '?', ':', ';', ')', ']', '}', '"', '\'', '”', '’', '*', '`', '>',
+                    '|', '…',
+                ])
+        });
+        s
+    }
+}
+
 /// The tool loop's context management state for one reply.
 struct ContextState {
     budget: Budget,
@@ -240,7 +330,9 @@ struct ContextState {
     /// Steps cut off because the model repeated itself.
     repeats: u32,
     /// A note for the model, added to the next request only.
-    nudge: Option<&'static str>,
+    nudge: Option<String>,
+    /// The reply was already nudged to carry on with its unfinished task list (Phase 34).
+    continued: bool,
 }
 
 impl ContextState {
@@ -1539,6 +1631,7 @@ impl ChatService {
             overflow_retried: false,
             repeats: 0,
             nudge: None,
+            continued: false,
         };
         let max_steps = setup.settings.tools.max_steps;
         let mut steps = 0u32;
@@ -1625,7 +1718,7 @@ impl ChatService {
                     if ctx.repeats > MAX_REPEATS {
                         return Ok(Outcome::Repeating);
                     }
-                    ctx.nudge = Some(REPEAT_NUDGE);
+                    ctx.nudge = Some(REPEAT_NUDGE.to_owned());
                 }
                 // Anthropic proxies that don't know context editing: send without it.
                 Outcome::Failed(e) if setup.server_clearing && e.contains("context_management") => {
@@ -1674,6 +1767,28 @@ impl ChatService {
                 }
                 Outcome::Finished(StopReason::ToolUse) => {
                     return Ok(Outcome::Finished(StopReason::EndTurn));
+                }
+                // The model ended while its own task list still has open steps, without
+                // asking anything ("Let me check …, then write the files."): once per reply,
+                // tell it so and let it go on. A waiting note goes out next anyway.
+                Outcome::Finished(StopReason::EndTurn)
+                    if !ctx.continued
+                        && steps < max_steps
+                        && !reply.ends_with_question()
+                        && !lock(&self.pending_notes).contains_key(cid) =>
+                {
+                    let list = self.store.task_list(cid).await.unwrap_or_default();
+                    let Some(nudge) = continue_nudge(&list) else {
+                        return Ok(Outcome::Finished(StopReason::EndTurn));
+                    };
+                    let (done, all) = list.progress();
+                    tracing::info!(
+                        conversation = %cid, done, all,
+                        "the reply ended with an unfinished task list; nudged once to go on"
+                    );
+                    ctx.continued = true;
+                    steps += 1;
+                    ctx.nudge = Some(nudge);
                 }
                 other => return Ok(other),
             }
@@ -2230,6 +2345,8 @@ impl ChatService {
         cancelled: &mut watch::Receiver<bool>,
     ) -> Result<Outcome, AgentError> {
         let step_start = reply.blocks.len();
+        let started = Instant::now();
+        let max_tokens = request.max_tokens;
         let mut stream = tokio::select! {
             s = setup.provider.stream(request) => match s {
                 Ok(s) => s,
@@ -2290,6 +2407,20 @@ impl ChatService {
             }
         };
         self.flush(cid, reply);
+        // Why the request ended, for `dev.log` (Phase 34): counts only, no content.
+        let step = StepSummary::of(reply.blocks.get(step_start..).unwrap_or_default());
+        tracing::info!(
+            conversation = %cid,
+            ended = %outcome_label(&outcome),
+            secs = format!("{:.1}", started.elapsed().as_secs_f64()),
+            output_tokens = reply.usage_step.map_or(0, |u| u.output_tokens),
+            max_tokens = max_tokens.unwrap_or(0),
+            text_chars = step.text_chars,
+            thinking_chars = step.thinking_chars,
+            tool_calls = step.tool_calls,
+            ends_mid_sentence = step.ends_mid_sentence,
+            "model request ended"
+        );
         Ok(outcome)
     }
 
@@ -4069,6 +4200,24 @@ fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
 }
 
 impl ReplyBuilder {
+    /// Whether the reply's last words are a question to the user (then it isn't nudged to go
+    /// on with its task list).
+    fn ends_with_question(&self) -> bool {
+        let pending = self.pending_text.trim();
+        let last = if pending.is_empty() {
+            self.blocks.iter().rev().find_map(|b| match b {
+                ContentBlock::Text { text } if !text.trim().is_empty() => Some(text.trim()),
+                _ => None,
+            })
+        } else {
+            Some(pending)
+        };
+        last.is_some_and(|t| {
+            t.trim_end_matches(['*', '_', '`', ')', '"', '”', '\'', ' '])
+                .ends_with('?')
+        })
+    }
+
     /// Whether the text or thinking being written has turned into the same words over and
     /// over (checked every 1,000 characters).
     fn repeating(&mut self) -> bool {
@@ -5614,6 +5763,137 @@ pub(crate) mod tests {
                 .iter()
                 .any(|e| matches!(e, StreamEvent::NoteSentAfter { .. }))
         );
+    }
+
+    // ---- Going on with an unfinished task list (Phase 34) ----------------------------
+
+    async fn set_tasks(f: &Fixture, items: &[(&str, TaskStatus)]) {
+        let items: Vec<oxide_core::TaskItem> = items
+            .iter()
+            .map(|(title, status)| oxide_core::TaskItem {
+                title: (*title).into(),
+                status: *status,
+            })
+            .collect();
+        f.store
+            .set_task_list(&f.chat.id, &items)
+            .await
+            .expect("sets");
+    }
+
+    async fn run_to_end(f: &Fixture) -> Message {
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_for(|_| !dones(f).is_empty()).await;
+        saved(f)
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_stops_with_open_steps_is_nudged_once() {
+        let f = note_fixture(
+            vec![
+                turn(
+                    vec![text("Let me check the entrypoint, then write the files.")],
+                    StopReason::EndTurn,
+                ),
+                turn(vec![text("Still checking.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        set_tasks(
+            &f,
+            &[
+                ("Check tags", TaskStatus::Done),
+                ("Write compose", TaskStatus::InProgress),
+                ("Start it", TaskStatus::Pending),
+            ],
+        )
+        .await;
+        let m = run_to_end(&f).await;
+        let reqs = f.fake.requests();
+        // Nudged once: the second ending (still with open steps) ends the reply.
+        assert_eq!(reqs.len(), 2);
+        let last = reqs[1].messages.last().expect("a message");
+        assert_eq!(last.role, Role::User);
+        let said = plain_text(&last.content);
+        assert!(
+            said.contains("task list still has unfinished steps"),
+            "{said}"
+        );
+        assert!(said.contains("2. Write compose (in progress)"), "{said}");
+        assert!(said.contains("3. Start it (not started)"), "{said}");
+        assert!(!said.contains("Check tags"), "{said}");
+        let text = plain_text(&m.content);
+        assert!(text.contains("write the files") && text.contains("Still checking."));
+        assert_eq!(m.stop_reason, Some(StopReason::EndTurn));
+    }
+
+    #[tokio::test]
+    async fn a_question_a_finished_list_or_no_list_ends_the_reply() {
+        for (words, tasks) in [
+            (
+                "Which port should I use?",
+                vec![("Ask", TaskStatus::Pending)],
+            ),
+            ("All done.", vec![("Do it", TaskStatus::Done)]),
+            ("Here you go.", vec![]),
+        ] {
+            let f = note_fixture(vec![turn(vec![text(words)], StopReason::EndTurn)], None).await;
+            set_tasks(&f, &tasks).await;
+            run_to_end(&f).await;
+            assert_eq!(f.fake.requests().len(), 1, "{words}");
+        }
+    }
+
+    #[test]
+    fn steps_are_counted_and_cut_off_words_are_noticed() {
+        let thinking = |t: &str| ContentBlock::Thinking {
+            text: t.into(),
+            signature: None,
+            duration_ms: None,
+        };
+        let s = StepSummary::of(&[
+            thinking("Plan it."),
+            ContentBlock::text("Bind mounts work. Let me check, then write the files."),
+        ]);
+        assert_eq!(s.thinking_chars, 8);
+        assert!(s.text_chars > 10 && !s.ends_mid_sentence);
+        // The first Joomla run: thinking that stops in the middle of a word.
+        let s = StepSummary::of(&[thinking("Also for the DB: `MY")]);
+        assert!(s.ends_mid_sentence);
+        assert_eq!(StepSummary::of(&[]), StepSummary::default());
+        assert_eq!(
+            outcome_label(&Outcome::Finished(StopReason::EndTurn)),
+            "endTurn"
+        );
+        assert_eq!(
+            outcome_label(&Outcome::Finished(StopReason::MaxTokens)),
+            "maxTokens"
+        );
+        assert_eq!(outcome_label(&Outcome::Stopped), "stopped");
+    }
+
+    #[test]
+    fn the_continue_nudge_names_open_steps_only() {
+        let list = |items: Vec<(&str, TaskStatus)>| oxide_core::TaskList {
+            conversation_id: "c".into(),
+            items: items
+                .into_iter()
+                .map(|(t, s)| oxide_core::TaskItem {
+                    title: t.into(),
+                    status: s,
+                })
+                .collect(),
+            updated_at: 0,
+        };
+        assert_eq!(continue_nudge(&list(vec![])), None);
+        assert_eq!(continue_nudge(&list(vec![("a", TaskStatus::Done)])), None);
+        let many: Vec<(&str, TaskStatus)> = (0..12).map(|_| ("x", TaskStatus::Pending)).collect();
+        let n = continue_nudge(&list(many)).expect("open steps");
+        assert_eq!(n.matches("(not started)").count(), NUDGE_MAX_STEPS);
     }
 
     // ---- The tool loop ----------------------------------------------------------------

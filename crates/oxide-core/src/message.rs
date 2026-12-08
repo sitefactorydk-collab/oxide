@@ -172,8 +172,11 @@ impl ContentBlock {
     }
 }
 
-/// How models are told a [`ContentBlock::UserNote`] came in while they worked.
-pub const NOTE_PREFIX: &str = "[The user added this while you were working:]";
+/// How models are told a [`ContentBlock::UserNote`] came in while they worked. It says the
+/// note outranks the model's own plan (Phase 34: a model acknowledged "stop checking" and
+/// went on checking "one quick step" more).
+pub const NOTE_PREFIX: &str =
+    "[A note from the user, written while you were working. It overrides your plan:]";
 
 /// `content` with each [`ContentBlock::UserNote`] replaced by what a model reads: its text
 /// (after [`NOTE_PREFIX`]), then its files. Other blocks are unchanged.

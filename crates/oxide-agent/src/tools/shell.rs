@@ -119,11 +119,7 @@ pub async fn run_command(
         ));
     }
     let script = if shell.is_powershell() {
-        // UTF-8 output instead of the console's code page.
-        format!(
-            "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = \
-             [System.Text.Encoding]::UTF8; {command}"
-        )
+        powershell_script(&command)
     } else {
         command.clone()
     };
@@ -156,15 +152,31 @@ pub async fn run_command(
     .await;
     let secs = started.elapsed().as_secs_f32();
     match waited {
-        Ok((stdout, stderr, status)) => {
+        Ok((mut stdout, stderr, status)) => {
             let status = status.map_err(|e| format!("The command failed: {e}"))?;
-            let code = status.code();
-            // PowerShell ends with 0 when only cmdlets failed (non-terminating errors, e.g.
-            // a `Move-Item` whose file is gone): the errors on stderr still mean it failed.
-            let errors =
-                shell.is_powershell() && code == Some(0) && powershell_reported_errors(&stderr);
-            let text = format_result(&command, &cwd, code, &stdout, &stderr, secs, false, errors);
-            Ok((text, code != Some(0) || errors))
+            let outcome = if shell.is_powershell() {
+                let st = take_status(&mut stdout);
+                powershell_outcome(status.code(), st, &stdout, &stderr)
+            } else {
+                Outcome {
+                    code: status.code(),
+                    failed: status.code() != Some(0),
+                    errors: false,
+                    stdout,
+                    stderr,
+                }
+            };
+            let text = format_result(
+                &command,
+                &cwd,
+                outcome.code,
+                &outcome.stdout,
+                &outcome.stderr,
+                secs,
+                false,
+                outcome.errors,
+            );
+            Ok((text, outcome.failed))
         }
         Err(_) => {
             kill_tree(pid).await;
@@ -183,6 +195,181 @@ pub async fn run_command(
             ))
         }
     }
+}
+
+/// Starts the status line PowerShell runs print last (see [`powershell_script`]).
+const STATUS_MARK: &str = "<<oxide-status ";
+
+/// The script PowerShell runs: UTF-8 output instead of the console's code page, the command,
+/// then (on a line of its own, so a trailing comment can't hide it) one status line with `$?`
+/// after the command and `$LASTEXITCODE`, the last native program's exit code. A command that
+/// calls `exit` never prints it, and its own code is used.
+fn powershell_script(command: &str) -> String {
+    format!(
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; $OutputEncoding = \
+         [System.Text.Encoding]::UTF8; {command}\n$__oxideOk = $?; [Console]::Out.WriteLine(\
+         \"{STATUS_MARK}ok=$__oxideOk native=$global:LASTEXITCODE>>\")"
+    )
+}
+
+/// What the status line said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct PsStatus {
+    /// `$?` right after the command.
+    ok: bool,
+    /// The last native program's exit code (none when no program ran).
+    native: Option<i32>,
+}
+
+/// Removes the status line from the end of `stdout` and reads it.
+fn take_status(stdout: &mut Vec<u8>) -> Option<PsStatus> {
+    let text = String::from_utf8_lossy(stdout).into_owned();
+    let at = text.rfind(STATUS_MARK)?;
+    let rest = text[at + STATUS_MARK.len()..].trim_end();
+    let rest = rest.strip_suffix(">>")?;
+    let mut ok = None;
+    let mut native = None;
+    for part in rest.split_whitespace() {
+        if let Some(v) = part.strip_prefix("ok=") {
+            ok = Some(v.eq_ignore_ascii_case("true"));
+        } else if let Some(v) = part.strip_prefix("native=") {
+            native = v.parse().ok();
+        }
+    }
+    let ok = ok?;
+    let keep = text[..at].trim_end_matches(['\r', '\n']).len();
+    *stdout = text.as_bytes()[..keep].to_vec();
+    Some(PsStatus { ok, native })
+}
+
+/// How a run ended, as the model is told.
+struct Outcome {
+    code: Option<i32>,
+    failed: bool,
+    /// PowerShell printed error records that make an otherwise clean run count as failed.
+    errors: bool,
+    stdout: Vec<u8>,
+    stderr: Vec<u8>,
+}
+
+/// A PowerShell run's outcome (Phase 34). Windows PowerShell 5.1 turns every line a native
+/// program writes to stderr into an error record (`NativeCommandError`) once stderr is
+/// redirected (`docker compose up -d 2>&1 | …`), which sets `$?` to false and the exit code
+/// to 1 although the program succeeded. With the status line:
+/// - `$?` false: a failure, unless the only error records are native stderr and the last
+///   native program ended with 0 (then those records are cleaned up into plain lines);
+/// - `$?` true: failed only when cmdlets reported errors (as before Phase 34);
+/// - no status line (the command called `exit`, or output was cut): PowerShell's own code.
+fn powershell_outcome(
+    code: Option<i32>,
+    status: Option<PsStatus>,
+    stdout: &[u8],
+    stderr: &[u8],
+) -> Outcome {
+    let err_text = String::from_utf8_lossy(stderr);
+    let native_only = only_native_records(&err_text);
+    let stdout = drop_remote_exception_lines(stdout);
+    let Some(st) = status else {
+        // PowerShell ends with 0 when only cmdlets failed (non-terminating errors, e.g.
+        // a `Move-Item` whose file is gone): the errors on stderr still mean it failed.
+        let errors = code == Some(0) && powershell_reported_errors(stderr);
+        return Outcome {
+            code,
+            failed: code != Some(0) || errors,
+            errors,
+            stdout,
+            stderr: stderr.to_vec(),
+        };
+    };
+    let cleaned = if native_only {
+        clean_native_records(&err_text).into_bytes()
+    } else {
+        stderr.to_vec()
+    };
+    if !st.ok {
+        let clean_run = native_only && st.native.unwrap_or(0) == 0;
+        return Outcome {
+            code: Some(if clean_run {
+                0
+            } else {
+                st.native.filter(|n| *n != 0).unwrap_or(1)
+            }),
+            failed: !clean_run,
+            errors: false,
+            stdout,
+            stderr: cleaned,
+        };
+    }
+    let cmdlet_errors = !native_only && powershell_reported_errors(stderr);
+    Outcome {
+        code: Some(0),
+        failed: cmdlet_errors,
+        errors: cmdlet_errors,
+        stdout,
+        stderr: cleaned,
+    }
+}
+
+/// Whether every error record in Windows PowerShell's full view came from a native program's
+/// stderr (`FullyQualifiedErrorId : NativeCommandError`), and there is at least one.
+fn only_native_records(stderr: &str) -> bool {
+    let clean = strip_ansi(stderr);
+    let mut ids = clean
+        .lines()
+        .filter_map(|l| {
+            l.split_once("FullyQualifiedErrorId :")
+                .map(|(_, id)| id.trim())
+        })
+        .peekable();
+    ids.peek().is_some() && ids.all(|id| id == "NativeCommandError")
+}
+
+/// Native stderr wrapped as error records, back as the program's own lines: `docker : text`
+/// followed by `At line:…` and `+ …` lines becomes `text`; the empty records PowerShell
+/// prints as `System.Management.Automation.RemoteException` are dropped.
+fn clean_native_records(stderr: &str) -> String {
+    let lines: Vec<&str> = stderr.lines().collect();
+    let mut out: Vec<&str> = Vec::with_capacity(lines.len());
+    let mut i = 0;
+    while i < lines.len() {
+        let line = lines[i];
+        let next_is_position = lines
+            .get(i + 1)
+            .is_some_and(|n| n.trim_start().starts_with("At ") && n.contains(" char:"));
+        if next_is_position && let Some((_, text)) = line.split_once(" : ") {
+            out.push(text);
+            i += 2;
+            while lines
+                .get(i)
+                .is_some_and(|l| l.trim_start().starts_with('+'))
+            {
+                i += 1;
+            }
+            if lines.get(i).is_some_and(|l| l.trim().is_empty()) {
+                i += 1;
+            }
+            continue;
+        }
+        if line.trim() != "System.Management.Automation.RemoteException" {
+            out.push(line);
+        }
+        i += 1;
+    }
+    out.join("\n")
+}
+
+/// `stdout` without the `System.Management.Automation.RemoteException` lines Windows
+/// PowerShell prints for empty native stderr lines piped on (`2>&1 | Select-String …`).
+fn drop_remote_exception_lines(stdout: &[u8]) -> Vec<u8> {
+    let text = String::from_utf8_lossy(stdout);
+    if !text.contains("System.Management.Automation.RemoteException") {
+        return stdout.to_vec();
+    }
+    text.lines()
+        .filter(|l| l.trim() != "System.Management.Automation.RemoteException")
+        .collect::<Vec<_>>()
+        .join("\n")
+        .into_bytes()
 }
 
 /// `current_dir` with `\\?\` paths can confuse PowerShell; use the plain form.
@@ -605,5 +792,176 @@ mod windows_tests {
         .await
         .expect("runs");
         assert!(!failed, "{out}");
+    }
+
+    /// Phase 34: a native program's stderr, redirected, isn't a failure in either
+    /// PowerShell (Windows PowerShell 5.1 turns it into `NativeCommandError` records); its
+    /// own exit code is what counts.
+    #[tokio::test]
+    async fn native_stderr_is_not_a_failure_but_its_exit_code_is() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let sb = Sandbox::from_folders(
+            &[ChatFolder {
+                path: tmp.path().to_string_lossy().into_owned(),
+                name: "work".into(),
+                added_at: 0,
+                from_project: false,
+            }],
+            false,
+        );
+        let sh = Shell::detect();
+        let (out, failed) = run_command(
+            &sb,
+            &sh,
+            &json!({"command": "cmd /c \"echo progress 1>&2\" 2>&1 | Select-Object -Last 3"}),
+            Duration::from_secs(60),
+        )
+        .await
+        .expect("runs");
+        assert!(!failed, "{out}");
+        assert!(
+            out.contains("Exit code 0") && out.contains("progress"),
+            "{out}"
+        );
+        assert!(!out.contains("NativeCommandError"), "{out}");
+        assert!(!out.contains(STATUS_MARK), "{out}");
+        let (out, failed) = run_command(
+            &sb,
+            &sh,
+            &json!({"command": "cmd /c \"echo broken 1>&2 & exit 3\" 2>&1"}),
+            Duration::from_secs(60),
+        )
+        .await
+        .expect("runs");
+        assert!(failed && out.contains("Exit code 3"), "{out}");
+        // A native success after a failed cmdlet still counts as failed.
+        let (out, failed) = run_command(
+            &sb,
+            &sh,
+            &json!({"command": "Get-Item nope.txt\ncmd /c echo fine"}),
+            Duration::from_secs(60),
+        )
+        .await
+        .expect("runs");
+        assert!(failed && out.contains("fine"), "{out}");
+    }
+}
+
+/// The PowerShell outcome rules (Phase 34), with Windows PowerShell 5.1's real output.
+#[cfg(test)]
+mod outcome_tests {
+    use super::*;
+
+    /// `docker compose up -d 2>&1 | Select-Object -Last 3` in Windows PowerShell 5.1.
+    const DOCKER_51: &str = "docker : ========================================================================\r\n\
+At line:1 char:181\r\n\
++ ... {.State}} {{.Status}} {{.Ports}}\"; docker logs j6website 2>&1 | Selec ...\r\n\
++                                        ~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n\
+    + CategoryInfo          : NotSpecified: (===============...===============:String) [], RemoteException\r\n\
+    + FullyQualifiedErrorId : NativeCommandError\r\n\
+ \r\n\
+Ensuring Joomla database is present\r\n\
+MySQL Database Created\r\n\
+[INFO] Copying Joomla into /var/www/html.\r\n";
+
+    const MOVE_ITEM_51: &str = "Move-Item : Cannot find path 'C:\\w\\nope.txt' because it does not exist.\r\n\
+At line:1 char:1\r\n\
++ Move-Item nope.txt elsewhere.txt\r\n\
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~\r\n\
+    + CategoryInfo          : ObjectNotFound: (C:\\w\\nope.txt:String) [Move-Item], ItemNotFoundException\r\n\
+    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.MoveItemCommand\r\n";
+
+    fn status(ok: bool, native: Option<i32>) -> Option<PsStatus> {
+        Some(PsStatus { ok, native })
+    }
+
+    fn text(b: &[u8]) -> String {
+        String::from_utf8_lossy(b).into_owned()
+    }
+
+    #[test]
+    fn the_status_line_is_read_and_removed() {
+        let mut out = b"hello\r\n<<oxide-status ok=False native=0>>\r\n".to_vec();
+        assert_eq!(take_status(&mut out), status(false, Some(0)));
+        assert_eq!(text(&out), "hello");
+        // No native program ran: `$LASTEXITCODE` is empty.
+        let mut out = b"<<oxide-status ok=True native=>>\n".to_vec();
+        assert_eq!(take_status(&mut out), status(true, None));
+        assert!(out.is_empty());
+        // `exit 4` never prints it.
+        let mut out = b"partial output".to_vec();
+        assert_eq!(take_status(&mut out), None);
+        assert_eq!(text(&out), "partial output");
+        // The script runs the command, then the status line on a line of its own.
+        let script = powershell_script("docker ps # list");
+        assert!(
+            script.contains("docker ps # list\n$__oxideOk = $?;"),
+            "{script}"
+        );
+        assert!(script.contains(STATUS_MARK), "{script}");
+    }
+
+    #[test]
+    fn native_stderr_from_a_successful_program_is_cleaned_up() {
+        let o = powershell_outcome(Some(0), status(false, Some(0)), b"", DOCKER_51.as_bytes());
+        assert!(!o.failed && !o.errors);
+        assert_eq!(o.code, Some(0));
+        let err = text(&o.stderr);
+        assert!(err.starts_with("========"), "{err}");
+        assert!(err.contains("Ensuring Joomla database is present"), "{err}");
+        assert!(
+            !err.contains("CategoryInfo") && !err.contains("At line:"),
+            "{err}"
+        );
+        // The same records after a later statement that worked.
+        let o = powershell_outcome(Some(0), status(true, Some(0)), b"", DOCKER_51.as_bytes());
+        assert!(!o.failed);
+    }
+
+    #[test]
+    fn a_failing_program_keeps_its_exit_code() {
+        let o = powershell_outcome(Some(0), status(false, Some(125)), b"", DOCKER_51.as_bytes());
+        assert!(o.failed);
+        assert_eq!(o.code, Some(125));
+        let o = powershell_outcome(Some(0), status(false, Some(3)), b"", b"");
+        assert!(o.failed);
+        assert_eq!(o.code, Some(3));
+    }
+
+    #[test]
+    fn cmdlet_errors_still_count() {
+        // The last statement failed.
+        let o = powershell_outcome(Some(0), status(false, None), b"", MOVE_ITEM_51.as_bytes());
+        assert!(o.failed);
+        assert_eq!(o.code, Some(1));
+        assert!(text(&o.stderr).contains("CategoryInfo"));
+        // A later statement worked: still failed, as before Phase 34.
+        let o = powershell_outcome(Some(0), status(true, None), b"", MOVE_ITEM_51.as_bytes());
+        assert!(o.failed && o.errors);
+        assert_eq!(o.code, Some(0));
+        // Native records next to a cmdlet's: not only native, so failed.
+        let both = format!("{DOCKER_51}{MOVE_ITEM_51}");
+        let o = powershell_outcome(Some(0), status(false, Some(0)), b"", both.as_bytes());
+        assert!(o.failed);
+    }
+
+    #[test]
+    fn without_a_status_line_powershell_decides_as_before() {
+        let o = powershell_outcome(Some(4), None, b"", b"");
+        assert!(o.failed);
+        assert_eq!(o.code, Some(4));
+        let o = powershell_outcome(Some(0), None, b"", MOVE_ITEM_51.as_bytes());
+        assert!(o.failed && o.errors);
+        let o = powershell_outcome(Some(0), None, b"ok", b"");
+        assert!(!o.failed);
+    }
+
+    #[test]
+    fn remote_exception_lines_are_dropped_from_stdout() {
+        let out = drop_remote_exception_lines(
+            b"9828\r\nSystem.Management.Automation.RemoteException\r\nChecking system requirements...OK",
+        );
+        assert_eq!(text(&out), "9828\nChecking system requirements...OK");
+        assert_eq!(drop_remote_exception_lines(b"plain"), b"plain".to_vec());
     }
 }

@@ -618,8 +618,11 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
     if ctx.user_notes {
         s.push_str(&format!(
             "\n\nThe user may add notes while you work; they reach you between steps, starting \
-             with “{}”. Take a note into account from the moment you read it, and say briefly \
-             how it changes what you're doing.",
+             with “{}”. A note is the user's direct instruction and takes precedence over your \
+             own plan from the moment you read it. If it tells you to stop, skip or not do \
+             something, stop that line of work at once: no “one last check” or “quick \
+             verification”, and no other route to the same thing. Say briefly how the note \
+             changes what you're doing, then do what it asks.",
             oxide_core::message::NOTE_PREFIX
         ));
     }
@@ -792,6 +795,20 @@ mod tests {
         });
         assert!(run.contains("scheduled run of the user's task “Morning brief”"));
         assert!(run.contains("don't ask any"));
+    }
+
+    #[test]
+    fn notes_from_the_user_outrank_the_plan() {
+        let off = system_prompt(&PromptContext::default());
+        assert!(!off.contains(oxide_core::message::NOTE_PREFIX));
+        let on = system_prompt(&PromptContext {
+            user_notes: true,
+            ..Default::default()
+        });
+        assert!(on.contains(oxide_core::message::NOTE_PREFIX), "{on}");
+        assert!(on.contains("takes precedence over your own plan"), "{on}");
+        assert!(on.contains("stop that line of work at once"), "{on}");
+        assert!(oxide_core::message::NOTE_PREFIX.contains("overrides your plan"));
     }
 
     #[test]

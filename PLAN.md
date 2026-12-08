@@ -874,6 +874,18 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 
 **Exit:** on Windows, link a folder to a project; a new chat and an older chat in the project both list it (chips and session panel, marked as from the project) and a model can list and read its files; unlink it on the project page and both chats lose it; move a chat out of the project and it loses the folder; a chat's own folders keep working beside the project's.
 
+### Phase 34 — Agent robustness from the Joomla test
+**Goal:** fix what the user's first real agentic test showed (2026-12-08: setting up a Joomla 6 Docker environment in a project folder with Strata `swift-iq2_xs`). The model did the work well, but (1) its first reply ended with "Let me check the entrypoint, then write the files." and 5 of its 6 task-list steps open, (2) it acknowledged the user's note "you don't need to log in" and went on checking "one quick step" more, until a second note, (3) Windows PowerShell 5.1 reported successful `docker` commands as failed (exit 1, `NativeCommandError` records) because Docker writes progress to stderr, and (4) the log couldn't say why a request ended (its last thinking stopped mid-word with a normal end of turn).
+
+**Tasks:**
+- **Notes outrank the plan:** `NOTE_PREFIX` says the note is from the user and overrides the plan; the system prompt's notes paragraph says a note is the user's direct instruction, takes precedence over the model's own plan, and "stop / skip / don't" means stop that line of work at once (no "one last check", no other route to the same thing).
+- **Real exit codes in PowerShell:** the script ends with a status line (`$?` after the command and `$LASTEXITCODE`), removed from the output. `$?` false with only native stderr records and a native exit code of 0 is a success, and those records become the program's plain lines again (`docker : text` + `At line…` + `+ …` → `text`; `System.Management.Automation.RemoteException` lines dropped). A failing program keeps its own exit code; cmdlet errors still count as before; a command that calls `exit` (no status line) is judged by PowerShell's code as before.
+- **One nudge to go on:** when a step ends the turn while the chat's task list still has steps that aren't done, the reply's last words aren't a question, no note is waiting and steps are left, Oxide adds one note from Oxide (the open steps, up to 8, with their states) and lets the model go on; once per reply.
+- **Why each request ended:** `dev.log` gets one info line per model request in a chat (`model request ended`: how it ended, seconds, output tokens, max tokens, text/thinking characters, tool calls, `ends_mid_sentence`), counts only; the OpenAI-compatible client logs an unknown `finish_reason` at info (others at debug).
+- **Tests:** notes in the system prompt; the status line, the outcome rules with Windows PowerShell 5.1's real output, `RemoteException` lines; a Windows test with a native program's redirected stderr (exit 0 and exit 3) and a failed cmdlet before a native success; the nudge (once, open steps named, not after a question, a finished list or no list); the step summary and labels.
+
+**Exit:** on Windows, in a chat with a shared folder and shell commands on: `docker compose version 2>&1 | Select-Object -Last 3` shows as succeeded with plain output; `cmd /c exit 3` fails with exit code 3; a local model that ends a reply with open task-list steps carries on once by itself; a note "stop doing X" stops X at once; `dev.log` has a `model request ended` line for each step.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

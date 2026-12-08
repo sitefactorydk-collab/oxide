@@ -644,7 +644,16 @@ impl Decoder for OpenAiDecoder {
             }
         }
         if let Some(r) = choice["finish_reason"].as_str() {
-            self.stop = Some(finish_reason(r));
+            let reason = finish_reason(r);
+            if reason == StopReason::Other {
+                tracing::info!(
+                    finish_reason = r,
+                    "the server ended with an unknown finish reason"
+                );
+            } else {
+                tracing::debug!(finish_reason = r, "the server's finish reason");
+            }
+            self.stop = Some(reason);
         }
         false
     }
