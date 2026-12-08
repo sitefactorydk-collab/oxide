@@ -406,6 +406,11 @@ fn roots(dirs: &DataDirs) -> Vec<PathBuf> {
 /// Removes everything inside Oxide's folders (they stay, empty). What couldn't be removed
 /// (a file another program holds open) is listed in [`PENDING_DELETE_FILE`] and returned.
 /// Run with nothing open: the database must be closed first.
+/// How often [`wipe_folders`] tries again what it couldn't remove, and how long it waits
+/// between tries.
+const WIPE_RETRIES: u32 = 20;
+const WIPE_RETRY_PAUSE: std::time::Duration = std::time::Duration::from_millis(100);
+
 pub fn wipe_folders(dirs: &DataDirs) -> Vec<String> {
     let mut left: Vec<PathBuf> = Vec::new();
     for root in roots(dirs) {
@@ -417,11 +422,23 @@ pub fn wipe_folders(dirs: &DataDirs) -> Vec<String> {
             if path.file_name().and_then(|n| n.to_str()) == Some(PENDING_DELETE_FILE) {
                 continue;
             }
-            if let Err(err) = remove_path(&path) {
-                tracing::warn!("couldn't remove {}: {err}", path.display());
+            if remove_path(&path).is_err() {
                 left.push(path);
             }
         }
+    }
+    // Windows can hold a file a moment after its last handle closed (the database right
+    // after the pool closes, or a virus scanner reading it): try again for up to ~2 s
+    // before leaving it for the next start (CI on Windows, 2026-12-08).
+    for _ in 0..WIPE_RETRIES {
+        if left.is_empty() {
+            break;
+        }
+        std::thread::sleep(WIPE_RETRY_PAUSE);
+        left.retain(|p| p.exists() && remove_path(p).is_err());
+    }
+    for p in &left {
+        tracing::warn!("couldn't remove {}", p.display());
     }
     let marker = dirs.data.join(PENDING_DELETE_FILE);
     if left.is_empty() {
