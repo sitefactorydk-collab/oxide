@@ -95,10 +95,11 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Markdown with tables, maths (KaTeX) and highlighted code.
 - Voice dictation through an OpenAI-compatible speech-to-text endpoint.
 - Context management: a context meter, and automatic compaction of long chats and long agentic replies.
-- Add something while Oxide works: type while a reply runs and press Enter. The note waits (edit or remove it), then the model reads it after its current step, or it goes out as the next message when the reply ends first.
+- Add something while Oxide works: type while a reply runs and press Enter. The note waits (edit or remove it), then the model reads it after its current step, or it goes out as the next message when the reply ends first. A note outranks the model's own plan: "stop doing that" stops it.
 
 **Projects and memory**
 - Projects with their own instructions, knowledge files and chats. Large knowledge is searched (SQLite FTS5) instead of sent in full.
+- Folders linked to a project: every chat in it, old and new, can work with their files, without sharing them chat by chat. Unlink one on the project page and it's gone from all of them.
 - Optional memory across chats, which you can view and edit.
 
 **Artifacts**
@@ -117,8 +118,8 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 **Agentic work**
 - Folders you share with a chat, with file tools confined to them.
 - Edit blocks: models change existing files (and artifacts, and apps in the builder) by replacing exact passages, so only those parts change, with a red/green diff in the chat. A whole-file rewrite is the fallback.
-- A task list, and a session panel showing progress and what the chat used.
-- Managed Python (`uv`, installed on first use), shell commands (off by default), and a Docker sandbox per chat.
+- A task list, and a session panel showing progress and what the chat used. A reply that stops while its task list still has open steps is nudged once to carry on.
+- Managed Python (`uv`, installed on first use), shell commands (off by default), and a Docker sandbox per chat. In Windows PowerShell, a program's own exit code decides success, so tools like Docker that print progress to stderr aren't reported as failed.
 - A browser agent (Browser-Use) and a Chrome extension that lets Oxide act in your own browser. The tabs Oxide opens close when its reply ends (Settings → Capabilities → Chrome); your own tabs stay. Cookie and consent banners are hidden while Oxide works in a page (add your own rules in the extension's popup), and a link it can't click is opened by its address.
 - Computer use: screenshots, mouse and keyboard, with a visible stop bar and Ctrl+Alt+Esc. Windows only for now.
 - Scheduled tasks that run while Oxide sits in the tray.
