@@ -1,12 +1,13 @@
 //! The tool loop: approvals, what a chat used, web search settings.
 
 use oxide_core::{
-    ApprovalDecision, SearchKeyKind, ToolApprovalRequest, ToolUsage, WebSearchKeys,
-    WebSearchSettings, WebSearchTest,
+    ApprovalDecision, GrantLevel, GrantState, SearchKeyKind, ToolApprovalRequest, ToolChecks,
+    ToolGrant, ToolGrantInfo, ToolUsage, WebSearchKeys, WebSearchSettings, WebSearchTest,
 };
+use oxide_store::GrantScope;
 use tauri::State;
 
-use crate::error::CmdResult;
+use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
 /// Answers a tool call that waits for approval. Returns whether it was still waiting.
@@ -65,6 +66,83 @@ pub async fn revoke_chat_tool_grant(
         .revoke_chat_tools(&conversation_id, tool_key.as_deref())
         .await?;
     Ok(state.store.chat_tool_grants(&conversation_id).await?)
+}
+
+/// Tool Checks (Phase 35): every tool the chat used, grouped by connector, with how each is
+/// handled now and what is allowed on which level.
+#[tauri::command]
+#[specta::specta]
+pub async fn tool_checks(
+    state: State<'_, AppState>,
+    conversation_id: String,
+) -> CmdResult<ToolChecks> {
+    Ok(state.chat.tool_checks(&conversation_id).await?)
+}
+
+/// One tool's states for this chat, its project and everywhere, its connector's, what applies
+/// now, and why no grant can change it (if so).
+#[tauri::command]
+#[specta::specta]
+pub async fn tool_grant_state(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    tool_key: String,
+) -> CmdResult<ToolGrantInfo> {
+    Ok(state
+        .chat
+        .tool_grant_state(&conversation_id, &tool_key)
+        .await?)
+}
+
+/// Sets a tool (`server/tool`, `builtin/<name>`) or connector (`server/*`) to Allowed or Ask on
+/// one level, or clears it (`toolState` null). `Chat` needs `conversationId`; `Project` takes
+/// `projectId`, or the chat's project. Applies from the next tool call.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_tool_grant(
+    state: State<'_, AppState>,
+    unit: String,
+    level: GrantLevel,
+    tool_state: Option<GrantState>,
+    conversation_id: Option<String>,
+    project_id: Option<String>,
+) -> CmdResult<()> {
+    let project = match (level, project_id, conversation_id.as_deref()) {
+        (GrantLevel::Project, Some(p), _) => Some(p),
+        (GrantLevel::Project, None, Some(c)) => state.store.get_conversation(c).await?.project_id,
+        _ => None,
+    };
+    let scope = match level {
+        GrantLevel::Chat => GrantScope::Chat(
+            conversation_id
+                .as_deref()
+                .ok_or_else(|| CommandError::Invalid("which chat?".into()))?,
+        ),
+        GrantLevel::Project => GrantScope::Project(
+            project
+                .as_deref()
+                .ok_or_else(|| CommandError::Invalid("this chat isn't in a project".into()))?,
+        ),
+        GrantLevel::Everywhere => GrantScope::Everywhere,
+    };
+    Ok(state.chat.set_tool_grant(scope, &unit, tool_state).await?)
+}
+
+/// The grants saved on one level: a chat's or a project's (`id`), or everywhere's.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_tool_grants(
+    state: State<'_, AppState>,
+    level: GrantLevel,
+    id: Option<String>,
+) -> CmdResult<Vec<ToolGrant>> {
+    let need = || CommandError::Invalid("which chat or project?".into());
+    let scope = match level {
+        GrantLevel::Chat => GrantScope::Chat(id.as_deref().ok_or_else(need)?),
+        GrantLevel::Project => GrantScope::Project(id.as_deref().ok_or_else(need)?),
+        GrantLevel::Everywhere => GrantScope::Everywhere,
+    };
+    Ok(state.store.tool_grants(scope).await?)
 }
 
 /// The window's time zone, for the date and time models are told.

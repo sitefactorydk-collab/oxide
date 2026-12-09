@@ -12,6 +12,7 @@ import { useModels } from "@/features/models/queries";
 import { MODE_HINTS, MODE_LABELS } from "@/features/permissions/labels";
 import type { PermissionMode } from "@/bindings";
 import { textareaClass } from "@/features/mcp/ui";
+import { LevelGrantList } from "./GrantList";
 import {
   More,
   NumberSetting,
@@ -54,6 +55,19 @@ export function PermissionsSection() {
         <StepsField value={tools.maxSteps} onChange={(maxSteps) => set({ maxSteps })} />
       </SettingsGroup>
       <AutoModeSection />
+      <SettingsGroup
+        title="Allowed everywhere"
+        description="Tools and connectors set for every chat with the gear in a chat’s Tool Checks. A chat’s or project’s own setting beats these."
+      >
+        <SettingBlock>
+          <LevelGrantList
+            level="everywhere"
+            id={null}
+            label="Allowed everywhere"
+            empty="Nothing yet. In a chat, open the details panel and use a tool’s gear in Tool Checks."
+          />
+        </SettingBlock>
+      </SettingsGroup>
       <SettingsGroup title="Shared folders">
         <SettingBlock>
           <p className="text-sm text-fg-muted">

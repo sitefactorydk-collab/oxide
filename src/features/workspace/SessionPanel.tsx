@@ -19,7 +19,6 @@ import {
   PanelTop,
   Plug,
   Shapes,
-  ShieldCheck,
   Sparkles,
   SquareTerminal,
   X,
@@ -34,7 +33,7 @@ import { useToolSwitches } from "@/features/mcp/chatTools";
 import { useMcpServers } from "@/features/mcp/queries";
 import { EFFORT_LABELS, effectiveEffort, findModel } from "@/features/models/models";
 import { useModelLabel, useModels } from "@/features/models/queries";
-import { useChatGrants, useRevokeGrant, useToolUsage } from "@/features/tools/queries";
+import { useToolUsage } from "@/features/tools/queries";
 import { BrowserPanelSection } from "@/features/browser/BrowserPanel";
 import { useBrowserEnabled } from "@/features/browser/queries";
 import { SandboxSection } from "@/features/sandbox/SandboxPanel";
@@ -46,15 +45,15 @@ import { formatDuration } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { useUi } from "@/stores/ui";
 import { useFolderControls } from "./folders";
-import { grantLabel } from "./grants";
 import { useChatWorkspace, useSetAllowDelete, useTaskList } from "./queries";
 import { useSessionPanel } from "./store";
 import { taskProgress } from "./tasks";
+import { ToolChecks } from "./ToolChecks";
 import { jumpToToolCall } from "@/features/tools/reveal";
 
 /**
  * The session panel beside a chat: the task list ("Progress"), shared folders, what the chat
- * used, tools allowed for the chat, and its model and files.
+ * used, Tool Checks (what may run without asking), and its model and files.
  */
 export function SessionPanel({
   id,
@@ -102,7 +101,14 @@ export function SessionPanel({
         <Section title="Used in this session">
           <UsedInSession id={id} />
         </Section>
-        <Allowed id={id} />
+        <ToolChecks
+          id={id}
+          wrap={(title, aside, body) => (
+            <Section title={title} aside={aside}>
+              {body}
+            </Section>
+          )}
+        />
         <Section title="Details">
           <Details id={id} modelId={modelId} thread={thread} />
         </Section>
@@ -385,46 +391,6 @@ function UsageTime({ row, durationMs }: { row: UsageRow; durationMs: number }) {
     >
       {total}
     </span>
-  );
-}
-
-/** "Allow always for this chat" choices, each with a way to take it back. */
-function Allowed({ id }: { id: string }) {
-  const { data } = useChatGrants(id);
-  const revoke = useRevokeGrant(id);
-  const grants = data ?? [];
-  if (grants.length === 0) return null;
-  return (
-    <Section
-      title="Allowed in this chat"
-      aside={
-        <button
-          type="button"
-          onClick={() => revoke.mutate(null)}
-          className="h-7 rounded-md px-1.5 text-sm text-fg-muted hover:bg-hover hover:text-fg"
-        >
-          Revoke all
-        </button>
-      }
-    >
-      <ul aria-label="Allowed tools" className="flex flex-col gap-0.5">
-        {grants.map((g) => (
-          <li key={g} className="flex items-center gap-2 px-1 py-0.5 text-base">
-            <ShieldCheck aria-hidden className="size-4 shrink-0 text-fg-subtle" />
-            <Tooltip label={g}>
-              <span className="min-w-0 flex-1 truncate text-fg">{grantLabel(g)}</span>
-            </Tooltip>
-            <IconButton
-              size="sm"
-              label={`Ask again for ${grantLabel(g)}`}
-              onClick={() => revoke.mutate(g)}
-            >
-              <X className="size-3.5" />
-            </IconButton>
-          </li>
-        ))}
-      </ul>
-    </Section>
   );
 }
 

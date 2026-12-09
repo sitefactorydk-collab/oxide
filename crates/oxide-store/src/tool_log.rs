@@ -83,7 +83,8 @@ impl Store {
     /// Tools the user allowed for the rest of a chat (`server/tool` or `builtin/<name>`).
     pub async fn chat_tool_grants(&self, conversation_id: &str) -> Result<Vec<String>> {
         let rows: Vec<(String,)> = sqlx::query_as(
-            "SELECT tool_key FROM chat_tool_grants WHERE conversation_id = ? ORDER BY created_at",
+            "SELECT tool_key FROM chat_tool_grants WHERE conversation_id = ? AND state = 'allowed'
+             ORDER BY created_at",
         )
         .bind(conversation_id)
         .fetch_all(&self.pool)
@@ -94,14 +95,16 @@ impl Store {
     pub async fn grant_chat_tool(&self, conversation_id: &str, tool_key: &str) -> Result<()> {
         self.get_conversation(conversation_id).await?;
         sqlx::query(
-            "INSERT INTO chat_tool_grants (conversation_id, tool_key, created_at) VALUES (?, ?, ?)
-             ON CONFLICT DO NOTHING",
+            "INSERT INTO chat_tool_grants (conversation_id, tool_key, created_at, state)
+             VALUES (?, ?, ?, 'allowed')
+             ON CONFLICT DO UPDATE SET state = 'allowed'",
         )
         .bind(conversation_id)
         .bind(tool_key)
         .bind(now_ms())
         .execute(&self.pool)
         .await?;
+        self.grants_changed();
         Ok(())
     }
 
@@ -128,6 +131,7 @@ impl Store {
                     .await?
             }
         };
+        self.grants_changed();
         Ok(())
     }
 

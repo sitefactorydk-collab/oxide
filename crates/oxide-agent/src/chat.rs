@@ -372,8 +372,9 @@ struct Setup {
     system_context: Option<String>,
     /// The chat's project (for `project_search`).
     project_id: Option<String>,
-    /// "Allow always for this chat" keys.
-    grants: HashSet<String>,
+    /// The chat's, its project's and everyone's tool grants (Phase 35), reloaded before a
+    /// call when they changed.
+    grants: crate::grants::Grants,
     /// The chat's granted folders, resolved (file tools and the shell are confined to them).
     sandbox: Sandbox,
     /// The shell `run_command` uses (`None`: the shell tool is off).
@@ -490,6 +491,45 @@ impl ChatService {
             .set_chat_permission_mode(conversation_id, mode)
             .await?;
         Ok(())
+    }
+
+    /// Tool Checks (Phase 35): every tool the chat used, grouped by connector, with how each
+    /// is handled now and what is allowed where.
+    pub async fn tool_checks(
+        &self,
+        conversation_id: &str,
+    ) -> Result<oxide_core::ToolChecks, AgentError> {
+        let mode = self.permission_mode(conversation_id).await?;
+        let ctx = crate::grants::ChatGrantContext::load(&self.store, conversation_id, mode).await?;
+        let usage = self.store.tool_usage(conversation_id).await?;
+        let chat_tools = self.store.chat_tools(conversation_id).await?;
+        let entries = self
+            .tools
+            .tool_set(&chat_tools, &ctx.settings, crate::grants::LISTING_KIND)
+            .await
+            .entries;
+        Ok(crate::grants::tool_checks(&ctx, &usage, &entries))
+    }
+
+    /// One tool's states on each level, its connector's, and what applies now.
+    pub async fn tool_grant_state(
+        &self,
+        conversation_id: &str,
+        tool_key: &str,
+    ) -> Result<oxide_core::ToolGrantInfo, AgentError> {
+        let mode = self.permission_mode(conversation_id).await?;
+        let ctx = crate::grants::ChatGrantContext::load(&self.store, conversation_id, mode).await?;
+        Ok(ctx.info(tool_key))
+    }
+
+    /// Sets (or clears) a grant; the next tool call follows it, also in a running reply.
+    pub async fn set_tool_grant(
+        &self,
+        scope: oxide_store::GrantScope<'_>,
+        unit: &str,
+        state: Option<oxide_core::GrantState>,
+    ) -> Result<(), AgentError> {
+        crate::grants::set_grant(&self.store, scope, unit, state).await
     }
 
     /// How long each stage of the safety check may take (tests use a short one).
@@ -1222,12 +1262,12 @@ impl ChatService {
         } else {
             ToolSet::default()
         };
-        let grants: HashSet<String> = self
-            .store
-            .chat_tool_grants(&conversation.id)
-            .await?
-            .into_iter()
-            .collect();
+        let grants = crate::grants::Grants::load(
+            &self.store,
+            &conversation.id,
+            conversation.project_id.as_deref(),
+        )
+        .await?;
         // A Utility App builder's chat (Phase 21): the builder tools on the app's draft, plus
         // web search and fetching; nothing that reaches the computer or other chats' things.
         let app_builder = match self.tools.builder() {
@@ -2565,7 +2605,12 @@ impl ChatService {
         if setup.auto_approve {
             return false;
         }
-        if setup.grants.contains(&Self::grant_key(entry, input)) {
+        if setup.grants.allows(
+            entry,
+            &Self::grant_key(entry, input),
+            &setup.settings,
+            setup.sandbox.allows_delete(),
+        ) {
             return false;
         }
         match &entry.kind {
@@ -2605,6 +2650,22 @@ impl ChatService {
             ToolKind::Computer => true,
             ToolKind::Builtin(_) => setup.settings.tools.ask_before_web,
             ToolKind::Mcp { .. } => !(entry.read_only && setup.settings.tools.auto_allow_read_only),
+        }
+    }
+
+    /// Reads the chat's grants again when they changed since `grants` was read (Phase 35).
+    async fn refresh_grants(
+        &self,
+        grants: &Mutex<crate::grants::Grants>,
+        cid: &str,
+        project_id: Option<&str>,
+    ) {
+        if !lock(grants).stale(&self.store) {
+            return;
+        }
+        match crate::grants::Grants::load(&self.store, cid, project_id).await {
+            Ok(g) => *lock(grants) = g,
+            Err(e) => tracing::warn!("couldn't read the tool grants: {e}"),
         }
     }
 
@@ -2816,6 +2877,13 @@ impl ChatService {
             && let Ok(Some(m)) = self.store.chat_permission_mode(cid).await
         {
             setup.mode = m;
+        }
+        // So do grants changed in Tool Checks or Settings (Phase 35).
+        if setup.grants.stale(&self.store) {
+            match crate::grants::Grants::load(&self.store, cid, setup.project_id.as_deref()).await {
+                Ok(g) => setup.grants = g,
+                Err(e) => tracing::warn!("couldn't read the tool grants: {e}"),
+            }
         }
         let auto = setup.mode == PermissionMode::Auto && !setup.auto_approve;
         let mut ready: Vec<Ready> = Vec::new();
@@ -3035,14 +3103,30 @@ impl ChatService {
                     lock(done).push((i, out));
                     return;
                 }
+                // A grant made or taken back since the step began counts from this call on.
+                self.refresh_grants(grants, cid, project_id).await;
                 let key = Self::grant_key(&r.entry, &r.input);
-                let granted =
-                    r.skill.is_none() && r.report.is_none() && lock(grants).contains(&key);
+                let granted = r.skill.is_none()
+                    && r.report.is_none()
+                    && lock(grants).allows(&r.entry, &key, settings, sandbox.allows_delete());
+                let route = r.route.as_ref().map(|_| {
+                    let g = lock(grants);
+                    crate::permissions::auto_route(
+                        &r.entry,
+                        &r.input,
+                        &RouteContext {
+                            grants: &g,
+                            grant_key: &key,
+                            settings,
+                            folders: sandbox,
+                        },
+                    )
+                });
                 let mut must_ask = r.ask && !granted;
                 // Auto: run, ask, or let the safety check decide (Phase 23).
                 let mut reason: Option<String> = None;
                 let mut once_only = false;
-                match &r.route {
+                match &route {
                     None | Some(Route::Run(None)) => {}
                     Some(Route::Run(Some(m))) => self.mark_auto(cid, &r.call.id, *m),
                     Some(Route::Ask(why)) => {
@@ -3567,7 +3651,7 @@ impl ChatService {
         input: &Value,
         action: &ComputerAction,
         settings: &AppSettings,
-        grants: &Mutex<HashSet<String>>,
+        grants: &Mutex<crate::grants::Grants>,
         display: Option<&str>,
         model_id: &str,
         cancel: &mut watch::Receiver<bool>,
@@ -9739,6 +9823,203 @@ class Agent:
         let used = f.store.tool_usage(&f.chat.id).await.expect("usage");
         let s = used.iter().find(|u| u.tool_use_id == "s1").expect("logged");
         assert_eq!(s.auto, Some(AutoMark::Stopped));
+    }
+
+    /// A chat in Auto with the fake `fs` connector (Phase 35).
+    async fn fixture_auto_mcp(scripts: Vec<Vec<Step>>, first: &str) -> Fixture {
+        let f = fixture_fake(FakeProvider::new(scripts), Some(fs_mcp()), None, first).await;
+        f.service
+            .set_permission_mode(&f.chat.id, PermissionMode::Auto)
+            .await
+            .expect("auto");
+        f
+    }
+
+    #[tokio::test]
+    async fn a_grant_made_while_a_reply_runs_skips_the_check_from_the_next_call() {
+        let f = fixture_auto_mcp(
+            vec![
+                turn(
+                    call("w1", "fs__write", r#"{"path":"a.txt"}"#),
+                    StopReason::ToolUse,
+                ),
+                turn(
+                    call("w2", "fs__write", r#"{"path":"b.txt"}"#),
+                    StopReason::ToolUse,
+                ),
+                turn(vec![text("Written.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "Write a.txt and b.txt",
+        )
+        .await;
+        f.fake.safety_says(vec![
+            SafetyAnswer::Text("FLAG"),
+            SafetyAnswer::Text("Not sure.\nDECISION: ASK | it writes files"),
+        ]);
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        // The first write is stopped; while its card waits, the user allows the connector
+        // everywhere from Tool Checks.
+        wait_approval(&f, "w1").await;
+        f.service
+            .set_tool_grant(
+                oxide_store::GrantScope::Everywhere,
+                "fs/*",
+                Some(oxide_core::GrantState::Allowed),
+            )
+            .await
+            .expect("grant");
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "w1", ApprovalDecision::AllowOnce)
+        );
+        f.sink.wait_finished().await;
+        assert_eq!(
+            f.fake.safety_requests().len(),
+            2,
+            "only the first write was checked"
+        );
+        let m = marks(&f);
+        assert!(m.contains(&("w2".into(), AutoMark::Allowed)), "{m:?}");
+        // Tool Checks shows it, under its connector.
+        let checks = f.service.tool_checks(&f.chat.id).await.expect("checks");
+        let row = checks
+            .rows
+            .iter()
+            .find(|r| r.tool_key == "fs/write")
+            .expect("row");
+        assert_eq!(row.runs, 2);
+        assert_eq!(row.server.as_deref(), Some("fs"));
+        assert_eq!(row.status, oxide_core::ToolCheckStatus::Allowed);
+        let resolved = row.grant.resolved.expect("resolved");
+        assert!(resolved.connector);
+        assert_eq!(resolved.level, oxide_core::GrantLevel::Everywhere);
+    }
+
+    #[tokio::test]
+    async fn project_grants_reach_every_chat_in_the_project_and_a_chat_ask_restores_the_check() {
+        let f = fixture_auto_mcp(
+            vec![
+                turn(
+                    call("w1", "fs__write", r#"{"path":"a.txt"}"#),
+                    StopReason::ToolUse,
+                ),
+                turn(vec![text("Written.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "Write a.txt",
+        )
+        .await;
+        let project = f
+            .store
+            .create_project(oxide_core::NewProject {
+                name: "Site".into(),
+                description: String::new(),
+            })
+            .await
+            .expect("project");
+        f.store
+            .set_conversation_project(&f.chat.id, Some(&project.id))
+            .await
+            .expect("moves");
+        f.service
+            .set_tool_grant(
+                oxide_store::GrantScope::Project(&project.id),
+                "fs/*",
+                Some(oxide_core::GrantState::Allowed),
+            )
+            .await
+            .expect("grant");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        assert!(
+            f.fake.safety_requests().is_empty(),
+            "allowed for the project"
+        );
+        assert!(marks(&f).contains(&("w1".into(), AutoMark::Allowed)));
+
+        // "This chat: Ask" on the tool brings the check back.
+        f.service
+            .set_tool_grant(
+                oxide_store::GrantScope::Chat(&f.chat.id),
+                "fs/write",
+                Some(oxide_core::GrantState::Ask),
+            )
+            .await
+            .expect("ask");
+        let info = f
+            .service
+            .tool_grant_state(&f.chat.id, "fs/write")
+            .await
+            .expect("state");
+        assert_eq!(info.project_id.as_deref(), Some(project.id.as_str()));
+        assert_eq!(info.tool.chat, Some(oxide_core::GrantState::Ask));
+        assert_eq!(
+            info.connector.expect("connector").project,
+            Some(oxide_core::GrantState::Allowed)
+        );
+        assert_eq!(
+            info.resolved.expect("resolved").state,
+            oxide_core::GrantState::Ask
+        );
+        let checks = f.service.tool_checks(&f.chat.id).await.expect("checks");
+        assert_eq!(checks.project_id.as_deref(), Some(project.id.as_str()));
+        assert_eq!(checks.project_name.as_deref(), Some("Site"));
+        assert_eq!(checks.rows[0].status, oxide_core::ToolCheckStatus::Checked);
+
+        // Another chat in the project gets the connector; a chat outside it doesn't.
+        let start = |project: Option<String>| oxide_core::StartConversation {
+            text: "hi".into(),
+            model: f.chat.model.clone(),
+            project_id: project,
+            attachments: vec![],
+            folders: vec![],
+            tools: None,
+        };
+        let (inside, _) = f
+            .store
+            .start_conversation(start(Some(project.id.clone())))
+            .await
+            .expect("chat");
+        let (outside, _) = f.store.start_conversation(start(None)).await.expect("chat");
+        let info = f
+            .service
+            .tool_grant_state(&inside.id, "fs/write")
+            .await
+            .expect("state");
+        assert_eq!(
+            info.resolved.map(|r| (r.state, r.level, r.connector)),
+            Some((
+                oxide_core::GrantState::Allowed,
+                oxide_core::GrantLevel::Project,
+                true
+            ))
+        );
+        let info = f
+            .service
+            .tool_grant_state(&outside.id, "fs/write")
+            .await
+            .expect("state");
+        assert_eq!(info.resolved, None);
+        assert_eq!(info.project_id, None);
+
+        // Python can't be allowed by a grant.
+        let err = f
+            .service
+            .set_tool_grant(
+                oxide_store::GrantScope::Everywhere,
+                "builtin/run_python",
+                Some(oxide_core::GrantState::Allowed),
+            )
+            .await
+            .expect_err("refused");
+        assert!(err.to_string().contains("can't be allowed"), "{err}");
     }
 
     #[tokio::test]

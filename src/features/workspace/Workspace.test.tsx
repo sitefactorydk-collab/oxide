@@ -211,25 +211,6 @@ describe("progress", () => {
     // Calls without a time (older chats) show none.
     expect(within(used).queryAllByLabelText(/^Took/)).toHaveLength(1);
   });
-
-  it("shows tools allowed for the chat and takes them back", async () => {
-    renderApp("/chat/c2", { ui: { rightPanelOpen: true } });
-    await screen.findByText(/warm neutral palette/);
-    expect(screen.queryByRole("region", { name: "Allowed in this chat" })).not.toBeInTheDocument();
-    // "Always allow" on a waiting card (from pendingToolApprovals: no live reply here).
-    fakeState().grants.set("c2", ["builtin/write_file"]);
-    act(() => askApproval(command("t9", "git status")));
-    fireEvent.focus(window);
-    const card = await screen.findByRole("group", { name: "Approve Run command" });
-    fireEvent.click(within(card).getByRole("button", { name: "Always allow this command" }));
-    const allowed = await screen.findByRole("region", { name: "Allowed in this chat" });
-    await waitFor(() => expect(allowed).toHaveTextContent("Command: git status"));
-    expect(allowed).toHaveTextContent("write file");
-    fireEvent.click(within(allowed).getByRole("button", { name: "Ask again for write file" }));
-    await waitFor(() =>
-      expect(fakeState().grants.get("c2")).toEqual(["builtin/run_command:git status"]),
-    );
-  });
 });
 
 function command(toolUseId: string, cmd: string, messageId = "m6"): ToolApprovalRequest {

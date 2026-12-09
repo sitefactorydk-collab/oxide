@@ -886,6 +886,77 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 
 **Exit:** on Windows, in a chat with a shared folder and shell commands on: `docker compose version 2>&1 | Select-Object -Last 3` shows as succeeded with plain output; `cmd /c exit 3` fails with exit code 3; a local model that ends a reply with open task-list steps carries on once by itself; a note "stop doing X" stops X at once; `dev.log` has a `model request ended` line for each step.
 
+### Phase 35 — Tool Checks: allow tools per chat, per project, everywhere
+**Goal:** a **Tool Checks** section in the chat details panel lists the tools the chat has used. A gear on each tool, and on each connector, decides whether it may run without asking: in this chat, in this project, or everywhere. The same gear turns it off again. Requested on 2026-12-09 after the Joomla/SP Page Builder test: in Auto, every connector call that changed something went through the safety check. "Allow always for this chat" was only on approval cards, one tool at a time, and Auto showed no cards for checked calls. The checks also ran on the chat's own Strata model, which threw away its prompt cache and made about 40 steps re-read the whole chat (5–6 minutes each).
+
+**Rules:**
+- **What a grant does:** an allowed tool runs without an approval card in Manual and without the safety check in Auto. This is the same as today's chat grant, which becomes the "this chat · this tool" case.
+- **Units:** a single tool (`server/tool` or `builtin/<name>`, today's `ToolEntry::grant_key`), or a whole connector (`server/*`). Built-in tools have no connector unit. Browser and Chrome tools count as built-ins.
+- **Levels:** this chat, this project (only when the chat is in a project), everywhere.
+- **States per unit and level:** Allowed, Ask (an explicit "no" that overrides broader grants), or not set.
+- **Which wins:** the narrowest level that is set wins: chat, then project, then everywhere. Within one level, a tool's own setting beats its connector's setting. Nothing set anywhere means today's behaviour: the Auto route or the Manual card.
+- **Hard stops are unchanged and can't be granted:** `run_python`, `run_command` (still checked; today's per-command chat grant for the shell stays as it is), permanent deletes, computer use (keeps its own consent), saving a skill, filing a report, and file changes outside the shared folders. The **Always ask** list in Settings → Permissions still beats every grant.
+- **Timing:** a change applies from the next tool call, including in a reply that is still running, because the grants are read per call and not once per reply.
+
+**Tasks:**
+- **`oxide-core`:**
+  - A `ToolGrant` type: unit (tool or connector), level, state.
+  - The resolver `grant_for(tool_key, server, chat, project, global) -> Option<GrantState>`, following the rules above. No I/O.
+- **`oxide-store`:**
+  - Store states, not just grants. Migrate `chat_tool_grants` to hold a state (Allowed or Ask), so existing rows become Allowed.
+  - Add `project_tool_grants`, which cascades when its project is deleted.
+  - The "everywhere" level lives in a table too (`tool_grants`), not in the settings JSON.
+  - Set, clear and list functions per level.
+- **`oxide-agent`:**
+  - `auto_route` and `needs_approval` use the resolver. A tool that resolves to Ask on a narrower level is checked or asked as if nothing were set; it is not forced to ask.
+  - Grants are read per call from the store, behind a small cache that is dropped on every change.
+  - The existing "Allow always" buttons on approval cards write the chat level, as they do today.
+- **Commands:**
+  - `tool_grant_state(conversation_id, tool_key)` returns, for the tool and for its connector, each level's state, the resolved result, and why a hard stop can't be granted.
+  - `set_tool_grant(unit, level, state | null)`.
+  - `list_tool_grants(level, project_id?)`.
+  - Each one is registered, added to the ACL in `default.json`, and the bindings are regenerated.
+- **Frontend, the Tool Checks section** (chat details panel, `SessionPanel.tsx`):
+  - **It replaces the "Allowed in this chat" section.** "Used in this session" stays as it is.
+  - **Every tool the chat has used is listed, grouped by connector.** Connectors come first in order of first use, then a "Built-in tools" group. Each tool row shows the tool's name, how many times it ran, and its current state in a few words: "Allowed · this project", "Allowed · all SP Page Builder tools, everywhere", "Checked", "Asks", "Always checked" or "Runs freely" (read-only tools).
+  - **Gears:** a connector's header has a gear for "all tools of this connector", and each tool row has its own gear. Built-in tools have only the tool gear.
+  - **Size:** the section shows the first 8 tool rows, with "View all (N)" to show the rest. A tool opened from the transcript shortcut is always shown.
+  - **The gear menu:** one three-way control per level (Allowed, Ask, not set) for this chat, this project and everywhere. "This project" is hidden for chats outside a project. The menu ends with one line saying what applies now and why.
+  - **Hard stops:** the gear opens only an explanation of why the tool always asks or is always checked, with no controls.
+  - **Live:** the section updates while a reply runs, as new tools are used and states change.
+- **Frontend, the shortcut from the transcript:**
+  - Clicking a tool call's existing Auto mark ("Auto checked", "Allowed", "Asked", …) opens the chat details panel and scrolls to that tool's row in Tool Checks, with its gear menu open.
+  - No new button on tool rows.
+- **Lists elsewhere:**
+  - Settings → Permissions gets "Allowed everywhere": tools and connectors with their state, each with a remove button.
+  - Project settings get the same for the project.
+  - The chat's own grants are managed in Tool Checks only.
+- **Tests:**
+  - **Resolver (one table test):** level order, tool vs connector, Ask overriding, nothing set.
+  - **Store:** migration of existing chat grants, project cascade.
+  - **`auto_route`:** project and global grants skip the check; a chat Ask restores the check; hard stops and Always ask are unaffected.
+  - **A grant made mid-reply:** the next call of that tool skips the check.
+  - **Vitest:**
+    - Tool Checks lists used tools grouped by connector, with run counts and states, and "View all" past 8.
+    - The gear menu for a connector tool, for the connector header, for a built-in tool (no connector gear) and for a hard stop (explanation only).
+    - "This project" is hidden outside projects.
+    - The section updates during a held reply.
+    - Clicking an Auto mark opens the panel on that tool with its menu open.
+    - The Settings list removes a grant.
+
+**Exit:** on Windows, in Auto, in a project chat with SP Page Builder and the Joomla MCP:
+1. Tool Checks lists the tools used so far, grouped under SP Page Builder, the Joomla MCP and built-in tools.
+2. With the SP Page Builder header's gear, set "this project: Allowed". The next SP Page Builder calls show no "checking" state, and the rows say "Allowed · this project".
+3. Joomla MCP calls are still checked.
+4. With `sppb_delete`'s gear, set "this chat: Ask". The next `sppb_delete` is checked again.
+5. In a new chat in the same project, SP Page Builder runs unchecked. In a chat outside the project it is checked.
+6. Click the "Auto checked" mark on a Joomla MCP call in the transcript. The panel opens on that tool with its menu open.
+7. Set `web_fetch` to "everywhere". It shows in Settings → Permissions, and removing it there takes effect at once.
+8. `run_python`'s gear only explains that Python is always checked.
+9. `oxide.log` shows no safety-check requests for granted calls.
+
+*Built 2026-12-09* (see PROGRESS.md; waiting for the Windows run and the manual checks). Deviations: `set_tool_grant(unit, level, toolState, conversationId?, projectId?)` (Tauri reserves `state`); an extra `tool_checks` command for the whole section; hard stops keep the chat's own card grants (Python in Manual, shell commands, apps on screen), listed with Ask again in the hard stop's explanation; the Always ask list shows as a hard stop.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

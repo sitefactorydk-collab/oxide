@@ -47,7 +47,7 @@ import { AutoMarkBadge } from "@/features/permissions/AutoMarkBadge";
 import { EditDiff } from "./EditDiff";
 import { fileEditsOf } from "./editBlocks";
 import { useAnswerApproval } from "./queries";
-import { useAutoMark } from "./useAutoMark";
+import { useAutoMark, useOpenToolCheck } from "./useAutoMark";
 import {
   browserGoal,
   callHeadline,
@@ -556,7 +556,8 @@ export function CallDetails({ call }: { call: ToolCallView }) {
 
 function AutoMarkOf({ call }: { call: ToolCallView }) {
   const mark = useAutoMark(call);
-  return mark ? <AutoMarkBadge mark={mark} /> : null;
+  const openCheck = useOpenToolCheck(call);
+  return mark ? <AutoMarkBadge mark={mark} onOpen={openCheck} /> : null;
 }
 
 /**

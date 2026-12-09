@@ -72,7 +72,34 @@ export function useSessionPanel(conversationId: string) {
   };
 }
 
+/**
+ * The shortcut from a tool line's Auto mark (Phase 35): the panel opens on that tool's row in
+ * Tool Checks, with its gear menu open.
+ */
+interface ToolCheckFocus {
+  conversationId: string | null;
+  toolUseId: string | null;
+  /** Counts requests, so the same mark clicked twice opens the menu again. */
+  nonce: number;
+  focus: (conversationId: string, toolUseId: string) => void;
+}
+
+export const useToolCheckFocus = create<ToolCheckFocus>()((set) => ({
+  conversationId: null,
+  toolUseId: null,
+  nonce: 0,
+  focus: (conversationId, toolUseId) =>
+    set((s) => ({ conversationId, toolUseId, nonce: s.nonce + 1 })),
+}));
+
+/** Opens the chat's details panel on the tool a call used, with its gear menu open. */
+export function openToolCheck(conversationId: string, toolUseId: string): void {
+  useSessionPanelStore.getState().set(conversationId, true);
+  useToolCheckFocus.getState().focus(conversationId, toolUseId);
+}
+
 export function resetWorkspaceUi(): void {
   useDraftFolders.setState({ folders: [] });
   useSessionPanelStore.setState({ open: {} });
+  useToolCheckFocus.setState({ conversationId: null, toolUseId: null });
 }

@@ -47,6 +47,12 @@ import type {
   PermissionMode,
   UpdateStatus,
   WebSearchKeys,
+  GrantLevel,
+  GrantState,
+  ToolCheckRow,
+  ToolCheckStatus,
+  ToolGrant,
+  ToolGrantInfo,
 } from "@/bindings";
 import type { commands as RealCommands, events as RealEvents } from "@/bindings";
 import { fakeAppCommands, fakeBuilderCommands, setBuilderHooks } from "./fakeApps";
@@ -105,7 +111,7 @@ interface HeldReply {
   options: GenerateOptions;
 }
 
-interface FakeState {
+export interface FakeState {
   conversations: Conversation[];
   messages: Message[];
   projects: Project[];
@@ -134,6 +140,11 @@ interface FakeState {
   answers: Array<{ conversationId: string; toolUseId: string; decision: ApprovalDecision }>;
   toolUsage: ToolUsage[];
   grants: Map<string, string[]>;
+  /** "Ask" grants per chat (Phase 35; the chat's "Allowed" ones are `grants`). */
+  chatAsk: Map<string, string[]>;
+  /** Grants per project and everywhere (Phase 35). */
+  projectGrants: Map<string, Map<string, GrantState>>;
+  everywhereGrants: Map<string, GrantState>;
   /** Permission modes picked per chat (Phase 23). */
   permissionModes: Map<string, PermissionMode>;
   /** Granted folders per chat. */
@@ -201,6 +212,8 @@ export interface FakeSeed {
   desktopActions?: DesktopAction[];
   /** Folders linked to projects (Phase 33): project id → full paths. */
   projectFolders?: Record<string, string[]>;
+  /** Changes the fresh state before the app renders (tool logs, grants, modes, …). */
+  setup?: (state: FakeState) => void;
 }
 
 let state: FakeState;
@@ -332,6 +345,9 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     answers: [],
     toolUsage: [],
     grants: new Map(),
+    chatAsk: new Map(),
+    projectGrants: new Map(),
+    everywhereGrants: new Map(),
     permissionModes: new Map(),
     workspaces: new Map(),
     projectFolders: new Map(),
@@ -372,6 +388,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
   for (const [projectId, paths] of Object.entries(seed.projectFolders ?? {})) {
     for (const p of paths) linkProjectFolder(projectId, p);
   }
+  seed.setup?.(state);
 }
 
 export const FAKE_LIMITS: AttachmentLimits = {
@@ -555,6 +572,166 @@ function grantFolder(conversationId: string, path: string): void {
 }
 
 /** A chat's workspace as the backend returns it: its project's folders first, then its own. */
+
+// ---- Tool grants (Phase 35), mirroring oxide-core's resolver and oxide-agent's hard stops ----
+
+const HARD_STOPS: Record<string, string> = {
+  "builtin/run_python":
+    "Python runs as you on this computer, without a sandbox, so Auto always sends it to the safety check and Manual asks.",
+  "builtin/run_command":
+    "Shell commands run as you on this computer, so Auto always sends them to the safety check and Manual asks.",
+  "builtin/computer":
+    "Computer use keeps its own consent: once for the chat, then for each app it reaches.",
+  "builtin/save_skill": "A skill shapes later chats, so Oxide always asks before saving one.",
+  "builtin/report_issue":
+    "A report is public under your name, so Oxide always asks before filing one.",
+};
+
+function chatGrantMap(cid: string): Map<string, GrantState> {
+  const m = new Map<string, GrantState>();
+  for (const k of state.grants.get(cid) ?? []) m.set(k, "allowed");
+  for (const k of state.chatAsk.get(cid) ?? []) m.set(k, "ask");
+  return m;
+}
+
+function grantMaps(cid: string): Record<GrantLevel, Map<string, GrantState>> {
+  const projectId = state.conversations.find((c) => c.id === cid)?.projectId ?? null;
+  return {
+    chat: chatGrantMap(cid),
+    project: (projectId && state.projectGrants.get(projectId)) || new Map(),
+    everywhere: state.everywhereGrants,
+  };
+}
+
+function grantInfo(cid: string, toolKey: string): ToolGrantInfo {
+  const maps = grantMaps(cid);
+  const slash = toolKey.indexOf("/");
+  const prefix = slash > 0 ? toolKey.slice(0, slash) : "";
+  const server = prefix && prefix !== "builtin" ? prefix : null;
+  const states = (unit: string) => ({
+    chat: maps.chat.get(unit) ?? null,
+    project: maps.project.get(unit) ?? null,
+    everywhere: maps.everywhere.get(unit) ?? null,
+  });
+  const hard = HARD_STOPS[toolKey] ?? null;
+  let resolved: ToolGrantInfo["resolved"] = null;
+  if (!hard) {
+    for (const level of ["chat", "project", "everywhere"] as GrantLevel[]) {
+      const own = maps[level].get(toolKey);
+      const conn = server ? maps[level].get(`${server}/*`) : undefined;
+      if (own) {
+        resolved = { state: own, level, connector: false };
+        break;
+      }
+      if (conn) {
+        resolved = { state: conn, level, connector: true };
+        break;
+      }
+    }
+  }
+  return {
+    toolKey,
+    server,
+    tool: states(toolKey),
+    connector: server ? states(`${server}/*`) : null,
+    resolved,
+    hardStop: hard,
+    projectId: state.conversations.find((c) => c.id === cid)?.projectId ?? null,
+  };
+}
+
+function usageKey(u: ToolUsage): [string, string | null] | null {
+  if (u.kind === "providerTool") return null;
+  if (u.kind === "computer") return ["builtin/computer", null];
+  if (u.kind === "connector" && u.server) return [`${u.server}/${u.tool}`, u.server];
+  if (u.server && ["browser", "chrome", "sandbox"].includes(u.kind)) {
+    return [`builtin/${u.server}__${u.tool}`, null];
+  }
+  return [`builtin/${u.tool}`, null];
+}
+
+function toolChecksOf(cid: string) {
+  const mode = state.permissionModes.get(cid) ?? state.settings.tools.defaultMode;
+  const rows: ToolCheckRow[] = [];
+  for (const u of state.toolUsage.filter((x) => x.conversationId === cid)) {
+    const k = usageKey(u);
+    if (!k) continue;
+    const row = rows.find((r) => r.toolKey === k[0]);
+    if (row) {
+      row.runs += 1;
+      row.toolUseIds.push(u.toolUseId);
+      continue;
+    }
+    rows.push({
+      toolKey: k[0],
+      server: k[1],
+      tool: u.tool,
+      runs: 1,
+      firstUsedAt: u.createdAt,
+      toolUseIds: [u.toolUseId],
+      status: "asks",
+      grant: grantInfo(cid, k[0]),
+    });
+  }
+  const servers = [...new Set(rows.map((r) => r.server).filter((s) => s !== null))];
+  const rank = (r: ToolCheckRow) =>
+    r.server === null ? servers.length : servers.indexOf(r.server);
+  rows.sort((a, b) => rank(a) - rank(b) || a.firstUsedAt - b.firstUsedAt);
+  for (const r of rows) {
+    const marks = state.toolUsage.filter((u) => r.toolUseIds.includes(u.toolUseId) && u.auto);
+    const last = marks.at(-1)?.auto ?? null;
+    let status: ToolCheckStatus;
+    if (r.grant.hardStop) {
+      status =
+        mode === "auto" && ["builtin/run_python", "builtin/run_command"].includes(r.toolKey)
+          ? "alwaysChecked"
+          : "alwaysAsks";
+    } else if (r.grant.resolved?.state === "allowed") status = "allowed";
+    else if (last === "readOnly" || last === "inFolder" || last === "sandboxed") {
+      status = "runsFreely";
+    } else status = mode === "auto" ? "checked" : "asks";
+    r.status = status;
+  }
+  const projectId = state.conversations.find((c) => c.id === cid)?.projectId ?? null;
+  return {
+    mode,
+    projectId,
+    projectName: state.projects.find((p) => p.id === projectId)?.name ?? null,
+    rows,
+  };
+}
+
+function setGrant(
+  unit: string,
+  level: GrantLevel,
+  value: GrantState | null,
+  cid: string | null,
+  pid: string | null,
+): void {
+  if (value === "allowed" && HARD_STOPS[unit]) {
+    throw new Error(`This tool can't be allowed: ${HARD_STOPS[unit]}`);
+  }
+  if (level === "chat") {
+    if (!cid) throw new Error("which chat?");
+    const allowed = (state.grants.get(cid) ?? []).filter((k) => k !== unit);
+    const ask = (state.chatAsk.get(cid) ?? []).filter((k) => k !== unit);
+    if (value === "allowed") allowed.push(unit);
+    if (value === "ask") ask.push(unit);
+    state.grants.set(cid, allowed);
+    state.chatAsk.set(cid, ask);
+    return;
+  }
+  let map: Map<string, GrantState>;
+  if (level === "project") {
+    const p = pid ?? state.conversations.find((c) => c.id === cid)?.projectId ?? null;
+    if (!p) throw new Error("this chat isn't in a project");
+    map = state.projectGrants.get(p) ?? new Map();
+    state.projectGrants.set(p, map);
+  } else map = state.everywhereGrants;
+  if (value) map.set(unit, value);
+  else map.delete(unit);
+}
+
 function mergedWorkspace(conversationId: string): ChatWorkspace {
   const ws = structuredClone(workspaceOf(conversationId));
   const projectId = state.conversations.find((c) => c.id === conversationId)?.projectId;
@@ -1368,6 +1545,7 @@ export const fakeCommands: typeof RealCommands = {
     state.knowledge = state.knowledge.filter((k) => k.file.projectId !== id);
     state.memory = state.memory.filter((m) => m.projectId !== id);
     state.projectFolders.delete(id);
+    state.projectGrants.delete(id);
     for (const c of state.conversations) if (c.projectId === id) c.projectId = null;
     return ok(null);
   },
@@ -1524,6 +1702,23 @@ export const fakeCommands: typeof RealCommands = {
     const g = state.grants.get(conversationId) ?? [];
     state.grants.set(conversationId, toolKey === null ? [] : g.filter((k) => k !== toolKey));
     return ok(state.grants.get(conversationId) ?? []);
+  },
+  toolChecks: (conversationId) => ok(toolChecksOf(conversationId)),
+  toolGrantState: (conversationId, toolKey) => ok(grantInfo(conversationId, toolKey)),
+  setToolGrant: (unit, level, toolState, conversationId, projectId) => {
+    try {
+      setGrant(unit, level, toolState, conversationId, projectId);
+    } catch (e) {
+      return fail("invalid", e instanceof Error ? e.message : String(e));
+    }
+    return ok(null);
+  },
+  listToolGrants: (level, id) => {
+    const list = (m: Map<string, GrantState>): ToolGrant[] =>
+      [...m].map(([unit, st]) => ({ unit, level, state: st, createdAt: 0 }));
+    if (level === "everywhere") return ok(list(state.everywhereGrants));
+    if (level === "project") return ok(list(state.projectGrants.get(id ?? "") ?? new Map()));
+    return ok(list(chatGrantMap(id ?? "")));
   },
   resolveFolder: (path) => Promise.resolve(resolvePath(path)),
   chatWorkspace: (conversationId) => ok(mergedWorkspace(conversationId)),

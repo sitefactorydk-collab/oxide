@@ -1468,6 +1468,54 @@ async revokeChatToolGrant(conversationId: string, toolKey: string | null) : Prom
 }
 },
 /**
+ * Tool Checks (Phase 35): every tool the chat used, grouped by connector, with how each is
+ * handled now and what is allowed on which level.
+ */
+async toolChecks(conversationId: string) : Promise<Result<ToolChecks, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("tool_checks", { conversationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * One tool's states for this chat, its project and everywhere, its connector's, what applies
+ * now, and why no grant can change it (if so).
+ */
+async toolGrantState(conversationId: string, toolKey: string) : Promise<Result<ToolGrantInfo, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("tool_grant_state", { conversationId, toolKey }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Sets a tool (`server/tool`, `builtin/<name>`) or connector (`server/*`) to Allowed or Ask on
+ * one level, or clears it (`toolState` null). `Chat` needs `conversationId`; `Project` takes
+ * `projectId`, or the chat's project. Applies from the next tool call.
+ */
+async setToolGrant(unit: string, level: GrantLevel, toolState: GrantState | null, conversationId: string | null, projectId: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_tool_grant", { unit, level, toolState, conversationId, projectId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The grants saved on one level: a chat's or a project's (`id`), or everywhere's.
+ */
+async listToolGrants(level: GrantLevel, id: string | null) : Promise<Result<ToolGrant[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_tool_grants", { level, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The window's time zone, for the date and time models are told.
  */
 async setClientClock(utcOffsetMinutes: number, timeZone: string | null) : Promise<Result<null, CommandError>> {
@@ -4754,6 +4802,34 @@ export type GitHubSyncState =
  * The link's account isn't signed in (or its token stopped working).
  */
 "signedOut"
+/**
+ * Where a grant applies, narrowest first.
+ */
+export type GrantLevel = 
+/**
+ * This chat only.
+ */
+"chat" | 
+/**
+ * Every chat in the chat's project.
+ */
+"project" | 
+/**
+ * Every chat.
+ */
+"everywhere"
+/**
+ * What a unit is set to on one level.
+ */
+export type GrantState = 
+/**
+ * Runs without an approval card (Manual) and without the safety check (Auto).
+ */
+"allowed" | 
+/**
+ * An explicit "no": broader grants don't apply, the tool is asked or checked as usual.
+ */
+"ask"
 export type ImportCandidate = { config: McpServerConfig; status: ImportStatus }
 /**
  * What "Import from Claude desktop" would do.
@@ -4859,6 +4935,10 @@ export type KnowledgeMode =
  * A knowledge file with its text (the file viewer).
  */
 export type KnowledgeText = { file: KnowledgeFile; text: string }
+/**
+ * One unit's state on each level.
+ */
+export type LevelStates = { chat: GrantState | null; project: GrantState | null; everywhere: GrantState | null }
 /**
  * A marketplace the user added.
  */
@@ -6123,6 +6203,14 @@ model: string;
  */
 structured: boolean }
 /**
+ * Which grant decides a tool, and from where.
+ */
+export type ResolvedGrant = { state: GrantState; level: GrantLevel; 
+/**
+ * Set for the whole connector (`server/*`), not the tool itself.
+ */
+connector: boolean }
+/**
  * Who wrote a message.
  */
 export type Role = "user" | "assistant"
@@ -6737,6 +6825,94 @@ autoReason?: string | null;
  * downloaded code, the user's always-ask list), so Allow always would change nothing.
  */
 onceOnly?: boolean; requestedAt: number }
+/**
+ * One tool a chat used (Tool Checks).
+ */
+export type ToolCheckRow = { 
+/**
+ * `server/tool` or `builtin/<name>`.
+ */
+toolKey: string; server: string | null; tool: string; 
+/**
+ * How many times the chat ran it.
+ */
+runs: number; firstUsedAt: number; 
+/**
+ * Its calls in the transcript, oldest first (for the shortcut from an Auto mark).
+ */
+toolUseIds: string[]; status: ToolCheckStatus; grant: ToolGrantInfo }
+/**
+ * How a tool is handled in a chat now, in a few words (Tool Checks).
+ */
+export type ToolCheckStatus = 
+/**
+ * A grant lets it run (see the row's `grant.resolved`).
+ */
+"allowed" | 
+/**
+ * It only reads: it runs without asking anyway.
+ */
+"runsFreely" | 
+/**
+ * Auto sends it to the safety check.
+ */
+"checked" | 
+/**
+ * It shows an approval card.
+ */
+"asks" | 
+/**
+ * Auto always checks it, whatever is allowed (the shell, Python).
+ */
+"alwaysChecked" | 
+/**
+ * It always asks, whatever is allowed.
+ */
+"alwaysAsks"
+/**
+ * The Tool Checks section of a chat.
+ */
+export type ToolChecks = { mode: PermissionMode; projectId: string | null; projectName: string | null; 
+/**
+ * Connector tools grouped by connector in order of first use, then built-in tools.
+ */
+rows: ToolCheckRow[] }
+/**
+ * One saved grant.
+ */
+export type ToolGrant = { 
+/**
+ * `server/tool`, `builtin/<name>` or a whole connector `server/*`.
+ */
+unit: string; level: GrantLevel; state: GrantState; createdAt: number }
+/**
+ * Everything the gear menu of one tool shows (`tool_grant_state`).
+ */
+export type ToolGrantInfo = { toolKey: string; 
+/**
+ * The connector, for connector tools.
+ */
+server: string | null; 
+/**
+ * The tool's own states.
+ */
+tool: LevelStates; 
+/**
+ * Its connector's states (`server/*`), for connector tools.
+ */
+connector: LevelStates | null; 
+/**
+ * What applies now (`None`: nothing set, the usual route).
+ */
+resolved: ResolvedGrant | null; 
+/**
+ * Why no grant can change this tool (it always asks or is always checked).
+ */
+hardStop: string | null; 
+/**
+ * The chat's project (the "this project" level is offered only then).
+ */
+projectId: string | null }
 /**
  * Progress of a long tool call (a video being made), shown on its line.
  */

@@ -12,6 +12,7 @@ mod compactions;
 mod conversations;
 mod dump;
 mod github;
+mod grants;
 mod knowledge;
 mod memory;
 mod messages;
@@ -35,6 +36,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 
 pub use artifacts::NewArtifactVersion;
 pub use dump::TableDump;
+pub use grants::GrantScope;
 pub use knowledge::{CHUNK_CHARS, MAX_FILE_CHARS, NewKnowledgeFile, any_word_query, chunk_text};
 pub use messages::NewReply;
 pub use providers::secret_name as provider_secret_name;
@@ -76,6 +78,8 @@ static MIGRATOR: sqlx::migrate::Migrator = sqlx::migrate!("./migrations");
 #[derive(Debug, Clone)]
 pub struct Store {
     pool: SqlitePool,
+    /// Bumped on every change to tool grants, so readers can drop cached grants (Phase 35).
+    grants_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Store {
@@ -110,7 +114,10 @@ impl Store {
 
     async fn with_pool(pool: SqlitePool) -> Result<Self> {
         MIGRATOR.run(&pool).await?;
-        Ok(Self { pool })
+        Ok(Self {
+            pool,
+            grants_version: Default::default(),
+        })
     }
 
     /// Closes the pool, waiting for connections to finish.

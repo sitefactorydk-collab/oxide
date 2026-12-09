@@ -20,6 +20,7 @@ pub mod edit;
 pub mod extension;
 pub mod generation;
 pub mod github;
+pub mod grants;
 pub mod mcp;
 pub mod memory;
 pub mod message;
@@ -93,6 +94,11 @@ pub use github::{
     GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest, GitHubPushed,
     GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, git_blob_sha, github_app_path,
     github_commit_message, github_readme, github_repo_name, github_secret_name, parse_github_repo,
+};
+pub use grants::{
+    GrantLevel, GrantSet, GrantState, LevelStates, ResolvedGrant, ToolCheckRow, ToolCheckStatus,
+    ToolChecks, ToolGrant, ToolGrantInfo, connector_unit, grant_for, key_connector, unit_connector,
+    valid_unit,
 };
 pub use mcp::{
     ChatTools, ImportCandidate, ImportPreview, ImportStatus, McpAnswer, McpAsk, McpCapabilities,

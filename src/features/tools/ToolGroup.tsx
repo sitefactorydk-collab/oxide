@@ -19,7 +19,7 @@ import {
 import { useToolReveal } from "./reveal";
 import { Clock, Spinner, StatusLabel } from "./StatusLine";
 import { useSteadyLabel } from "./useSteadyLabel";
-import { useAutoMark } from "./useAutoMark";
+import { useAutoMark, useOpenToolCheck } from "./useAutoMark";
 import { callHeadline, savedSkillFolder, toolKind } from "./toolView";
 
 /**
@@ -124,6 +124,7 @@ function CallRow({ call }: { call: ToolCallView }) {
   const [open, setOpen] = useState(false);
   const { action, detail } = callHeadline(call);
   const mark = useAutoMark(call);
+  const openCheck = useOpenToolCheck(call);
   const waiting = isWaiting(call);
   return (
     <li data-tool-call={call.id} className={cn("flex flex-col", waiting && "bg-app")}>
@@ -142,7 +143,7 @@ function CallRow({ call }: { call: ToolCallView }) {
           </span>
         )}
         <span className="ml-auto" />
-        {mark && <AutoMarkIcon mark={mark} />}
+        {mark && <AutoMarkIcon mark={mark} onOpen={openCheck} />}
         <StatusBadge call={call} />
         <ChevronRight
           aria-hidden

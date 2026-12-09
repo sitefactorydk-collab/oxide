@@ -31,6 +31,9 @@ export function useSetChatPermissionMode() {
     onError: (_e, v, ctx) => {
       if (ctx?.before) qc.setQueryData(permissionKeys.mode(v.conversationId), ctx.before);
     },
+    // Tool Checks says "Checked" in Auto and "Asks" in Manual.
+    onSettled: (_r, _e, v) =>
+      void qc.invalidateQueries({ queryKey: ["tools", "checks", v.conversationId] }),
   });
 }
 

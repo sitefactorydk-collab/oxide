@@ -63,6 +63,7 @@ export function useChatEvents(): void {
         }
         if (e.type === "toolResult") {
           void qc.invalidateQueries({ queryKey: toolKeys.usage(cid) });
+          void qc.invalidateQueries({ queryKey: toolKeys.checks(cid) });
           // A skill a model saved shows in Plugins → Skills (and the next reply gets it).
           const block = useStreams
             .getState()

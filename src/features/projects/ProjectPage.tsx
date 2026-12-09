@@ -1,3 +1,4 @@
+import { LevelGrantList } from "@/features/tools/GrantList";
 import {
   Archive,
   ArchiveRestore,
@@ -173,6 +174,18 @@ export function ProjectPage() {
           <InstructionsCard project={project} />
           <KnowledgeCard projectId={project.id} />
           <FoldersCard projectId={project.id} />
+          <Card title="Tool checks">
+            <p className="mb-2 text-sm text-fg-subtle">
+              Tools and connectors every chat in this project may run without asking (or must ask
+              for), set with the gear in a chat’s Tool Checks.
+            </p>
+            <LevelGrantList
+              level="project"
+              id={project.id}
+              label="Allowed in this project"
+              empty="Nothing set for this project yet."
+            />
+          </Card>
         </aside>
       </div>
     </div>

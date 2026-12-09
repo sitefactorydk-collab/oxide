@@ -4,15 +4,14 @@
 //! 1. **Always ask:** deleting for good, computer use (its own consent), saving a skill,
 //!    media generation (unless allowed for the chat), tools the user listed in Settings →
 //!    Permissions → Always ask, and file changes outside the shared folders.
-//! 2. **Runs:** read-only tools, Oxide's own bookkeeping tools, and what the user allowed for
-//!    the chat with Allow always (except the shell and Python, which run arbitrary code).
+//! 2. **Runs:** read-only tools, Oxide's own bookkeeping tools, and what the user allowed (for
+//!    the chat, its project or everywhere; Phase 35) — except the shell and Python, which run
+//!    arbitrary code.
 //! 3. **Runs:** changes inside the shared folders, and the sandbox when it has no network.
 //! 4. **The safety check** for everything else ([`stage1_prompt`], [`stage2_prompt`]): a
 //!    model that sees the user's messages and the assistant's tool calls, never the
 //!    assistant's own text or what tools returned, so neither the model nor injected page or
 //!    file content can talk it into allowing something. It fails closed.
-
-use std::collections::HashSet;
 
 use oxide_core::browser::browser_tool_reads_only;
 use oxide_core::chrome::chrome_tool_reads_only;
@@ -36,8 +35,8 @@ pub(crate) enum Route {
 
 /// What [`auto_route`] needs to know about the chat.
 pub(crate) struct RouteContext<'a> {
-    /// Allow-always keys of the chat.
-    pub grants: &'a HashSet<String>,
+    /// The chat's, its project's and everyone's grants (Phase 35).
+    pub grants: &'a crate::grants::Grants,
     /// This call's Allow-always key.
     pub grant_key: &'a str,
     pub settings: &'a AppSettings,
@@ -60,7 +59,12 @@ pub(crate) const REASON_OUTSIDE: &str = "it changes files outside the folders sh
 
 /// Where one call goes in Auto (see the module docs).
 pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_>) -> Route {
-    let granted = ctx.grants.contains(ctx.grant_key);
+    let granted = ctx.grants.allows(
+        entry,
+        ctx.grant_key,
+        ctx.settings,
+        ctx.folders.allows_delete(),
+    );
     // 1. Always ask.
     match &entry.kind {
         // A skill shapes later chats; a report is public under the user's name.
@@ -585,7 +589,7 @@ mod tests {
     }
 
     struct Ctx {
-        grants: HashSet<String>,
+        grants: crate::grants::Grants,
         settings: AppSettings,
         folders: Sandbox,
     }
@@ -608,7 +612,7 @@ mod tests {
 
     fn ctx(dir: &std::path::Path) -> Ctx {
         Ctx {
-            grants: HashSet::new(),
+            grants: Default::default(),
             settings: AppSettings::default(),
             folders: folders(dir, false),
         }
@@ -778,6 +782,43 @@ mod tests {
                 json!({})
             ),
             Route::Ask(Some(REASON_WEB.into()))
+        );
+    }
+
+    #[test]
+    fn project_and_everywhere_grants_skip_the_check_and_a_chat_ask_restores_it() {
+        use oxide_core::GrantState::{Allowed, Ask};
+        let tmp = tempfile::tempdir().expect("tmp");
+        let mut c = ctx(tmp.path());
+        let create = mcp("create_issue", false);
+        let allowed = Route::Run(Some(AutoMark::Allowed));
+        assert_eq!(c.route(&create, json!({})), Route::Check);
+        // The whole connector, for the project.
+        c.grants.set.project.insert("github/*".into(), Allowed);
+        assert_eq!(c.route(&create, json!({})), allowed);
+        // An Ask for this chat beats it: checked as if nothing were set.
+        c.grants.set.chat.insert("github/create_issue".into(), Ask);
+        assert_eq!(c.route(&create, json!({})), Route::Check);
+        c.grants.set.chat.clear();
+        c.grants.set.project.clear();
+        // One tool, everywhere.
+        c.grants
+            .set
+            .everywhere
+            .insert("github/create_issue".into(), Allowed);
+        assert_eq!(c.route(&create, json!({})), allowed);
+        // Hard stops aren't changed by grants on any level.
+        let py = entry(ToolKind::Builtin(Builtin::RunPython), false);
+        c.grants.set.everywhere.insert(py.grant_key(), Allowed);
+        assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
+        let skill = entry(ToolKind::Builtin(Builtin::SaveSkill), false);
+        c.grants.set.project.insert(skill.grant_key(), Allowed);
+        assert_eq!(c.route(&skill, json!({})), Route::Ask(None));
+        // The Always ask list beats every grant.
+        c.settings.tools.always_ask = vec!["github".into()];
+        assert_eq!(
+            c.route(&create, json!({})),
+            Route::Ask(Some(REASON_LISTED.into()))
         );
     }
 

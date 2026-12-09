@@ -2,6 +2,8 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
   commands,
   type ApprovalDecision,
+  type GrantLevel,
+  type GrantState,
   type SearchKeyKind,
   type WebSearchSettings,
 } from "@/bindings";
@@ -10,6 +12,13 @@ import { unwrap } from "@/lib/api";
 export const toolKeys = {
   usage: (conversationId: string) => ["tools", "usage", conversationId] as const,
   grants: (conversationId: string) => ["tools", "grants", conversationId] as const,
+  /** Tool Checks of a chat (Phase 35). */
+  checks: (conversationId: string) => ["tools", "checks", conversationId] as const,
+  allChecks: ["tools", "checks"] as const,
+  /** Grants saved on one level: everywhere, or a project's. */
+  levelGrants: (level: GrantLevel, id: string | null) =>
+    ["tools", "levelGrants", level, id ?? ""] as const,
+  allLevelGrants: ["tools", "levelGrants"] as const,
   pending: ["tools", "pending"] as const,
   searchKeys: ["tools", "searchKeys"] as const,
 };
@@ -37,7 +46,62 @@ export function useRevokeGrant(conversationId: string) {
   return useMutation({
     mutationFn: (toolKey: string | null) =>
       unwrap(commands.revokeChatToolGrant(conversationId, toolKey)),
-    onSuccess: (grants) => qc.setQueryData(toolKeys.grants(conversationId), grants),
+    onSuccess: (grants) => {
+      qc.setQueryData(toolKeys.grants(conversationId), grants);
+      void qc.invalidateQueries({ queryKey: toolKeys.checks(conversationId) });
+    },
+  });
+}
+
+/** Tool Checks (Phase 35): the tools a chat used, grouped by connector, with their states. */
+export function useToolChecks(conversationId: string) {
+  return useQuery({
+    queryKey: toolKeys.checks(conversationId),
+    queryFn: () => unwrap(commands.toolChecks(conversationId)),
+    enabled: conversationId !== "",
+  });
+}
+
+/** Grants saved everywhere, or for one project. */
+export function useLevelGrants(level: GrantLevel, id: string | null) {
+  return useQuery({
+    queryKey: toolKeys.levelGrants(level, id),
+    queryFn: () => unwrap(commands.listToolGrants(level, id)),
+    enabled: level === "everywhere" || (id ?? "") !== "",
+  });
+}
+
+export interface GrantChange {
+  /** `server/tool`, `builtin/<name>` or a connector `server/*`. */
+  unit: string;
+  level: GrantLevel;
+  /** `null` clears the level. */
+  state: GrantState | null;
+  conversationId?: string | null;
+  projectId?: string | null;
+}
+
+/** Sets or clears a grant; every chat's Tool Checks and the lists refresh. */
+export function useSetToolGrant() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (c: GrantChange) =>
+      unwrap(
+        commands.setToolGrant(
+          c.unit,
+          c.level,
+          c.state,
+          c.conversationId ?? null,
+          c.projectId ?? null,
+        ),
+      ),
+    onSettled: (_r, _e, c) => {
+      void qc.invalidateQueries({ queryKey: toolKeys.allChecks });
+      void qc.invalidateQueries({ queryKey: toolKeys.allLevelGrants });
+      if (c.conversationId) {
+        void qc.invalidateQueries({ queryKey: toolKeys.grants(c.conversationId) });
+      }
+    },
   });
 }
 
@@ -59,6 +123,7 @@ export function useAnswerApproval() {
       void qc.invalidateQueries({ queryKey: toolKeys.pending });
       if (v.decision === "allowChat") {
         void qc.invalidateQueries({ queryKey: toolKeys.grants(v.conversationId) });
+        void qc.invalidateQueries({ queryKey: toolKeys.checks(v.conversationId) });
       }
     },
   });
