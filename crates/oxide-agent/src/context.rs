@@ -341,7 +341,11 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
     if !tools.is_empty() {
         s.push_str(&format!(
             "\n\nYou can {}. Use tools when they help answer better or are needed for the task; \
-             don't use them for things you already know well. Some tool calls need the user's \
+             don't use them for things you already know well. When a connector or built-in tool \
+             does what's needed, use it before writing your own code (run_python, run_command) \
+             or driving a browser or the computer; those are for when no tool fits. If a tool \
+             fails, read its error: fix the call, or tell the user what's needed (a setting, a \
+             permission), before working around it. Some tool calls need the user's \
              approval; if one is declined, carry on without it or ask what they'd prefer. \
              When you use information from the web, mention where it came from.",
             join_list(&tools)
@@ -795,6 +799,23 @@ mod tests {
         });
         assert!(run.contains("scheduled run of the user's task “Morning brief”"));
         assert!(run.contains("don't ask any"));
+    }
+
+    #[test]
+    fn tools_come_before_own_code_and_errors_are_read() {
+        let p = system_prompt(&PromptContext {
+            connectors: vec!["sppb".into()],
+            python: true,
+            ..Default::default()
+        });
+        assert!(
+            p.contains("use it before writing your own code (run_python, run_command)"),
+            "{p}"
+        );
+        assert!(p.contains("If a tool fails, read its error"), "{p}");
+        // Without any tools there is no tools paragraph, so no rule either.
+        let none = system_prompt(&PromptContext::default());
+        assert!(!none.contains("before writing your own code"));
     }
 
     #[test]
