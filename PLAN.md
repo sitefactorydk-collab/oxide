@@ -955,7 +955,7 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 8. `run_python`'s gear only explains that Python is always checked.
 9. `oxide.log` shows no safety-check requests for granted calls.
 
-*Built 2026-12-09* (see PROGRESS.md; waiting for the Windows run and the manual checks). Deviations: `set_tool_grant(unit, level, toolState, conversationId?, projectId?)` (Tauri reserves `state`); an extra `tool_checks` command for the whole section; hard stops keep the chat's own card grants (Python in Manual, shell commands, apps on screen), listed with Ask again in the hard stop's explanation; the Always ask list shows as a hard stop.
+*Done 2026-12-10* (see PROGRESS.md; `5ef2cb8`, every manual check passed). Added after the checks at the user's request: an **All tools** gear in the Tool Checks header (`*`, chat and project levels only; not media generation; a tool's or connector's own setting beats it). Deviations: `set_tool_grant(unit, level, toolState, conversationId?, projectId?)` (Tauri reserves `state`); an extra `tool_checks` command for the whole section; hard stops keep the chat's own card grants (Python in Manual, shell commands, apps on screen), listed with Ask again in the hard stop's explanation; the Always ask list shows as a hard stop.
 
 ---
 

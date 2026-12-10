@@ -249,6 +249,61 @@ describe("Tool Checks", () => {
   });
 });
 
+describe("All tools, from the header's gear", () => {
+  it("allows every tool for the project, and a chat Ask takes it back", async () => {
+    const region = await openChat(() => joomlaChat());
+    const menu = await gear(region, "all tools");
+    expect(
+      within(menu)
+        .getAllByRole("radiogroup")
+        .map((g) => g.getAttribute("aria-label")),
+    ).toEqual(["All tools: This chat", "All tools: This project"]);
+    fireEvent.click(
+      within(within(menu).getByRole("radiogroup", { name: "All tools: This project" })).getByRole(
+        "radio",
+        { name: "Allowed" },
+      ),
+    );
+    await waitFor(() => expect(fakeState().projectGrants.get("p1")?.get("*")).toBe("allowed"));
+    const sppb = within(region).getByRole("group", { name: "sppb" });
+    await waitFor(() =>
+      expect(within(sppb).getAllByRole("listitem")[0]).toHaveTextContent(
+        "Allowed · all tools, this project",
+      ),
+    );
+    expect(region).toHaveTextContent("All allowed · this project");
+    // Python still always checked.
+    const builtins = within(region).getByRole("group", { name: "Built-in tools" });
+    expect(within(builtins).getAllByRole("listitem")[1]).toHaveTextContent("Always checked");
+    // "Ask" for this chat overrides the project's All tools.
+    fireEvent.click(
+      within(within(menu).getByRole("radiogroup", { name: "All tools: This chat" })).getByRole(
+        "radio",
+        { name: "Ask" },
+      ),
+    );
+    await waitFor(() => expect(fakeState().chatAsk.get("c2")).toEqual(["*"]));
+    await waitFor(() =>
+      expect(within(sppb).getAllByRole("listitem")[0]).toHaveTextContent("Checked"),
+    );
+    expect(menu).toHaveTextContent(/overrides the project’s All tools/);
+  });
+
+  it("offers only This chat outside a project, also before any tool ran", async () => {
+    const region = await openChat(() => undefined, "/chat/c4");
+    expect(region).toHaveTextContent("Tools this chat uses show here");
+    const menu = await gear(region, "all tools");
+    expect(
+      within(menu)
+        .getAllByRole("radiogroup")
+        .map((g) => g.getAttribute("aria-label")),
+    ).toEqual(["All tools: This chat"]);
+    fireEvent.click(within(menu).getByRole("radio", { name: "Allowed" }));
+    await waitFor(() => expect(fakeState().grants.get("c4")).toEqual(["*"]));
+    await waitFor(() => expect(region).toHaveTextContent("All allowed · this chat"));
+  });
+});
+
 describe("lists of grants", () => {
   it("Settings → Permissions lists what is allowed everywhere and removes it", async () => {
     renderApp("/settings/permissions", {
@@ -304,7 +359,10 @@ describe("Tool Checks wording", () => {
     const allowed = (level: "chat" | "project" | "everywhere", connector: boolean) =>
       row({
         status: "allowed",
-        grant: { ...row().grant, resolved: { state: "allowed", level, connector } },
+        grant: {
+          ...row().grant,
+          resolved: { state: "allowed", level, connector, allTools: false },
+        },
       });
     expect(statusText(allowed("project", false))).toBe("Allowed · this project");
     expect(statusText(allowed("everywhere", true))).toBe("Allowed · all sppb tools, everywhere");
@@ -317,6 +375,18 @@ describe("Tool Checks wording", () => {
       "Now: nothing is set, so Oxide asks before it runs.",
     );
     expect(unitLabel("sppb/*")).toBe("All sppb tools");
+    expect(unitLabel("*")).toBe("All tools");
+    expect(
+      statusText(
+        row({
+          status: "allowed",
+          grant: {
+            ...row().grant,
+            resolved: { state: "allowed", level: "project", connector: false, allTools: true },
+          },
+        }),
+      ),
+    ).toBe("Allowed · all tools, this project");
     expect(unitLabel("builtin/web_fetch")).toBe("web fetch");
   });
 

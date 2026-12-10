@@ -360,8 +360,16 @@ pub(crate) fn tool_checks(
             }
         })
         .collect();
+    let all = |m: &std::collections::HashMap<String, GrantState>| {
+        m.get(oxide_core::ALL_TOOLS_UNIT).copied()
+    };
     ToolChecks {
         mode: ctx.mode,
+        all_tools: oxide_core::LevelStates {
+            chat: all(&ctx.grants.set.chat),
+            project: all(&ctx.grants.set.project),
+            everywhere: None,
+        },
         project_id: ctx.project_id.clone(),
         project_name: ctx.project_name.clone(),
         rows,
@@ -380,7 +388,10 @@ pub(crate) async fn set_grant(
     state: Option<GrantState>,
 ) -> Result<(), AgentError> {
     let unit = unit.trim();
-    if unit_connector(unit).is_none() && state == Some(GrantState::Allowed) {
+    if unit != oxide_core::ALL_TOOLS_UNIT
+        && unit_connector(unit).is_none()
+        && state == Some(GrantState::Allowed)
+    {
         let settings = store.app_settings().await?;
         if let Some(why) = hard_stop(unit, &settings, false) {
             return Err(AgentError::Invalid(format!(

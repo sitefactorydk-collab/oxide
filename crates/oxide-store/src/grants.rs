@@ -121,6 +121,11 @@ impl Store {
                 "“{unit}” isn't a tool (server/tool) or a connector (server/*)"
             )));
         }
+        if unit == oxide_core::ALL_TOOLS_UNIT && scope == GrantScope::Everywhere {
+            return Err(StoreError::Invalid(
+                "all tools can be allowed for a chat or a project, not everywhere".into(),
+            ));
+        }
         match scope {
             GrantScope::Chat(id) => {
                 self.get_conversation(id).await?;
@@ -287,6 +292,20 @@ mod tests {
             .expect("list");
         assert_eq!(proj.len(), 1);
         assert_eq!(proj[0].level, GrantLevel::Project);
+
+        // All tools: for a chat or a project, never everywhere.
+        s.set_tool_grant(GrantScope::Chat(&c), "*", Some(GrantState::Allowed))
+            .await
+            .expect("all tools");
+        assert_eq!(
+            s.grant_set(&c, None).await.expect("set").chat.get("*"),
+            Some(&GrantState::Allowed)
+        );
+        assert!(
+            s.set_tool_grant(GrantScope::Everywhere, "*", Some(GrantState::Allowed))
+                .await
+                .is_err()
+        );
 
         // Bad units and unknown places are refused.
         assert!(

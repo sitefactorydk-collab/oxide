@@ -96,9 +96,9 @@ pub use github::{
     github_commit_message, github_readme, github_repo_name, github_secret_name, parse_github_repo,
 };
 pub use grants::{
-    GrantLevel, GrantSet, GrantState, LevelStates, ResolvedGrant, ToolCheckRow, ToolCheckStatus,
-    ToolChecks, ToolGrant, ToolGrantInfo, connector_unit, grant_for, key_connector, unit_connector,
-    valid_unit,
+    ALL_TOOLS_UNIT, GrantLevel, GrantSet, GrantState, LevelStates, ResolvedGrant, ToolCheckRow,
+    ToolCheckStatus, ToolChecks, ToolGrant, ToolGrantInfo, all_tools_cover, connector_unit,
+    grant_for, key_connector, unit_connector, valid_unit,
 };
 pub use mcp::{
     ChatTools, ImportCandidate, ImportPreview, ImportStatus, McpAnswer, McpAsk, McpCapabilities,

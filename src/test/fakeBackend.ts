@@ -619,12 +619,20 @@ function grantInfo(cid: string, toolKey: string): ToolGrantInfo {
     for (const level of ["chat", "project", "everywhere"] as GrantLevel[]) {
       const own = maps[level].get(toolKey);
       const conn = server ? maps[level].get(`${server}/*`) : undefined;
+      const all =
+        level !== "everywhere" && !toolKey.startsWith("builtin/generate_")
+          ? maps[level].get("*")
+          : undefined;
       if (own) {
-        resolved = { state: own, level, connector: false };
+        resolved = { state: own, level, connector: false, allTools: false };
         break;
       }
       if (conn) {
-        resolved = { state: conn, level, connector: true };
+        resolved = { state: conn, level, connector: true, allTools: false };
+        break;
+      }
+      if (all) {
+        resolved = { state: all, level, connector: false, allTools: true };
         break;
       }
     }
@@ -693,8 +701,14 @@ function toolChecksOf(cid: string) {
     r.status = status;
   }
   const projectId = state.conversations.find((c) => c.id === cid)?.projectId ?? null;
+  const maps = grantMaps(cid);
   return {
     mode,
+    allTools: {
+      chat: maps.chat.get("*") ?? null,
+      project: projectId ? (maps.project.get("*") ?? null) : null,
+      everywhere: null,
+    },
     projectId,
     projectName: state.projects.find((p) => p.id === projectId)?.name ?? null,
     rows,
@@ -708,6 +722,9 @@ function setGrant(
   cid: string | null,
   pid: string | null,
 ): void {
+  if (unit === "*" && level === "everywhere") {
+    throw new Error("all tools can be allowed for a chat or a project, not everywhere");
+  }
   if (value === "allowed" && HARD_STOPS[unit]) {
     throw new Error(`This tool can't be allowed: ${HARD_STOPS[unit]}`);
   }

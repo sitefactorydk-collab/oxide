@@ -814,6 +814,24 @@ mod tests {
         let skill = entry(ToolKind::Builtin(Builtin::SaveSkill), false);
         c.grants.set.project.insert(skill.grant_key(), Allowed);
         assert_eq!(c.route(&skill, json!({})), Route::Ask(None));
+        // All tools for the chat: connector tools and built-ins run, hard stops and media
+        // generation don't.
+        c.grants.set.everywhere.clear();
+        c.grants.set.project.clear();
+        c.grants.set.chat.insert("*".into(), Allowed);
+        assert_eq!(c.route(&create, json!({})), allowed);
+        assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
+        assert_eq!(c.route(&skill, json!({})), Route::Ask(None));
+        let video = entry(
+            ToolKind::Builtin(Builtin::Generate(
+                oxide_core::generation::GenerationKind::Video,
+            )),
+            false,
+        );
+        assert_eq!(
+            c.route(&video, json!({})),
+            Route::Ask(Some(REASON_GENERATE.into()))
+        );
         // The Always ask list beats every grant.
         c.settings.tools.always_ask = vec!["github".into()];
         assert_eq!(

@@ -6209,7 +6209,11 @@ export type ResolvedGrant = { state: GrantState; level: GrantLevel;
 /**
  * Set for the whole connector (`server/*`), not the tool itself.
  */
-connector: boolean }
+connector: boolean; 
+/**
+ * Set for all tools (`*`), not the tool or its connector.
+ */
+allTools: boolean }
 /**
  * Who wrote a message.
  */
@@ -6872,7 +6876,11 @@ export type ToolCheckStatus =
 /**
  * The Tool Checks section of a chat.
  */
-export type ToolChecks = { mode: PermissionMode; projectId: string | null; projectName: string | null; 
+export type ToolChecks = { mode: PermissionMode; 
+/**
+ * "All tools" (`*`) on the chat and project levels.
+ */
+allTools: LevelStates; projectId: string | null; projectName: string | null; 
 /**
  * Connector tools grouped by connector in order of first use, then built-in tools.
  */

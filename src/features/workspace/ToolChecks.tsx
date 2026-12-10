@@ -16,7 +16,10 @@ import { toast } from "@/lib/toast";
 import { grantLabel } from "./grants";
 import { useToolCheckFocus } from "./store";
 import {
+  ALL_TOOLS_LEVELS,
   GRANT_LEVELS,
+  allToolsNote,
+  allToolsNowLine,
   TOOL_CHECKS_SHOWN,
   choiceOf,
   connectorNowLine,
@@ -71,10 +74,30 @@ export function ToolChecks({
     scroll(10);
   }, [focusKey, focus.nonce, focus.conversationId, id]);
 
+  const aside = (
+    <span className="flex items-center gap-1">
+      {rows.length > 0 && (
+        <span className="text-xs tabular-nums text-fg-subtle">
+          {rows.length} {rows.length === 1 ? "tool" : "tools"}
+        </span>
+      )}
+      {allToolsNote(data?.allTools) && (
+        <span className="text-xs text-accent">· {allToolsNote(data?.allTools)}</span>
+      )}
+      <GearMenu
+        label="Tool checks for all tools"
+        open={menu === "all"}
+        onOpenChange={(o) => setMenu(o ? "all" : null)}
+      >
+        <AllToolsMenu id={id} states={data?.allTools} projectId={data?.projectId ?? null} />
+      </GearMenu>
+    </span>
+  );
+
   if (rows.length === 0) {
     return wrap(
       "Tool Checks",
-      null,
+      aside,
       <p className="text-sm text-fg-subtle">
         Tools this chat uses show here. Use a tool’s gear to let it run without asking.
       </p>,
@@ -85,9 +108,7 @@ export function ToolChecks({
   const hidden = rows.length - shown.length;
   return wrap(
     "Tool Checks",
-    <span className="text-xs tabular-nums text-fg-subtle">
-      {rows.length} {rows.length === 1 ? "tool" : "tools"}
-    </span>,
+    aside,
     <div ref={listRef} className="flex flex-col gap-2">
       {groups.map((g) => (
         <div
@@ -225,13 +246,16 @@ function LevelControls({
   states,
   projectId,
   onChange,
+  only,
 }: {
   title: string;
   states: LevelStates | null | undefined;
   projectId: string | null;
   onChange: (level: GrantLevel, choice: GrantChoice) => void;
+  /** The levels offered (default: all three). */
+  only?: GrantLevel[];
 }) {
-  const levels = GRANT_LEVELS.filter((l) => l !== "project" || projectId !== null);
+  const levels = (only ?? GRANT_LEVELS).filter((l) => l !== "project" || projectId !== null);
   return (
     <div className="flex flex-col gap-2">
       {levels.map((level) => (
@@ -363,5 +387,42 @@ function ChatOnlyGrants({ id, toolKey }: { id: string; toolKey: string }) {
         ))}
       </ul>
     </div>
+  );
+}
+
+/**
+ * All tools (`*`) for this chat and, in a project, the project: every tool used now or later,
+ * except the ones that always ask and media generation. A tool's or connector's own setting
+ * on the same level beats it.
+ */
+function AllToolsMenu({
+  id,
+  states,
+  projectId,
+}: {
+  id: string;
+  states: LevelStates | null | undefined;
+  projectId: string | null;
+}) {
+  const change = useChange(id, "*", projectId);
+  return (
+    <>
+      <MenuTitle sub="Tools used now and later in this chat">All tools</MenuTitle>
+      <LevelControls
+        title="All tools"
+        states={states}
+        projectId={projectId}
+        onChange={change}
+        only={ALL_TOOLS_LEVELS}
+      />
+      <p className="text-xs text-fg-subtle">
+        Not covered: Python, shell commands, computer use, saving skills, reports, deleting for
+        good, media generation and tools on your Always ask list. A tool’s or connector’s own
+        setting beats this one.
+      </p>
+      <p className="border-t border-line pt-2 text-sm text-fg-muted">
+        {allToolsNowLine(states, projectId !== null)}
+      </p>
+    </>
   );
 }
