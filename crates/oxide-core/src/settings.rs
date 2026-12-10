@@ -190,7 +190,7 @@ impl Default for ModelSettings {
 /// Default number of tool steps in one reply.
 pub const DEFAULT_MAX_STEPS: u32 = 25;
 /// Most tool steps Oxide allows in one reply.
-pub const MAX_MAX_STEPS: u32 = 200;
+pub const MAX_MAX_STEPS: u32 = 5000;
 
 /// Tool approvals and the tool loop (Settings → Permissions).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
@@ -626,6 +626,10 @@ mod tests {
         s.web_search.searxng_url = " http://localhost:8888/ ".into();
         let s = s.normalized();
         assert_eq!(s.tools.max_steps, 1);
+        let mut big = AppSettings::default();
+        big.tools.max_steps = 9000;
+        assert_eq!(big.normalized().tools.max_steps, MAX_MAX_STEPS);
+        assert_eq!(MAX_MAX_STEPS, 5000);
         assert_eq!(s.web_search.max_results, 10);
         assert_eq!(s.web_search.searxng_url, "http://localhost:8888");
     }

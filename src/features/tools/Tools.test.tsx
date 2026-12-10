@@ -351,7 +351,11 @@ describe("tool settings", () => {
     const steps = screen.getByRole("spinbutton", { name: /Most tool steps per reply/ });
     fireEvent.change(steps, { target: { value: "500" } });
     fireEvent.blur(steps);
-    await waitFor(() => expect(fakeState().settings.tools.maxSteps).toBe(200));
+    await waitFor(() => expect(fakeState().settings.tools.maxSteps).toBe(500));
+    // At most 5000.
+    fireEvent.change(steps, { target: { value: "9000" } });
+    fireEvent.blur(steps);
+    await waitFor(() => expect(fakeState().settings.tools.maxSteps).toBe(5000));
   });
 
   it("picks a search service, stores its key and tests it", async () => {

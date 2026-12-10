@@ -25,7 +25,7 @@ import {
   Toggle,
 } from "@/features/settings/ui";
 
-const MAX_STEPS = 200;
+const MAX_STEPS = 5000;
 
 /** Settings → Permissions: approvals and the tool loop. */
 export function PermissionsSection() {
