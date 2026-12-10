@@ -9,12 +9,17 @@ use std::time::Duration;
 use futures_util::FutureExt;
 use futures_util::future::BoxFuture;
 use oxide_core::{
-    ContentBlock, ModelCapabilities, ModelInfo, ProviderKind, Role, StopReason, ThinkingStyle,
-    Usage, model::model_id,
+    ContentBlock, Effort, ModelCapabilities, ModelInfo, ProviderKind, Role, StopReason,
+    ThinkingStyle, Usage, model::model_id,
 };
+
+/// The effort levels Strata takes (`reasoning_effort`), lowest first.
+const STRATA_EFFORTS: [Effort; 3] = [Effort::Low, Effort::Medium, Effort::Xhigh];
 use serde_json::{Map, Value, json};
 
-use crate::capabilities::{OpenAiModel, lmstudio_from_native, openai_curated};
+use crate::capabilities::{
+    OpenAiModel, known_reasoning_levels, lmstudio_from_native, openai_curated,
+};
 use crate::http::{describe, send_with_retry, status_error, streaming_client};
 use crate::media::{IMAGE_OMITTED, base64_of, is_text, pdf_as_text, text_of};
 use crate::sse::SseEvent;
@@ -77,15 +82,21 @@ impl OpenAiCompatProvider {
 
     /// Ids from an OpenAI-style `GET /models`, with the context window when the entry
     /// names one.
-    async fn model_entries(&self) -> Result<Vec<(String, Option<u32>)>, LlmError> {
-        let v = self
+    /// The entries of `GET /models`, as the server sent them.
+    async fn model_data(&self) -> Result<Vec<Value>, LlmError> {
+        let mut v = self
             .get_json(&format!("{}/models", self.endpoint.base_url))
             .await?;
-        let data = v
-            .get("data")
-            .and_then(Value::as_array)
-            .ok_or_else(|| LlmError::Decode("no model list in the response".into()))?;
-        Ok(data
+        match v.get_mut("data").map(Value::take) {
+            Some(Value::Array(data)) => Ok(data),
+            _ => Err(LlmError::Decode("no model list in the response".into())),
+        }
+    }
+
+    async fn model_entries(&self) -> Result<Vec<(String, Option<u32>)>, LlmError> {
+        Ok(self
+            .model_data()
+            .await?
             .iter()
             .filter_map(|m| {
                 let id = m.get("id").and_then(Value::as_str)?;
@@ -137,7 +148,17 @@ impl OpenAiCompatProvider {
                 Ok(ModelListing {
                     models: entries
                         .iter()
-                        .map(|(id, context)| self.info(id, ModelCapabilities::default(), *context))
+                        .map(|(id, context)| {
+                            // Known reasoning families take `reasoning_effort` (gpt-oss, Gemini…).
+                            let (effort, default_effort) =
+                                known_reasoning_levels(id).unwrap_or_default();
+                            let caps = ModelCapabilities {
+                                effort,
+                                default_effort,
+                                ..ModelCapabilities::default()
+                            };
+                            self.info(id, caps, *context)
+                        })
                         .collect(),
                     unverified: entries.into_iter().map(|(id, _)| id.clone()).collect(),
                 })
@@ -163,22 +184,55 @@ impl OpenAiCompatProvider {
                 }
             },
             ProviderKind::Strata | ProviderKind::Anthropic => {
-                let entries: Vec<(String, Option<u32>)> = self
-                    .model_entries()
-                    .await?
-                    .into_iter()
+                let data = self.model_data().await?;
+                let entries: Vec<(String, Option<u32>)> = data
+                    .iter()
+                    .filter_map(|m| {
+                        let id = m.get("id").and_then(Value::as_str)?;
+                        Some((id.to_owned(), context_of(m)))
+                    })
                     .filter(|(id, _)| !id.contains("embed"))
                     .collect();
+                let entry_of = |id: &str| {
+                    data.iter()
+                        .find(|m| m.get("id").and_then(Value::as_str) == Some(id))
+                };
                 // Strata honors `chat_template_kwargs.enable_thinking` (tested in Phase 4);
                 // models without a thinking mode ignore it.
-                let caps = ModelCapabilities {
+                let mut caps = ModelCapabilities {
                     thinking: ThinkingStyle::Switch,
                     thinking_off: true,
                     ..ModelCapabilities::default()
                 };
+                if self.endpoint.kind == ProviderKind::Strata {
+                    // Strata takes `reasoning_effort` low / medium / xhigh (Qwen3.8-Flash-Next,
+                    // xhigh by default) and appends it at the end of the prompt itself.
+                    caps.effort = STRATA_EFFORTS.to_vec();
+                    caps.default_effort = Some(Effort::Xhigh);
+                }
                 let models = entries
                     .iter()
-                    .map(|(id, context)| self.info(id, caps.clone(), *context))
+                    .map(|(id, context)| {
+                        let mut caps = caps.clone();
+                        // A known family's own levels (gpt-oss: up to high), else Strata's.
+                        if let Some((effort, default_effort)) = known_reasoning_levels(id)
+                            .filter(|_| self.endpoint.kind == ProviderKind::Strata)
+                        {
+                            caps.effort = effort;
+                            caps.default_effort = default_effort;
+                        }
+                        let entry = entry_of(id);
+                        // Strata says which models take pictures (requests still leave
+                        // images to the server, as before).
+                        if entry.and_then(strata_takes_images) == Some(true) {
+                            caps.images = true;
+                        }
+                        let mut info = self.info(id, caps, *context);
+                        if let Some(label) = entry.and_then(strata_label) {
+                            info.label = label;
+                        }
+                        info
+                    })
                     .collect();
                 Ok(ModelListing {
                     models,
@@ -286,6 +340,24 @@ impl Provider for OpenAiCompatProvider {
 /// The context window a model-list entry reports, under the names servers use: LM Studio
 /// (`loaded_context_length`, then `max_context_length`), vLLM (`max_model_len`), llama.cpp
 /// (`meta.n_ctx`), and the generic `context_length` / `context_window`.
+/// Strata's readable name for a model (`meta.label`, e.g. "Swift 1.5 IQ2_XS").
+fn strata_label(entry: &Value) -> Option<String> {
+    entry
+        .pointer("/meta/label")
+        .and_then(Value::as_str)
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && l.chars().count() <= 120)
+        .map(str::to_owned)
+}
+
+/// Whether Strata lists images among a model's inputs (`architecture.input_modalities`).
+fn strata_takes_images(entry: &Value) -> Option<bool> {
+    let list = entry
+        .pointer("/architecture/input_modalities")?
+        .as_array()?;
+    Some(list.iter().any(|m| m.as_str() == Some("image")))
+}
+
 fn context_of(entry: &Value) -> Option<u32> {
     const KEYS: [&str; 7] = [
         "/loaded_context_length",
@@ -338,16 +410,13 @@ pub(crate) async fn request_body(kind: ProviderKind, req: &ChatRequest) -> Resul
         };
         body.insert(key.into(), json!(max));
     }
+    // How much to think: the level is already one the model lists (`effective_effort`), so it
+    // goes as it is. Not while thinking is switched off (that sends "none" or the template
+    // switch below).
     if let Some(effort) = req.effort
-        && kind == ProviderKind::OpenAi
+        && req.thinking != Thinking::Off
     {
-        // OpenAI reasoning models take low / medium / high.
-        let level = match effort {
-            oxide_core::Effort::Low => "low",
-            oxide_core::Effort::Medium => "medium",
-            _ => "high",
-        };
-        body.insert("reasoning_effort".into(), json!(level));
+        body.insert("reasoning_effort".into(), json!(effort.as_str()));
     }
     if req.thinking == Thinking::Off && kind != ProviderKind::OpenAi {
         body.insert(
@@ -1052,6 +1121,25 @@ mod tests {
             json!({"enable_thinking": false})
         );
         assert!(body.get("reasoning_effort").is_none());
+        // Strata with thinking on: the chosen level (high and above → xhigh).
+        let mut on = req.clone();
+        on.thinking = Thinking::Default;
+        let strata = request_body(ProviderKind::Strata, &on)
+            .await
+            .expect("builds");
+        assert_eq!(strata["reasoning_effort"], "xhigh");
+        assert!(strata.get("chat_template_kwargs").is_none());
+        on.effort = Some(oxide_core::Effort::Low);
+        let strata = request_body(ProviderKind::Strata, &on)
+            .await
+            .expect("builds");
+        assert_eq!(strata["reasoning_effort"], "low");
+        // No level chosen: nothing sent, the server's default applies.
+        on.effort = None;
+        let strata = request_body(ProviderKind::Strata, &on)
+            .await
+            .expect("builds");
+        assert!(strata.get("reasoning_effort").is_none());
         // LM Studio gets reasoning_effort "none" as well (Gemma 4 ignores the template switch).
         let lm = request_body(ProviderKind::LmStudio, &req)
             .await
@@ -1065,8 +1153,11 @@ mod tests {
         assert!(content.contains("can't see images"), "{content}");
         assert!(content.contains("scan.pdf"), "{content}");
         assert!(content.ends_with("what's this?"));
-        // OpenAI: effort maps to the nearest reasoning_effort, no template switch.
-        let body = request_body(ProviderKind::OpenAi, &req)
+        // OpenAI: the level as it is (it's one the model lists), no template switch.
+        let mut high = req.clone();
+        high.effort = Some(oxide_core::Effort::High);
+        high.thinking = Thinking::Default;
+        let body = request_body(ProviderKind::OpenAi, &high)
             .await
             .expect("builds");
         assert_eq!(body["reasoning_effort"], "high");
@@ -1117,7 +1208,11 @@ mod tests {
     #[tokio::test]
     async fn strata_models_are_unverified_until_probed() {
         let server = serve(vec![
-            Reply::json(r#"{"data":[{"id":"strata-a","context_length":131072},{"id":"strata-embed"}]}"#),
+            Reply::json(
+                r#"{"data":[{"id":"strata-a","context_length":131072,
+                "architecture":{"input_modalities":["text","image"]},
+                "meta":{"label":"Swift 1.5 IQ2_XS","n_ctx":524288}},{"id":"strata-embed"}]}"#,
+            ),
             Reply::json(r#"{"choices":[{"message":{"role":"assistant","content":null,
                 "tool_calls":[{"id":"c","type":"function","function":{"name":"ping","arguments":"{}"}}]}}]}"#),
             Reply::json(r#"{"choices":[{"message":{"role":"assistant","content":"pong"}}]}"#),
@@ -1130,7 +1225,20 @@ mod tests {
         let listing = provider.list_models().await.expect("lists");
         assert_eq!(listing.unverified, vec!["strata-a"]);
         assert!(!listing.models[0].capabilities.tools);
+        // Effort levels for Strata, xhigh by default.
+        assert_eq!(
+            listing.models[0].capabilities.effort,
+            vec![Effort::Low, Effort::Medium, Effort::Xhigh]
+        );
+        assert_eq!(
+            listing.models[0].capabilities.default_effort,
+            Some(Effort::Xhigh)
+        );
         assert_eq!(listing.models[0].context_window, Some(131_072));
+        // Strata's readable name and picture support.
+        assert_eq!(listing.models[0].label, "Swift 1.5 IQ2_XS");
+        assert_eq!(listing.models[0].model, "strata-a");
+        assert!(listing.models[0].capabilities.images);
         assert!(provider.probe_tools("strata-a").await.expect("probes"));
         assert!(!provider.probe_tools("strata-a").await.expect("probes"));
         assert!(!provider.probe_tools("strata-a").await.expect("probes"));

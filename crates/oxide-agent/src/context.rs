@@ -723,10 +723,12 @@ pub fn plan_request(
         // OpenAI-compatible servers pick their own output limit.
         request.max_tokens = None;
         request.cache = false;
-        request.effort = if kind == ProviderKind::OpenAi {
-            effort
-        } else {
+        // Reasoning models take a level (`reasoning_effort`); models with an on/off switch
+        // (Strata) only while thinking is on.
+        request.effort = if caps.thinking == ThinkingStyle::Switch && !thinking_on {
             None
+        } else {
+            effort
         };
         request.thinking = match (caps.thinking, thinking_on) {
             (ThinkingStyle::Switch, false) => Thinking::Off,
@@ -1463,5 +1465,47 @@ mod tests {
         assert!(req.images);
         plan_request(&mut req, ProviderKind::Strata, &local, None, on(), 8_000);
         assert_eq!(req.thinking, Thinking::Default);
+
+        // Strata's effort: sent while thinking is on, the nearest level it has.
+        let strata = ModelCapabilities {
+            effort: vec![Effort::Low, Effort::Medium, Effort::Xhigh],
+            default_effort: Some(Effort::Xhigh),
+            ..local.clone()
+        };
+        let low_on = GenerateOptions {
+            thinking: true,
+            effort: Some(Effort::Low),
+        };
+        plan_request(&mut req, ProviderKind::Strata, &strata, None, low_on, 8_000);
+        assert_eq!(
+            (req.thinking, req.effort),
+            (Thinking::Default, Some(Effort::Low))
+        );
+        let high_on = GenerateOptions {
+            thinking: true,
+            effort: Some(Effort::High),
+        };
+        plan_request(
+            &mut req,
+            ProviderKind::Strata,
+            &strata,
+            None,
+            high_on,
+            8_000,
+        );
+        assert_eq!(req.effort, Some(Effort::Medium));
+        let low_off = GenerateOptions {
+            thinking: false,
+            effort: Some(Effort::Low),
+        };
+        plan_request(
+            &mut req,
+            ProviderKind::Strata,
+            &strata,
+            None,
+            low_off,
+            8_000,
+        );
+        assert_eq!((req.thinking, req.effort), (Thinking::Off, None));
     }
 }

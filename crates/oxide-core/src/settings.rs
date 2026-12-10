@@ -145,6 +145,19 @@ pub struct ModelSettings {
     /// Whether a model sees images, set by hand where the server doesn't say (Strata,
     /// OpenAI-compatible servers). Overrides what Oxide worked out.
     pub images: Vec<ModelImagesOverride>,
+    /// Effort levels set by hand, for models whose levels Oxide guessed wrong or couldn't find.
+    /// Overrides what Oxide worked out.
+    pub effort: Vec<ModelEffortOverride>,
+}
+
+/// The effort levels of one model, set in Settings → Models.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ModelEffortOverride {
+    /// `<providerId>/<model>`.
+    pub model: String,
+    /// The levels it takes, lowest first. Empty: no effort control.
+    pub levels: Vec<crate::Effort>,
 }
 
 /// "Can see images" for one model, set in Settings → Models.
@@ -165,11 +178,25 @@ impl ModelSettings {
             .map(|o| o.images)
     }
 
-    /// Applies the user's "Can see images" answers to listed models.
+    /// The user's effort levels for a model, if they set them.
+    pub fn effort_for(&self, model_id: &str) -> Option<&[crate::Effort]> {
+        self.effort
+            .iter()
+            .find(|o| o.model == model_id)
+            .map(|o| o.levels.as_slice())
+    }
+
+    /// Applies the user's "Can see images" answers and effort levels to listed models.
     pub fn apply_to(&self, models: &mut [crate::model::ModelInfo]) {
         for m in models {
             if let Some(images) = self.images_for(&m.id) {
                 m.capabilities.images = images;
+            }
+            if let Some(levels) = self.effort_for(&m.id) {
+                // The server's default only stays when it's still one of the levels.
+                let default = m.capabilities.default_effort.filter(|d| levels.contains(d));
+                m.capabilities.effort = levels.to_vec();
+                m.capabilities.default_effort = default;
             }
         }
     }
@@ -183,6 +210,7 @@ impl Default for ModelSettings {
             title_model: None,
             thinking_budget: DEFAULT_THINKING_BUDGET,
             images: Vec::new(),
+            effort: Vec::new(),
         }
     }
 }
@@ -407,6 +435,22 @@ impl AppSettings {
         images.reverse();
         images.truncate(500);
         self.models.images = images;
+        // Effort levels: valid ids, the last answer per model, levels in order without repeats.
+        let mut effort: Vec<ModelEffortOverride> = Vec::new();
+        for o in std::mem::take(&mut self.models.effort).into_iter().rev() {
+            let model = o.model.trim().to_owned();
+            if crate::model::split_model_id(&model).is_some()
+                && !effort.iter().any(|e| e.model == model)
+            {
+                let mut levels = o.levels;
+                levels.sort();
+                levels.dedup();
+                effort.push(ModelEffortOverride { model, levels });
+            }
+        }
+        effort.reverse();
+        effort.truncate(500);
+        self.models.effort = effort;
         self.tools.max_steps = self.tools.max_steps.clamp(1, MAX_MAX_STEPS);
         self.tools.safety_model = self
             .tools
@@ -569,6 +613,65 @@ mod tests {
         let s = s.normalized();
         assert_eq!(s.models.thinking_budget, MIN_THINKING_BUDGET);
         assert_eq!(s.models.title_model, None);
+    }
+
+    #[test]
+    fn effort_levels_can_be_set_per_model() {
+        use crate::Effort::{Low, Medium, Xhigh};
+        let s: AppSettings = serde_json::from_str("{}").expect("parses");
+        assert!(s.models.effort.is_empty());
+        let mut s = AppSettings::default();
+        s.models.effort = vec![
+            ModelEffortOverride {
+                model: "strata/swift".into(),
+                levels: vec![Low],
+            },
+            ModelEffortOverride {
+                model: "bad".into(),
+                levels: vec![Low],
+            },
+            ModelEffortOverride {
+                model: " strata/swift ".into(),
+                levels: vec![Xhigh, Low, Medium, Low],
+            },
+        ];
+        let s = s.normalized();
+        assert_eq!(
+            s.models.effort,
+            vec![ModelEffortOverride {
+                model: "strata/swift".into(),
+                levels: vec![Low, Medium, Xhigh]
+            }]
+        );
+        let caps = crate::ModelCapabilities {
+            effort: vec![Low, Medium, crate::Effort::High],
+            default_effort: Some(crate::Effort::High),
+            ..Default::default()
+        };
+        let info = |id: &str| crate::ModelInfo {
+            id: id.into(),
+            provider_id: "strata".into(),
+            model: id.into(),
+            label: id.into(),
+            capabilities: caps.clone(),
+            context_window: None,
+            max_output_tokens: None,
+        };
+        let mut models = vec![info("strata/swift"), info("strata/other")];
+        s.models.apply_to(&mut models);
+        assert_eq!(models[0].capabilities.effort, vec![Low, Medium, Xhigh]);
+        // High isn't one of the set levels any more, so the default is the server's own.
+        assert_eq!(models[0].capabilities.default_effort, None);
+        assert_eq!(models[1].capabilities, caps);
+        // No levels: no effort control.
+        let mut none = AppSettings::default();
+        none.models.effort = vec![ModelEffortOverride {
+            model: "strata/swift".into(),
+            levels: vec![],
+        }];
+        let mut models = vec![info("strata/swift")];
+        none.normalized().models.apply_to(&mut models);
+        assert!(models[0].capabilities.effort.is_empty());
     }
 
     #[test]

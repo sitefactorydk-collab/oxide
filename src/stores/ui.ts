@@ -55,7 +55,8 @@ interface UiActions {
   toggleRightPanel: () => void;
   toggleSection: (section: "starred" | "recents") => void;
   setModelId: (id: string) => void;
-  toggleThinking: () => void;
+  /** Sets thinking and the effort level together (the model picker's Effort menu). */
+  setReasoning: (thinking: boolean, effort: Effort | null) => void;
   setEffort: (effort: Effort | null) => void;
   setSearchOpen: (open: boolean) => void;
   setShortcutsOpen: (open: boolean) => void;
@@ -93,7 +94,7 @@ export const useUi = create<UiState>()(
           section === "starred" ? { starredOpen: !s.starredOpen } : { recentsOpen: !s.recentsOpen },
         ),
       setModelId: (modelId) => set({ modelId }),
-      toggleThinking: () => set((s) => ({ thinking: !s.thinking })),
+      setReasoning: (thinking, effort) => set({ thinking, effort }),
       setEffort: (effort) => set({ effort }),
       setSearchOpen: (searchOpen) => set({ searchOpen }),
       setShortcutsOpen: (shortcutsOpen) => set({ shortcutsOpen }),

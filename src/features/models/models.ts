@@ -69,6 +69,71 @@ export function effectiveEffort(
   );
 }
 
+/**
+ * Whether the effort level applies with this thinking choice: models with an on/off thinking
+ * switch (Strata) only take one while thinking is on.
+ */
+export function effortApplies(caps: ModelCapabilities, thinking: boolean): boolean {
+  return caps.effort.length > 0 && (caps.thinking !== "switch" || thinking);
+}
+
+/**
+ * One entry of the composer's Effort menu: thinking switched off, thinking on with the model's
+ * own default ("default" / "on"), or a level.
+ */
+export type ReasoningChoice = "off" | "on" | "default" | Effort;
+
+/** Whether a model's thinking can be switched off from Oxide. */
+export function canTurnThinkingOff(caps: ModelCapabilities): boolean {
+  return (
+    caps.thinking === "switch" ||
+    caps.thinking === "budget" ||
+    (caps.thinking === "adaptive" && caps.thinkingOff)
+  );
+}
+
+/**
+ * What the Effort menu offers for a model, in order: "Thinking disabled" (when thinking can
+ * be switched off), then its levels (with "default" first when it has no default level of its
+ * own), or plain "on" for models that think without levels. Empty: nothing to choose.
+ */
+export function reasoningChoices(caps: ModelCapabilities): ReasoningChoice[] {
+  const out: ReasoningChoice[] = [];
+  if (canTurnThinkingOff(caps)) out.push("off");
+  if (caps.effort.length > 0) {
+    if (!caps.defaultEffort) out.push("default");
+    out.push(...caps.effort);
+  } else if (caps.thinking !== "none") {
+    out.push("on");
+  }
+  return out.length > 1 ? out : [];
+}
+
+/** The entry that applies now, from the composer's thinking switch and effort level. */
+export function currentChoice(
+  caps: ModelCapabilities,
+  thinking: boolean,
+  effort: Effort | null,
+): ReasoningChoice {
+  if (canTurnThinkingOff(caps) && !thinking) return "off";
+  if (caps.effort.length === 0) return "on";
+  return effectiveEffort(caps, effort) ?? caps.defaultEffort ?? "default";
+}
+
+/** The composer state for an entry. */
+export function choiceState(choice: ReasoningChoice): { thinking: boolean; effort: Effort | null } {
+  if (choice === "off") return { thinking: false, effort: null };
+  if (choice === "on" || choice === "default") return { thinking: true, effort: null };
+  return { thinking: true, effort: choice };
+}
+
+export function choiceLabel(choice: ReasoningChoice): string {
+  if (choice === "off") return "Thinking disabled";
+  if (choice === "on") return "Thinking";
+  if (choice === "default") return "Default";
+  return EFFORT_LABELS[choice];
+}
+
 /** Whether the model thinks no matter what (adaptive thinking that can't be switched off). */
 export function alwaysThinks(caps: ModelCapabilities): boolean {
   return caps.thinking === "adaptive" && !caps.thinkingOff;

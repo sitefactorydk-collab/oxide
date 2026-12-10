@@ -394,5 +394,20 @@ mod tests {
                 .iter()
                 .all(|m| m.capabilities.images)
         );
+        // Effort levels set by hand reach chats too (Settings → Models).
+        let mut s = store.app_settings().await.expect("settings");
+        s.models.effort = vec![oxide_core::ModelEffortOverride {
+            model: "lmstudio/fake-model".into(),
+            levels: vec![oxide_core::Effort::Low, oxide_core::Effort::Xhigh],
+        }];
+        store.save_app_settings(s).await.expect("saved");
+        assert_eq!(
+            reg.find("lmstudio/fake-model")
+                .await
+                .expect("found")
+                .capabilities
+                .effort,
+            vec![oxide_core::Effort::Low, oxide_core::Effort::Xhigh]
+        );
     }
 }

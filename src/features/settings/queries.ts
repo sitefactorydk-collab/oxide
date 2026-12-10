@@ -40,6 +40,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     titleModel: null,
     thinkingBudget: 8000,
     images: [],
+    effort: [],
   },
   tools: {
     autoAllowReadOnly: false,

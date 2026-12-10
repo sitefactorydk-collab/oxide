@@ -5347,6 +5347,18 @@ effort: Effort[];
  */
 defaultEffort: Effort | null }
 /**
+ * The effort levels of one model, set in Settings → Models.
+ */
+export type ModelEffortOverride = { 
+/**
+ * `<providerId>/<model>`.
+ */
+model: string; 
+/**
+ * The levels it takes, lowest first. Empty: no effort control.
+ */
+levels: Effort[] }
+/**
  * "Can see images" for one model, set in Settings → Models.
  */
 export type ModelImagesOverride = { 
@@ -5392,7 +5404,12 @@ thinkingBudget: number;
  * Whether a model sees images, set by hand where the server doesn't say (Strata,
  * OpenAI-compatible servers). Overrides what Oxide worked out.
  */
-images: ModelImagesOverride[] }
+images: ModelImagesOverride[]; 
+/**
+ * Effort levels set by hand, for models whose levels Oxide guessed wrong or couldn't find.
+ * Overrides what Oxide worked out.
+ */
+effort: ModelEffortOverride[] }
 export type NewMemory = { projectId: string | null; text: string }
 export type NewProject = { name: string; description: string }
 /**

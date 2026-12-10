@@ -142,8 +142,9 @@ pub use schedule::{
 };
 pub use settings::{
     AppSettings, AppearanceSettings, ChatFont, DesktopSettings, DictationSettings, MemorySettings,
-    ModelImagesOverride, ModelSettings, ProfileSettings, ProjectSettings, ShellSettings, ThemePref,
-    ToolSettings, ToolSteps, UiLanguage, WebSearchProvider, WebSearchSettings,
+    ModelEffortOverride, ModelImagesOverride, ModelSettings, ProfileSettings, ProjectSettings,
+    ShellSettings, ThemePref, ToolSettings, ToolSteps, UiLanguage, WebSearchProvider,
+    WebSearchSettings,
 };
 pub use tools::{
     ApprovalDecision, SearchKeyKind, ToolApprovalRequest, ToolUsage, ToolUsageKind, WebSearchKeys,

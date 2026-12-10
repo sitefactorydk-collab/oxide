@@ -121,12 +121,4 @@ describe("model picker", () => {
     const lm = await screen.findByRole("region", { name: "LM Studio models" });
     expect(within(lm).getByText("No tools")).toBeInTheDocument();
   });
-
-  it("disables extended thinking for models that can't think", async () => {
-    renderApp("/chat/c5", { ui: { thinking: true } });
-    const toggle = await screen.findByRole("button", { name: "Extended thinking" });
-    // Until the model list arrives, any model may think; then this one can't.
-    await waitFor(() => expect(toggle).toBeDisabled());
-    expect(toggle).toHaveAttribute("aria-pressed", "false");
-  });
 });

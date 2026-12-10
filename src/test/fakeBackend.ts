@@ -245,6 +245,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         titleModel: null,
         thinkingBudget: 8000,
         images: [],
+        effort: [],
         ...seed.settings?.models,
       },
       tools: {
@@ -1352,7 +1353,17 @@ export const fakeCommands: typeof RealCommands = {
         ...l,
         models: l.models.map((m) => {
           const o = state.settings.models.images.find((i) => i.model === m.id);
-          return o ? { ...m, capabilities: { ...m.capabilities, images: o.images } } : m;
+          const e = state.settings.models.effort.find((i) => i.model === m.id);
+          let caps = o ? { ...m.capabilities, images: o.images } : m.capabilities;
+          if (e) {
+            const keep = caps.defaultEffort && e.levels.includes(caps.defaultEffort);
+            caps = {
+              ...caps,
+              effort: e.levels,
+              defaultEffort: keep ? caps.defaultEffort : null,
+            };
+          }
+          return { ...m, capabilities: caps };
         }),
       })),
     ),

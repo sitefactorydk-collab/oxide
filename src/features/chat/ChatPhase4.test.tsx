@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
-import { fakeState } from "@/test/fakeBackend";
+import { fakeState, type FakeState } from "@/test/fakeBackend";
 import { renderApp } from "@/test/renderApp";
 
 const composer = () => screen.getByRole("textbox", { name: "Message" });
@@ -194,43 +194,158 @@ describe("attachments", () => {
   });
 });
 
-describe("effort", () => {
-  it("offers the model's levels and sends the chosen one", async () => {
+/** Opens the model picker and its Effort submenu; returns the submenu (or null when absent). */
+async function openEffort(modelName: string | RegExp) {
+  const pill = await screen.findByRole("button", { name: modelName });
+  fireEvent.keyDown(pill, { key: "Enter" });
+  const menu = await screen.findByRole("menu");
+  const row = within(menu).queryByRole("menuitem", { name: /^Effort:/ });
+  if (!row) return null;
+  fireEvent.keyDown(row, { key: "ArrowRight" });
+  const menus = await screen.findAllByRole("menu");
+  await waitFor(() => expect(screen.getAllByRole("menu").length).toBeGreaterThan(1));
+  return screen.getAllByRole("menu").at(-1) ?? menus[0]!;
+}
+
+const choices = (menu: HTMLElement) =>
+  within(menu)
+    .getAllByRole("menuitemradio")
+    .map((i) => i.textContent);
+
+/** A Strata model like Qwen3.8-Flash-Next for chat c5. */
+function strataModel(st: FakeState) {
+  const strata = st.models.find((p) => p.providerId === "strata");
+  const lm = st.models.find((p) => p.providerId === "lmstudio")?.models[0];
+  if (!strata || !lm) throw new Error("fixtures changed");
+  strata.error = null;
+  strata.models = [
+    {
+      ...lm,
+      id: "strata/qwen3.8-flash-next",
+      providerId: "strata",
+      model: "qwen3.8-flash-next",
+      label: "qwen3.8-flash-next",
+      capabilities: {
+        ...lm.capabilities,
+        thinking: "switch",
+        thinkingOff: true,
+        effort: ["low", "medium", "xhigh"],
+        defaultEffort: "xhigh",
+      },
+    },
+  ];
+  const c5 = st.conversations.find((c) => c.id === "c5");
+  if (c5) c5.model = "strata/qwen3.8-flash-next";
+}
+
+describe("effort, in the model picker", () => {
+  it("offers the model's levels, shows the choice on the pill and sends it", async () => {
     renderApp("/chat/c2");
     await screen.findByText(/warm neutral palette/);
-    const trigger = await screen.findByRole("button", { name: /Effort: model default \(Medium\)/ });
-    fireEvent.keyDown(trigger, { key: "Enter" });
-    const menu = await screen.findByRole("menu");
-    expect(
-      within(menu)
-        .getAllByRole("menuitemradio")
-        .map((i) => i.textContent),
-    ).toEqual([
-      expect.stringContaining("Default (Medium)"),
+    const menu = await openEffort(/^Model: /);
+    if (!menu) throw new Error("no Effort row");
+    // Opus always thinks: no "Thinking disabled"; Medium is its default.
+    expect(choices(menu)).toEqual([
       expect.stringContaining("Low"),
       expect.stringContaining("Medium"),
       expect.stringContaining("High"),
       expect.stringContaining("Extra"),
       expect.stringContaining("Max"),
     ]);
+    expect(within(menu).getByRole("menuitemradio", { name: /Medium/ })).toHaveTextContent(
+      "Default",
+    );
+    expect(within(menu).getByRole("menuitemradio", { name: /Max/ })).toHaveTextContent(
+      "Slowest, most tokens",
+    );
     fireEvent.click(within(menu).getByRole("menuitemradio", { name: /^Low/ }));
-    await screen.findByRole("button", { name: "Effort: Low" });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Model: / })).toHaveTextContent("Low"),
+    );
     await send("Quick one");
     await screen.findByText("Reply to: Quick one");
-    expect(fakeState().replyOptions.at(-1)).toEqual({ thinking: false, effort: "low" });
+    expect(fakeState().replyOptions.at(-1)).toEqual({ thinking: true, effort: "low" });
   });
 
-  it("locks thinking on for models that always think", async () => {
-    renderApp("/chat/c2");
-    const toggle = await screen.findByRole("button", { name: "Extended thinking" });
-    await waitFor(() => expect(toggle).toBeDisabled());
-    expect(toggle).toHaveAttribute("aria-pressed", "true");
-  });
-
-  it("hides the effort control for models without one", async () => {
+  it("has no Effort row and no thinking button for models without either", async () => {
     renderApp("/chat/c5");
-    await screen.findByRole("button", { name: "Model: qwen/qwen3-14b" });
-    expect(screen.queryByRole("button", { name: /^Effort/ })).not.toBeInTheDocument();
+    expect(await openEffort("Model: qwen/qwen3-14b")).toBeNull();
+    expect(screen.queryByRole("button", { name: "Extended thinking" })).not.toBeInTheDocument();
+  });
+
+  it("starts Strata's list with Thinking disabled and sends the chosen level", async () => {
+    renderApp("/chat/c5", { ui: { thinking: false }, backend: { setup: strataModel } });
+    // The pill says thinking is off.
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Model: qwen3.8-flash-next" })).toHaveTextContent(
+        "No thinking",
+      ),
+    );
+    const menu = await openEffort("Model: qwen3.8-flash-next");
+    if (!menu) throw new Error("no Effort row");
+    expect(choices(menu)).toEqual([
+      expect.stringContaining("Thinking disabled"),
+      expect.stringContaining("Low"),
+      expect.stringContaining("Medium"),
+      expect.stringContaining("Extra"),
+    ]);
+    expect(within(menu).getByRole("menuitemradio", { name: /Thinking disabled/ })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    fireEvent.click(within(menu).getByRole("menuitemradio", { name: /^Low/ }));
+    await send("Quick one");
+    await screen.findByText("Reply to: Quick one");
+    expect(fakeState().replyOptions.at(-1)).toEqual({ thinking: true, effort: "low" });
+    // And back to no thinking.
+    const again = await openEffort("Model: qwen3.8-flash-next");
+    if (!again) throw new Error("no Effort row");
+    fireEvent.click(within(again).getByRole("menuitemradio", { name: /Thinking disabled/ }));
+    await send("Another");
+    await screen.findByText("Reply to: Another");
+    expect(fakeState().replyOptions.at(-1)).toEqual({ thinking: false, effort: null });
+  });
+
+  it("sets a model's effort levels in Settings → Models, which the picker then offers", async () => {
+    renderApp("/settings/models");
+    const list = await screen.findByRole("region", { name: "LM Studio models" });
+    const field = within(list).getByRole("combobox", { name: "qwen/qwen3-14b effort levels" });
+    expect(field).toHaveValue("auto");
+    expect(field).toHaveTextContent("Effort: none (auto)");
+    fireEvent.change(field, { target: { value: "low,medium,xhigh" } });
+    await waitFor(() =>
+      expect(fakeState().settings.models.effort).toEqual([
+        { model: "lmstudio/qwen/qwen3-14b", levels: ["low", "medium", "xhigh"] },
+      ]),
+    );
+    await waitFor(() =>
+      expect(
+        within(list).getByRole("combobox", { name: "qwen/qwen3-14b effort levels" }),
+      ).toHaveValue("low,medium,xhigh"),
+    );
+    fireEvent.change(within(list).getByRole("combobox", { name: "qwen/qwen3-14b effort levels" }), {
+      target: { value: "auto" },
+    });
+    await waitFor(() => expect(fakeState().settings.models.effort).toEqual([]));
+  });
+
+  it("offers levels set by hand", async () => {
+    renderApp("/chat/c5", {
+      backend: {
+        setup: (st) => {
+          st.settings.models.effort = [
+            { model: "lmstudio/qwen/qwen3-14b", levels: ["low", "medium"] },
+          ];
+        },
+      },
+    });
+    const menu = await openEffort("Model: qwen/qwen3-14b");
+    if (!menu) throw new Error("no Effort row");
+    expect(choices(menu)).toEqual([
+      expect.stringContaining("Default"),
+      expect.stringContaining("Low"),
+      expect.stringContaining("Medium"),
+    ]);
   });
 });
 

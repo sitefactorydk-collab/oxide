@@ -31,7 +31,7 @@ import { Tooltip } from "@/components/ui/Tooltip";
 import { attachmentsOf } from "@/features/chat/thread";
 import { useToolSwitches } from "@/features/mcp/chatTools";
 import { useMcpServers } from "@/features/mcp/queries";
-import { EFFORT_LABELS, effectiveEffort, findModel } from "@/features/models/models";
+import { EFFORT_LABELS, effectiveEffort, effortApplies, findModel } from "@/features/models/models";
 import { useModelLabel, useModels } from "@/features/models/queries";
 import { useToolUsage } from "@/features/tools/queries";
 import { BrowserPanelSection } from "@/features/browser/BrowserPanel";
@@ -412,7 +412,7 @@ function Details({ id, modelId, thread }: { id: string; modelId: string; thread:
   const modelLabel = useModelLabel(modelId);
   const { data: lists } = useModels();
   const caps = findModel(lists, modelId)?.capabilities;
-  const applied = caps ? effectiveEffort(caps, effort) : null;
+  const applied = caps && effortApplies(caps, thinking) ? effectiveEffort(caps, effort) : null;
   const files = thread.flatMap((m) =>
     attachmentsOf(m).map((b) => (b.type === "document" ? b.name : "Image")),
   );

@@ -28,7 +28,6 @@ import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { inTauri } from "@/lib/platform";
 import { toast } from "@/lib/toast";
-import { EffortMenu, ThinkingToggle } from "./ReasoningControls";
 import { ModelPicker } from "./ModelPicker";
 import { PlusMenu } from "./PlusMenu";
 import { PermissionModeMenu } from "@/features/permissions/PermissionModeMenu";
@@ -289,8 +288,6 @@ export function Composer({
         onAttach={files.addPrepared}
         modelSeesImages={model?.capabilities.images ?? true}
       />
-      <ThinkingToggle model={model} />
-      <EffortMenu model={model} />
     </>
   );
 

@@ -1,6 +1,6 @@
 import { Loader2, RefreshCw } from "lucide-react";
 import type { ReactNode } from "react";
-import type { ModelInfo, ProviderModels } from "@/bindings";
+import type { Effort, ModelInfo, ProviderModels } from "@/bindings";
 import { ContextSettingsFields, WindowField } from "@/features/context/ContextSettingsFields";
 import {
   NumberSetting,
@@ -14,7 +14,7 @@ import {
 import { useSetModelSettings, useSettings, DEFAULT_SETTINGS } from "@/features/settings/queries";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { allModels, isUsable } from "./models";
+import { EFFORT_LABELS, allModels, isUsable } from "./models";
 import { useModels, useRefreshModels } from "./queries";
 
 const MIN_BUDGET = 1024;
@@ -147,6 +147,7 @@ function ProviderModelList({ list }: { list: ProviderModels }) {
                 </Badge>
                 {m.capabilities.thinking !== "none" && <Badge on>Thinking</Badge>}
                 <ImagesToggle model={m} />
+                <EffortField model={m} />
                 {m.capabilities.pdfs && <Badge on>PDFs</Badge>}
               </div>
             </li>
@@ -200,6 +201,67 @@ function ImagesToggle({ model }: { model: ModelInfo }) {
         </button>
       )}
     </span>
+  );
+}
+
+/** Sets of effort levels to pick from (beside Automatic and None). */
+const EFFORT_PRESETS: Effort[][] = [
+  ["low", "medium", "high"],
+  ["low", "medium", "xhigh"],
+  ["low", "medium", "high", "xhigh"],
+  ["low", "medium", "high", "xhigh", "max"],
+];
+
+const levelsText = (levels: Effort[]) => levels.map((l) => EFFORT_LABELS[l]).join(" · ");
+
+/**
+ * The effort levels a model takes: what Oxide worked out (Automatic), none, or a set picked
+ * by hand, for models whose levels Oxide guessed wrong or couldn't find (Strata's own names).
+ */
+function EffortField({ model }: { model: ModelInfo }) {
+  const { data: settings } = useSettings();
+  const effort = (settings ?? DEFAULT_SETTINGS).models.effort;
+  const set = useSetModelSettings();
+  const override = effort.find((o) => o.model === model.id);
+  const rest = effort.filter((o) => o.model !== model.id);
+  const current = model.capabilities.effort;
+  const value = override ? override.levels.join(",") || "none" : "auto";
+  const presets = EFFORT_PRESETS.map((p) => p.join(","));
+  return (
+    <Select
+      aria-label={`${model.label} effort levels`}
+      title="The effort levels the composer offers for this model"
+      value={value}
+      onChange={(e) => {
+        const v = e.target.value;
+        if (v === "auto") set({ effort: rest });
+        else
+          set({
+            effort: [
+              ...rest,
+              { model: model.id, levels: v === "none" ? [] : (v.split(",") as Effort[]) },
+            ],
+          });
+      }}
+      className="h-7 w-auto max-w-52 py-0 text-xs"
+    >
+      <option value="auto">
+        {override
+          ? "Effort: automatic"
+          : current.length
+            ? `Effort: ${levelsText(current)} (auto)`
+            : "Effort: none (auto)"}
+      </option>
+      <option value="none">Effort: none</option>
+      {value !== "auto" && value !== "none" && !presets.includes(value) && override && (
+        <option value={value}>Effort: {levelsText(override.levels)}</option>
+      )}
+      {EFFORT_PRESETS.map((p, i) => (
+        <option key={presets[i]} value={presets[i]}>
+          Effort: {levelsText(p)}
+        </option>
+      ))}
+    </Select>
   );
 }
 

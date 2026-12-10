@@ -1,4 +1,5 @@
 import { ChevronDown } from "lucide-react";
+import type { ModelInfo } from "@/bindings";
 import {
   MenuContent,
   MenuItem,
@@ -13,6 +14,8 @@ import { findModel, isUsable, modelNameFromId } from "@/features/models/models";
 import { useModels } from "@/features/models/queries";
 import { useSettings } from "@/features/settings/queries";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
+import { EffortSubmenu } from "./EffortMenu";
+import { useReasoningLabel } from "./reasoning";
 
 /**
  * Model pill in the composer: the models of every enabled endpoint, grouped by endpoint.
@@ -30,7 +33,9 @@ export function ModelPicker({
   const { data: settings } = useSettings();
   const openSettings = useOpenSettings();
   const showUnsupported = settings?.models.showUnsupported ?? false;
-  const label = findModel(lists, value)?.label ?? modelNameFromId(value);
+  const model = findModel(lists, value);
+  const label = model?.label ?? modelNameFromId(value);
+  const level = useReasoningLabel(model);
   const anyUsable = lists.some((l) => l.models.some(isUsable));
 
   return (
@@ -43,9 +48,10 @@ export function ModelPicker({
         <button
           type="button"
           aria-label={`Model: ${label}`}
-          className="inline-flex h-8 max-w-56 items-center gap-1 rounded-lg px-2.5 text-base text-fg-muted hover:bg-hover hover:text-fg data-[state=open]:bg-hover"
+          className="inline-flex h-8 max-w-72 items-center gap-1 rounded-lg px-2.5 text-base text-fg-muted hover:bg-hover hover:text-fg data-[state=open]:bg-hover"
         >
           <span className="truncate">{label}</span>
+          {level && <span className="shrink-0 text-fg-subtle">{level}</span>}
           <ChevronDown className="size-3.5 shrink-0" />
         </button>
       </MenuTrigger>
@@ -77,6 +83,7 @@ export function ModelPicker({
             );
           })}
         </MenuRadioGroup>
+        {model && <EffortSlot model={model} />}
         {isPending && <p className="px-2.5 py-2 text-sm text-fg-subtle">Loading models…</p>}
         {!isPending && !anyUsable && (
           <p className="px-2.5 py-2 text-sm text-fg-muted">No models available yet.</p>
@@ -90,5 +97,17 @@ export function ModelPicker({
         </p>
       </MenuContent>
     </MenuRoot>
+  );
+}
+
+/** The Effort row under the model list, for the chat's model when it has levels to pick. */
+function EffortSlot({ model }: { model: ModelInfo }) {
+  const level = useReasoningLabel(model);
+  if (!level) return null;
+  return (
+    <>
+      <MenuSeparator />
+      <EffortSubmenu model={model} />
+    </>
   );
 }

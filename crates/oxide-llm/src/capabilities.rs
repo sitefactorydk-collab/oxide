@@ -230,6 +230,49 @@ pub fn openai_curated(id: &str) -> OpenAiModel {
     })
 }
 
+/// Effort levels (`reasoning_effort`) of reasoning model families served by OpenAI-compatible
+/// servers other than OpenAI itself (LM Studio, Strata, Groq, Gemini's compatible endpoint, …),
+/// and the level that applies when none is sent (`None`: the server's own default).
+pub fn known_reasoning_levels(id: &str) -> Option<(Vec<Effort>, Option<Effort>)> {
+    let id = id.to_ascii_lowercase();
+    let name = id.rsplit('/').next().unwrap_or(&id);
+    if name.contains("gpt-oss") {
+        // low / medium (default) / high.
+        return Some((
+            vec![Effort::Low, Effort::Medium, Effort::High],
+            Some(Effort::Medium),
+        ));
+    }
+    if name.starts_with("qwen3.8") {
+        // low / medium / xhigh (default); "none" switches thinking off.
+        return Some((
+            vec![Effort::Low, Effort::Medium, Effort::Xhigh],
+            Some(Effort::Xhigh),
+        ));
+    }
+    let old_gemini = ["gemini-1", "gemini-2.0", "gemini-pro", "gemini-exp"];
+    if name.starts_with("gemini-") && !old_gemini.iter().any(|p| name.starts_with(p)) {
+        // Gemini 2.5 and later through its OpenAI-compatible endpoint: low / medium / high.
+        return Some((vec![Effort::Low, Effort::Medium, Effort::High], None));
+    }
+    None
+}
+
+/// The levels LM Studio says a model takes (`capabilities.reasoning.allowed_options`), when it
+/// lists graded ones (not just "on" / "off").
+fn lmstudio_reasoning_levels(caps: Option<&Value>) -> Vec<Effort> {
+    let options = caps
+        .and_then(|c| c.get("reasoning"))
+        .and_then(|r| r.get("allowed_options"))
+        .and_then(Value::as_array);
+    options
+        .into_iter()
+        .flatten()
+        .filter_map(Value::as_str)
+        .filter_map(|o| Effort::ALL.into_iter().find(|e| e.as_str() == o))
+        .collect()
+}
+
 /// Capabilities from an LM Studio `/api/v0/models` entry. `None` for non-chat models.
 pub fn lmstudio_from_native(entry: &Value) -> Option<ModelCapabilities> {
     let kind = entry.get("type").and_then(Value::as_str).unwrap_or("llm");
@@ -242,9 +285,18 @@ pub fn lmstudio_from_native(entry: &Value) -> Option<ModelCapabilities> {
         Some(Value::Object(map)) => map.get(name).and_then(Value::as_bool).unwrap_or(false),
         _ => false,
     };
+    let listed = lmstudio_reasoning_levels(caps);
+    let (effort, default_effort) = if listed.is_empty() {
+        let id = entry.get("id").and_then(Value::as_str).unwrap_or_default();
+        known_reasoning_levels(id).unwrap_or_default()
+    } else {
+        (listed, None)
+    };
     Some(ModelCapabilities {
         tools: has("tool_use") || has("trained_for_tool_use"),
         images: kind == "vlm" || has("vision"),
+        effort,
+        default_effort,
         ..ModelCapabilities::default()
     })
 }
@@ -408,5 +460,37 @@ mod tests {
         assert!(lmstudio_from_native(&obj).is_some_and(|c| c.tools && c.images));
         let emb = json!({"id": "nomic", "type": "embeddings"});
         assert_eq!(lmstudio_from_native(&emb), None);
+        // Effort levels: what LM Studio lists, else the known family's.
+        let graded = json!({"id": "x", "type": "llm", "capabilities":
+            {"reasoning": {"allowed_options": ["off", "minimal", "low", "medium", "high"]}}});
+        assert_eq!(
+            lmstudio_from_native(&graded).map(|c| c.effort),
+            Some(vec![Effort::Low, Effort::Medium, Effort::High])
+        );
+        let oss = json!({"id": "openai/gpt-oss-20b", "type": "llm", "capabilities": ["tool_use"]});
+        assert_eq!(
+            lmstudio_from_native(&oss).and_then(|c| c.default_effort),
+            Some(Effort::Medium)
+        );
+        assert!(lmstudio_from_native(&tool).is_some_and(|c| c.effort.is_empty()));
+    }
+
+    #[test]
+    fn known_reasoning_families() {
+        let lv = known_reasoning_levels;
+        assert_eq!(
+            lv("Qwen/Qwen3.8-Flash-Next"),
+            Some((
+                vec![Effort::Low, Effort::Medium, Effort::Xhigh],
+                Some(Effort::Xhigh)
+            ))
+        );
+        assert_eq!(lv("openai/gpt-oss-120b").map(|(e, _)| e.len()), Some(3));
+        assert!(lv("gemini-2.5-flash").is_some_and(|(_, d)| d.is_none()));
+        assert!(lv("models/gemini-3-pro").is_some());
+        assert_eq!(lv("gemini-2.0-flash"), None);
+        // Qwen3 8B isn't Qwen 3.8.
+        assert_eq!(lv("qwen3-8b"), None);
+        assert_eq!(lv("llama-3.3-70b-versatile"), None);
     }
 }
