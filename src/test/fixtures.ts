@@ -25,6 +25,7 @@ export function seedProjects(now: number): Project[] {
       instructions:
         "Answer as a senior Rust + TypeScript engineer. Prefer small, verifiable steps and keep crate boundaries from CLAUDE.md.",
       archived: false,
+      pinOrder: null,
       createdAt: now - 30 * DAY,
       updatedAt: now - 20 * MIN,
     },
@@ -34,6 +35,7 @@ export function seedProjects(now: number): Project[] {
       description: "Planting calendar and soil notes for the allotment.",
       instructions: "Use metric units and Danish growing seasons.",
       archived: false,
+      pinOrder: null,
       createdAt: now - 30 * DAY,
       updatedAt: now - 3 * DAY,
     },
@@ -53,7 +55,8 @@ function convo(
     title,
     projectId: null,
     model,
-    starred: false,
+    pinOrder: null,
+    archived: false,
     createdAt: now - updatedAgo - HOUR,
     updatedAt: now - updatedAgo,
     ...extra,
@@ -64,11 +67,11 @@ export function seedConversations(now: number): Conversation[] {
   return [
     convo("c1", "Tauri custom title bar on Windows", "anthropic/claude-sonnet-5-5", 8 * MIN, now, {
       projectId: "p1",
-      starred: true,
+      pinOrder: 0,
     }),
     convo("c2", "Design tokens for light and dark", "anthropic/claude-opus-5-5", 2 * HOUR, now, {
       projectId: "p1",
-      starred: true,
+      pinOrder: 1,
     }),
     convo("c3", "When to sow broad beans", "openai/gpt", 5 * HOUR, now, { projectId: "p2" }),
     convo("c4", "Explain Rust lifetimes simply", "anthropic/claude-sonnet-5-5", 26 * HOUR, now),

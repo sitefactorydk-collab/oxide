@@ -18,12 +18,12 @@ describe("app shell", () => {
     expect(screen.getByRole("textbox", { name: "Message" })).toBeInTheDocument();
   });
 
-  it("lists starred and recent chats from the backend", async () => {
+  it("lists pinned and recent chats from the backend", async () => {
     renderApp();
     expect(
       await within(sidebar()).findByRole("link", { name: "Tauri custom title bar on Windows" }),
     ).toBeInTheDocument();
-    expect(within(sidebar()).getByText("Starred")).toBeInTheDocument();
+    expect(within(sidebar()).getByText("Pinned")).toBeInTheDocument();
     expect(within(sidebar()).getByText("Recents")).toBeInTheDocument();
   });
 
@@ -137,7 +137,7 @@ describe("app shell", () => {
     await waitFor(() => expect(location.pathname).toBe("/chat/c1"));
   });
 
-  it("renames, stars and deletes a chat from the sidebar menu", async () => {
+  it("renames, pins and deletes a chat from the sidebar menu", async () => {
     renderApp("/new");
     const row = await within(sidebar()).findByRole("link", { name: "SQLite FTS5 vs tantivy" });
     // Radix menus open from the keyboard too, which jsdom handles more reliably than pointers.
@@ -145,9 +145,9 @@ describe("app shell", () => {
       fireEvent.keyDown(within(sidebar()).getByRole("button", { name }), { key: "Enter" });
 
     openMenu(/More options for SQLite/);
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Star" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Pin" }));
     await waitFor(() =>
-      expect(fakeState().conversations.find((c) => c.id === "c5")?.starred).toBe(true),
+      expect(fakeState().conversations.find((c) => c.id === "c5")?.pinOrder).not.toBeNull(),
     );
 
     openMenu(/More options for SQLite/);

@@ -6,6 +6,7 @@ import {
   type Conversation,
   type KnowledgeFile,
   type NewProject,
+  type PinRef,
   type Project,
   type ProjectPatch,
 } from "@/bindings";
@@ -75,6 +76,65 @@ export function useDeleteProject() {
       await qc.invalidateQueries({ queryKey: ["memory"] });
       // Its linked folders are gone from its chats.
       await qc.invalidateQueries({ queryKey: workspaceKeys.all });
+    },
+  });
+}
+
+/** Pins a project at the end of the sidebar's Pinned section, or unpins it. */
+export function useSetProjectPinned() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, pinned }: { id: string; pinned: boolean }) =>
+      unwrap(commands.setProjectPinned(id, pinned)),
+    onMutate: async ({ id, pinned }) => {
+      await qc.cancelQueries({ queryKey: projectKeys.list() });
+      const previous = qc.getQueryData<Project[]>(projectKeys.list());
+      qc.setQueryData<Project[]>(projectKeys.list(), (old) =>
+        old?.map((p) =>
+          p.id === id
+            ? { ...p, pinOrder: pinned ? (p.pinOrder ?? Number.MAX_SAFE_INTEGER) : null }
+            : p,
+        ),
+      );
+      return { previous };
+    },
+    onError: (_e, _v, ctx) => {
+      if (ctx?.previous) qc.setQueryData(projectKeys.list(), ctx.previous);
+    },
+    onSuccess: (p) => {
+      qc.setQueryData<Project[]>(projectKeys.list(), (old) =>
+        old?.map((x) => (x.id === p.id ? p : x)),
+      );
+    },
+  });
+}
+
+/**
+ * Saves a new order for the Pinned section. The cached projects and chats get their new
+ * places at once, so a row moved with the keyboard doesn't jump back while the save runs.
+ */
+export function useReorderPins() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (order: PinRef[]) => unwrap(commands.reorderPins(order)),
+    onMutate: (order) => {
+      const place = new Map(order.map((p, i) => [`${p.kind}:${p.id}`, i]));
+      qc.setQueryData<Project[]>(projectKeys.list(), (old) =>
+        old?.map((p) => {
+          const i = place.get(`project:${p.id}`);
+          return i === undefined ? p : { ...p, pinOrder: i };
+        }),
+      );
+      qc.setQueryData<Conversation[]>(chatKeys.list(), (old) =>
+        old?.map((c) => {
+          const i = place.get(`chat:${c.id}`);
+          return i === undefined ? c : { ...c, pinOrder: i };
+        }),
+      );
+    },
+    onSettled: async () => {
+      await qc.invalidateQueries({ queryKey: projectKeys.list() });
+      await qc.invalidateQueries({ queryKey: chatKeys.list() });
     },
   });
 }

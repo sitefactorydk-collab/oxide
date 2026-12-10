@@ -20,7 +20,11 @@ pub struct Conversation {
     pub project_id: Option<String>,
     /// Model id chosen for this chat (`<provider>/<model>`).
     pub model: String,
-    pub starred: bool,
+    /// Place in the sidebar's Pinned section (shared with projects, lowest first); `None` when
+    /// the chat isn't pinned. Chats starred before Phase 36 became pinned.
+    pub pin_order: Option<i64>,
+    /// Archived chats leave the sidebar and the Recents page's Active tab; they keep working.
+    pub archived: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
 }

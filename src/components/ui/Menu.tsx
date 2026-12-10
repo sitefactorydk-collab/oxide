@@ -39,7 +39,11 @@ export function MenuItem({
   return (
     <M.Item className={cn(item, danger && "text-danger [&_svg]:text-danger", className)} {...props}>
       {children}
-      {shortcut && <span className="ml-auto pl-4 text-xs text-fg-subtle">{shortcut}</span>}
+      {shortcut && (
+        <span aria-hidden className="ml-auto pl-4 text-xs text-fg-subtle">
+          {shortcut}
+        </span>
+      )}
     </M.Item>
   );
 }

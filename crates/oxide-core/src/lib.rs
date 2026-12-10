@@ -113,8 +113,8 @@ pub use model::{Effort, ModelCapabilities, ModelInfo, ProviderModels, ThinkingSt
 pub use permission::{AutoMark, MAX_ALWAYS_ASK, PermissionMode, always_ask_matches};
 pub use plugin::{PluginEntry, PluginKind, PluginSource, PluginStatus};
 pub use project::{
-    KnowledgeFile, KnowledgeHit, KnowledgeKind, KnowledgeMode, KnowledgeText, NewProject, Project,
-    ProjectKnowledge, ProjectPatch,
+    KnowledgeFile, KnowledgeHit, KnowledgeKind, KnowledgeMode, KnowledgeText, NewProject, PinKind,
+    PinRef, Project, ProjectKnowledge, ProjectPatch,
 };
 pub use provider::{ProviderConfig, ProviderInput, ProviderKind, ProviderTestResult, TestProvider};
 pub use python::{

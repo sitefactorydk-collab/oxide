@@ -14,8 +14,27 @@ pub struct Project {
     pub instructions: String,
     /// Archived projects are hidden from the main list; their chats keep working.
     pub archived: bool,
+    /// Place in the sidebar's Pinned section (shared with chats, lowest first); `None` when the
+    /// project isn't pinned. An archived project keeps its pin but is hidden until unarchived.
+    pub pin_order: Option<i64>,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,
+}
+
+/// What a pinned row in the sidebar is.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum PinKind {
+    Project,
+    Chat,
+}
+
+/// One pinned row, used to save a new order of the Pinned section.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct PinRef {
+    pub kind: PinKind,
+    pub id: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]

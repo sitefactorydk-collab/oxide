@@ -11,7 +11,7 @@ export const da: Catalog = {
   "nav.artifacts": "Artefakter",
   "nav.scheduled": "Planlagt",
   "nav.plugins": "Plugins",
-  "nav.starred": "Stjernemarkeret",
+  "nav.pinned": "Fastgjort",
   "nav.recents": "Seneste",
   "nav.noChats": "Ingen chats endnu",
   "nav.sidebar": "Sidepanel",

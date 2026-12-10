@@ -106,7 +106,11 @@ describe("project page", () => {
     expect(await screen.findByText(/This project is archived/)).toBeInTheDocument();
     expect(fakeState().projects.find((p) => p.id === "p1")?.archived).toBe(true);
 
-    fireEvent.click(screen.getByRole("link", { name: "← All projects" }));
+    fireEvent.click(
+      within(screen.getByRole("navigation", { name: "Breadcrumb" })).getByRole("link", {
+        name: "Projects",
+      }),
+    );
     expect(await screen.findByRole("link", { name: /Garden planner/ })).toBeInTheDocument();
     expect(screen.queryByRole("link", { name: /^Oxide/ })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Archived (1)" }));
@@ -122,7 +126,7 @@ describe("project page", () => {
   it("deletes a project after confirming; its chats stay", async () => {
     const { location } = renderApp("/project/p2");
     openMenu(await screen.findByRole("button", { name: "Project options" }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const dialog = await screen.findByRole("dialog", { name: "Delete “Garden planner”?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete project" }));
     await waitFor(() => expect(location.pathname).toBe("/projects"));
@@ -134,19 +138,19 @@ describe("project page", () => {
 describe("moving chats", () => {
   it("removes a chat from the project page", async () => {
     renderApp("/project/p1");
-    fireEvent.click(
-      await screen.findByRole("button", {
-        name: "Remove “Tauri custom title bar on Windows” from the project",
+    const list = await screen.findByRole("list", { name: "Chats in this project" });
+    openMenu(
+      within(list).getByRole("button", {
+        name: "More options for Tauri custom title bar on Windows",
       }),
     );
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Remove from project" }));
     await waitFor(() =>
       expect(fakeState().conversations.find((c) => c.id === "c1")?.projectId).toBeNull(),
     );
     await waitFor(() =>
       expect(
-        screen.queryByRole("button", {
-          name: "Remove “Tauri custom title bar on Windows” from the project",
-        }),
+        within(list).queryByRole("link", { name: /Tauri custom title bar/ }),
       ).not.toBeInTheDocument(),
     );
   });
@@ -155,7 +159,7 @@ describe("moving chats", () => {
     renderApp("/new");
     await within(sidebar()).findByRole("link", { name: "SQLite FTS5 vs tantivy" });
     openMenu(within(sidebar()).getByRole("button", { name: /More options for SQLite/ }));
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Move to project" }));
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Change project" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Garden planner" }));
     await waitFor(() =>
       expect(fakeState().conversations.find((c) => c.id === "c5")?.projectId).toBe("p2"),

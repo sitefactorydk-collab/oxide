@@ -75,9 +75,23 @@ async renameConversation(id: string, title: string) : Promise<Result<Conversatio
     else return { status: "error", error: e  as any };
 }
 },
-async setConversationStarred(id: string, starred: boolean) : Promise<Result<Conversation, CommandError>> {
+/**
+ * Pins a chat at the end of the sidebar's Pinned section, or unpins it.
+ */
+async setConversationPinned(id: string, pinned: boolean) : Promise<Result<Conversation, CommandError>> {
     try {
-    return { status: "ok", data: await TAURI_INVOKE("set_conversation_starred", { id, starred }) };
+    return { status: "ok", data: await TAURI_INVOKE("set_conversation_pinned", { id, pinned }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Archives or unarchives a chat.
+ */
+async setConversationArchived(id: string, archived: boolean) : Promise<Result<Conversation, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_conversation_archived", { id, archived }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -2724,6 +2738,28 @@ async updateProject(id: string, patch: ProjectPatch) : Promise<Result<Project, C
 }
 },
 /**
+ * Pins a project at the end of the sidebar's Pinned section, or unpins it.
+ */
+async setProjectPinned(id: string, pinned: boolean) : Promise<Result<Project, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_project_pinned", { id, pinned }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Saves a new order for the Pinned section (pinned projects and chats, top to bottom).
+ */
+async reorderPins(order: PinRef[]) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("reorder_pins", { order }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Deletes a project and its knowledge; its chats stay, outside any project.
  */
 async deleteProject(id: string) : Promise<Result<null, CommandError>> {
@@ -4170,7 +4206,16 @@ export type Conversation = { id: string; title: string; projectId: string | null
 /**
  * Model id chosen for this chat (`<provider>/<model>`).
  */
-model: string; starred: boolean; createdAt: number; updatedAt: number }
+model: string; 
+/**
+ * Place in the sidebar's Pinned section (shared with projects, lowest first); `None` when
+ * the chat isn't pinned. Chats starred before Phase 36 became pinned.
+ */
+pinOrder: number | null; 
+/**
+ * Archived chats leave the sidebar and the Recents page's Active tab; they keep working.
+ */
+archived: boolean; createdAt: number; updatedAt: number }
 /**
  * A chat changed in the background (for example, it got an automatic title).
  */
@@ -5501,6 +5546,14 @@ export type PickKind =
  */
 "plugin"
 /**
+ * What a pinned row in the sidebar is.
+ */
+export type PinKind = "project" | "chat"
+/**
+ * One pinned row, used to save a new order of the Pinned section.
+ */
+export type PinRef = { kind: PinKind; id: string }
+/**
  * Response of [`ping`]: proves the IPC round trip and the generated bindings work.
  */
 export type PingResponse = { message: string; appName: string; appVersion: string; coreVersion: string }
@@ -5718,7 +5771,12 @@ export type Project = { id: string; name: string; description: string; instructi
 /**
  * Archived projects are hidden from the main list; their chats keep working.
  */
-archived: boolean; createdAt: number; updatedAt: number }
+archived: boolean; 
+/**
+ * Place in the sidebar's Pinned section (shared with chats, lowest first); `None` when the
+ * project isn't pinned. An archived project keeps its pin but is hidden until unarchived.
+ */
+pinOrder: number | null; createdAt: number; updatedAt: number }
 /**
  * A project's knowledge files and how they're used.
  */

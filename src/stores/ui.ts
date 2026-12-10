@@ -9,6 +9,24 @@ export const SIDEBAR_MIN = 220;
 export const SIDEBAR_MAX = 420;
 export const SIDEBAR_DEFAULT = 280;
 
+/** The sidebar Recents section's filter menu (Phase 36). */
+export interface RecentsFilter {
+  status: "active" | "archived" | "all";
+  lastActivity: "1d" | "3d" | "7d" | "30d" | "all";
+  groupBy: "none" | "date";
+  sortBy: "lastActivity" | "created" | "name";
+}
+
+export const DEFAULT_RECENTS_FILTER: RecentsFilter = {
+  status: "active",
+  lastActivity: "all",
+  groupBy: "none",
+  sortBy: "lastActivity",
+};
+
+/** How the Projects page orders its cards. */
+export type ProjectsSort = "updated" | "created" | "name";
+
 export function clampSidebarWidth(w: number): number {
   if (!Number.isFinite(w)) return SIDEBAR_DEFAULT;
   return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
@@ -31,8 +49,12 @@ interface UiData {
   sidebarOpen: boolean;
   sidebarWidth: number;
   rightPanelOpen: boolean;
-  starredOpen: boolean;
+  pinnedOpen: boolean;
   recentsOpen: boolean;
+  /** Pinned projects whose chats are shown under them in the sidebar. */
+  expandedProjects: string[];
+  recentsFilter: RecentsFilter;
+  projectsSort: ProjectsSort;
   /**
    * Model last picked for new chats (`<providerId>/<model>`). When it isn't available,
    * `useNewChatModel` falls back to a listed default.
@@ -53,7 +75,13 @@ interface UiActions {
   toggleSidebar: () => void;
   setSidebarWidth: (w: number) => void;
   toggleRightPanel: () => void;
-  toggleSection: (section: "starred" | "recents") => void;
+  toggleSection: (section: "pinned" | "recents") => void;
+  /** Expands or collapses a pinned project's chats (`open` omitted: toggles). */
+  setProjectExpanded: (id: string, open?: boolean) => void;
+  /** Collapses every expanded project except `keep`. */
+  collapseOtherProjects: (keep?: string) => void;
+  setRecentsFilter: (patch: Partial<RecentsFilter>) => void;
+  setProjectsSort: (sort: ProjectsSort) => void;
   setModelId: (id: string) => void;
   /** Sets thinking and the effort level together (the model picker's Effort menu). */
   setReasoning: (thinking: boolean, effort: Effort | null) => void;
@@ -73,8 +101,11 @@ export const defaultUiData: UiData = {
   sidebarOpen: true,
   sidebarWidth: SIDEBAR_DEFAULT,
   rightPanelOpen: false,
-  starredOpen: true,
+  pinnedOpen: true,
   recentsOpen: true,
+  expandedProjects: [],
+  recentsFilter: DEFAULT_RECENTS_FILTER,
+  projectsSort: "updated",
   modelId: "anthropic/claude-sonnet-4-5",
   thinking: false,
   effort: null,
@@ -91,8 +122,24 @@ export const useUi = create<UiState>()(
       toggleRightPanel: () => set((s) => ({ rightPanelOpen: !s.rightPanelOpen })),
       toggleSection: (section) =>
         set((s) =>
-          section === "starred" ? { starredOpen: !s.starredOpen } : { recentsOpen: !s.recentsOpen },
+          section === "pinned" ? { pinnedOpen: !s.pinnedOpen } : { recentsOpen: !s.recentsOpen },
         ),
+      setProjectExpanded: (id, open) =>
+        set((s) => {
+          const isOpen = s.expandedProjects.includes(id);
+          const want = open ?? !isOpen;
+          if (want === isOpen) return {};
+          return {
+            expandedProjects: want
+              ? [...s.expandedProjects, id]
+              : s.expandedProjects.filter((x) => x !== id),
+          };
+        }),
+      collapseOtherProjects: (keep) =>
+        set((s) => ({ expandedProjects: s.expandedProjects.filter((x) => x === keep) })),
+      setRecentsFilter: (patch) =>
+        set((s) => ({ recentsFilter: { ...s.recentsFilter, ...patch } })),
+      setProjectsSort: (projectsSort) => set({ projectsSort }),
       setModelId: (modelId) => set({ modelId }),
       setReasoning: (thinking, effort) => set({ thinking, effort }),
       setEffort: (effort) => set({ effort }),
@@ -113,8 +160,11 @@ export const useUi = create<UiState>()(
         sidebarOpen: s.sidebarOpen,
         sidebarWidth: s.sidebarWidth,
         rightPanelOpen: s.rightPanelOpen,
-        starredOpen: s.starredOpen,
+        pinnedOpen: s.pinnedOpen,
         recentsOpen: s.recentsOpen,
+        expandedProjects: s.expandedProjects,
+        recentsFilter: s.recentsFilter,
+        projectsSort: s.projectsSort,
         modelId: s.modelId,
         thinking: s.thinking,
         effort: s.effort,

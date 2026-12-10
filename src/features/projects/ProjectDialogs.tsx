@@ -131,7 +131,7 @@ export function EditProjectDialog({
   onOpenChange: (open: boolean) => void;
 }) {
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title="Edit project details">
+    <Modal open={open} onOpenChange={onOpenChange} title="Edit details">
       <EditProjectForm project={project} onDone={() => onOpenChange(false)} />
     </Modal>
   );

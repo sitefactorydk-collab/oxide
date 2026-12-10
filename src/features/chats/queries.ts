@@ -125,10 +125,23 @@ export function useRenameConversation() {
   );
 }
 
-export function useStarConversation() {
-  return useConversationEdit<{ id: string; starred: boolean }>(
-    (c, { starred }) => ({ ...c, starred }),
-    ({ id, starred }) => unwrap(commands.setConversationStarred(id, starred)),
+/** Pins a chat at the end of the sidebar's Pinned section, or unpins it. */
+export function usePinConversation() {
+  return useConversationEdit<{ id: string; pinned: boolean }>(
+    // Until the backend answers, a new pin sorts last.
+    (c, { pinned }) => ({
+      ...c,
+      pinOrder: pinned ? (c.pinOrder ?? Number.MAX_SAFE_INTEGER) : null,
+    }),
+    ({ id, pinned }) => unwrap(commands.setConversationPinned(id, pinned)),
+  );
+}
+
+/** Archives or unarchives a chat. */
+export function useArchiveConversation() {
+  return useConversationEdit<{ id: string; archived: boolean }>(
+    (c, { archived }) => ({ ...c, archived }),
+    ({ id, archived }) => unwrap(commands.setConversationArchived(id, archived)),
   );
 }
 

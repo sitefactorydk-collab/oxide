@@ -8,8 +8,9 @@ import {
   PanelRight,
   Plus,
   Search,
+  Ellipsis,
+  Pin,
   Settings,
-  Star,
 } from "lucide-react";
 import { useRef, useState } from "react";
 import { Link, matchPath, useNavigate } from "react-router";
@@ -19,16 +20,19 @@ import { OxideMark } from "@/components/OxideMark";
 import { IconButton } from "@/components/ui/IconButton";
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { useChatMenuKeys } from "@/features/chat/chatActions";
 import { ChatMenuItems } from "@/features/chat/ChatMenuItems";
 import { useExportChat } from "@/features/chat/useExportChat";
 import {
   useConversation,
   useDeleteConversation,
   useRenameConversation,
-  useStarConversation,
 } from "@/features/chats/queries";
 import { useApps } from "@/features/apps/queries";
-import { useProject, useProjects } from "@/features/projects/queries";
+import { ProjectMenuItems } from "@/features/projects/ProjectActions";
+import { useProjectActions, useProjectDialogs } from "@/features/projects/projectHooks";
+import { patchOf, useProject, useProjects, useUpdateProject } from "@/features/projects/queries";
+import type { Conversation, ExportFormat, Project } from "@/bindings";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { StepPill } from "@/features/workspace/StepPill";
 import { useSessionPanel } from "@/features/workspace/store";
@@ -50,6 +54,7 @@ export function TitleBar({ pagePath }: { pagePath: string }) {
   const navigate = useNavigate();
 
   const chatMatch = matchPath("/chat/:id", pagePath);
+  const projectMatch = matchPath("/project/:id", pagePath);
   const historyIdx = (window.history.state as { idx?: number } | null)?.idx ?? 0;
 
   return (
@@ -89,6 +94,7 @@ export function TitleBar({ pagePath }: { pagePath: string }) {
         <Breadcrumb pagePath={pagePath} />
         <div data-tauri-drag-region className="h-full min-w-4 flex-1" />
         {chatMatch?.params.id && <ChatPanelButtons conversationId={chatMatch.params.id} />}
+        {projectMatch?.params.id && <ProjectPinButton id={projectMatch.params.id} />}
         <div className={cn(platform === "windows" ? "w-1" : "w-2")} />
       </div>
 
@@ -160,7 +166,7 @@ function AppMenu() {
 }
 
 const PAGE_TITLES: Array<[string, string]> = [
-  ["/chats", "Chats"],
+  ["/chats", "Recents"],
   ["/projects", "Projects"],
   ["/apps", "Utility Apps"],
   ["/artifacts", "Artifacts"],
@@ -208,7 +214,11 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
           Projects
         </Link>
         <span className="text-fg-subtle">/</span>
-        <span className="truncate text-fg">{p?.name ?? "Unknown project"}</span>
+        {p ? (
+          <ProjectBreadcrumb project={p} />
+        ) : (
+          <span className="truncate text-fg">Unknown project</span>
+        )}
       </nav>
     );
   }
@@ -220,15 +230,23 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
 function ChatBreadcrumb({ id }: { id: string }) {
   const { conversation: convo } = useConversation(id);
   const { data: projects } = useProjects();
-  const star = useStarConversation();
   const rename = useRenameConversation();
   const remove = useDeleteConversation();
   const exportChat = useExportChat();
   const navigate = useNavigate();
   const [renaming, setRenaming] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const renameRequested = useRef(false);
 
   if (!convo) return null;
+  const startRename = () => {
+    renameRequested.current = true;
+    setRenaming(true);
+  };
+  const deleteChat = () => {
+    remove.mutate(id);
+    navigate("/new");
+  };
   const project = convo.projectId ? projects.find((p) => p.id === convo.projectId) : undefined;
 
   return (
@@ -255,42 +273,135 @@ function ChatBreadcrumb({ id }: { id: string }) {
           onCancel={() => setRenaming(false)}
         />
       ) : (
-        <MenuRoot>
+        <MenuRoot open={menuOpen} onOpenChange={setMenuOpen}>
           <MenuTrigger asChild>
             <button
               type="button"
               className="flex min-w-0 items-center gap-1.5 rounded-md px-1.5 py-1 text-fg hover:bg-hover"
             >
-              {convo.starred && <Star className="size-3.5 shrink-0 fill-current text-accent" />}
+              {convo.pinOrder !== null && (
+                <Pin aria-label="Pinned" className="size-3.5 shrink-0 fill-current text-fg-muted" />
+              )}
               <span className="truncate">{convo.title}</span>
               <ChevronDown className="size-4 shrink-0 text-fg-muted" />
             </button>
           </MenuTrigger>
-          <MenuContent
-            align="start"
-            // Don't pull focus back to the trigger when the rename field is taking over.
+          <ChatTitleMenu
+            conversation={convo}
+            onRename={startRename}
+            onDelete={deleteChat}
+            close={() => setMenuOpen(false)}
+            onExport={(format) => exportChat(id, format)}
             onCloseAutoFocus={(e) => {
+              // Don't pull focus back to the trigger when the rename field is taking over.
               if (renameRequested.current) e.preventDefault();
               renameRequested.current = false;
             }}
-          >
-            <ChatMenuItems
-              starred={convo.starred}
-              onStar={() => star.mutate({ id, starred: !convo.starred })}
-              onRename={() => {
-                renameRequested.current = true;
-                setRenaming(true);
-              }}
-              onExport={(format) => exportChat(id, format)}
-              conversation={convo}
-              onDelete={() => {
-                remove.mutate(id);
-                navigate("/new");
-              }}
-            />
-          </MenuContent>
+          />
         </MenuRoot>
       )}
     </nav>
+  );
+}
+
+/** The chat title's menu content, with the single-key shortcuts. */
+function ChatTitleMenu({
+  conversation,
+  onRename,
+  onDelete,
+  onExport,
+  close,
+  onCloseAutoFocus,
+}: {
+  conversation: Conversation;
+  onRename: () => void;
+  onDelete: () => void;
+  onExport: (format: ExportFormat) => void;
+  close: () => void;
+  onCloseAutoFocus: (e: Event) => void;
+}) {
+  const onKeyDown = useChatMenuKeys({ conversation, onRename, onDelete, close });
+  return (
+    <MenuContent align="start" onKeyDown={onKeyDown} onCloseAutoFocus={onCloseAutoFocus}>
+      <ChatMenuItems
+        conversation={conversation}
+        onRename={onRename}
+        onExport={onExport}
+        onDelete={onDelete}
+      />
+    </MenuContent>
+  );
+}
+
+/** The project page's name in the title bar, with its ⋯ menu (Rename, Edit details, …). */
+function ProjectBreadcrumb({ project }: { project: Project }) {
+  const update = useUpdateProject();
+  const [renaming, setRenaming] = useState(false);
+  const renameRequested = useRef(false);
+  const { edit, remove, dialogs } = useProjectDialogs(project);
+  if (renaming) {
+    return (
+      <InlineRename
+        value={project.name}
+        className="h-8 w-72"
+        onCommit={(name) => {
+          update.mutate({ id: project.id, patch: patchOf({ name }) });
+          setRenaming(false);
+        }}
+        onCancel={() => setRenaming(false)}
+      />
+    );
+  }
+  return (
+    <>
+      <span className="truncate text-fg">{project.name}</span>
+      <MenuRoot>
+        <Tooltip label="Project options">
+          <MenuTrigger asChild>
+            <button
+              type="button"
+              aria-label="Project options"
+              className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
+            >
+              <Ellipsis className="size-4" />
+            </button>
+          </MenuTrigger>
+        </Tooltip>
+        <MenuContent
+          align="start"
+          onCloseAutoFocus={(e) => {
+            if (renameRequested.current) e.preventDefault();
+            renameRequested.current = false;
+          }}
+        >
+          <ProjectMenuItems
+            project={project}
+            onRename={() => {
+              renameRequested.current = true;
+              setRenaming(true);
+            }}
+            onEdit={edit}
+            onDelete={remove}
+          />
+        </MenuContent>
+      </MenuRoot>
+      {dialogs}
+    </>
+  );
+}
+
+/** The pin toggle at the right of a project page's title bar. */
+function ProjectPinButton({ id }: { id: string }) {
+  const { project } = useProject(id);
+  if (!project) return null;
+  return <ProjectPinToggle project={project} />;
+}
+
+function ProjectPinToggle({ project }: { project: Project }) {
+  const { pinned, togglePin } = useProjectActions(project);
+  return (
+    <IconButton label={pinned ? "Unpin project" : "Pin project"} onClick={() => void togglePin()}>
+      <Pin className={cn("size-[18px]", pinned && "fill-current")} />
+    </IconButton>
   );
 }

@@ -102,14 +102,26 @@ pub async fn rename_conversation(
     Ok(state.store.rename_conversation(&id, &title).await?)
 }
 
+/// Pins a chat at the end of the sidebar's Pinned section, or unpins it.
 #[tauri::command]
 #[specta::specta]
-pub async fn set_conversation_starred(
+pub async fn set_conversation_pinned(
     state: State<'_, AppState>,
     id: String,
-    starred: bool,
+    pinned: bool,
 ) -> CmdResult<Conversation> {
-    Ok(state.store.set_starred(&id, starred).await?)
+    Ok(state.store.set_conversation_pinned(&id, pinned).await?)
+}
+
+/// Archives or unarchives a chat.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_conversation_archived(
+    state: State<'_, AppState>,
+    id: String,
+    archived: bool,
+) -> CmdResult<Conversation> {
+    Ok(state.store.set_conversation_archived(&id, archived).await?)
 }
 
 #[tauri::command]

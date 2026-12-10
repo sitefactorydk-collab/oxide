@@ -264,7 +264,8 @@ mod tests {
             title: "Rust: lifetimes?".into(),
             project_id: None,
             model: "anthropic/claude-x".into(),
-            starred: false,
+            pin_order: None,
+            archived: false,
             created_at: 0,
             updated_at: 0,
         }

@@ -14,7 +14,7 @@ export const en = {
   "nav.artifacts": "Artifacts",
   "nav.scheduled": "Scheduled",
   "nav.plugins": "Plugins",
-  "nav.starred": "Starred",
+  "nav.pinned": "Pinned",
   "nav.recents": "Recents",
   "nav.noChats": "No chats yet",
   "nav.sidebar": "Sidebar",

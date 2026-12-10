@@ -4,7 +4,7 @@ import { AppsPage } from "@/features/apps/AppsPage";
 import { BuilderPage } from "@/features/builder/BuilderPage";
 import { ArtifactsPage } from "@/features/artifacts/ArtifactsPage";
 import { ChatPage } from "@/features/chat/ChatPage";
-import { ChatsPage } from "@/features/chats/ChatsPage";
+import { RecentsPage } from "@/features/chats/RecentsPage";
 import { HomePage } from "@/features/home/HomePage";
 import { PluginsPage } from "@/features/plugins/PluginsPage";
 import { ProjectPage } from "@/features/projects/ProjectPage";
@@ -22,7 +22,7 @@ export function PageRoutes({ location }: { location: string | Partial<Location> 
       { path: "/", element: <Navigate to="/new" replace /> },
       { path: "/new", element: <HomePage /> },
       { path: "/chat/:id", element: <ChatPage /> },
-      { path: "/chats", element: <ChatsPage /> },
+      { path: "/chats", element: <RecentsPage /> },
       { path: "/projects", element: <ProjectsPage /> },
       { path: "/project/:id", element: <ProjectPage /> },
       { path: "/artifacts", element: <ArtifactsPage /> },

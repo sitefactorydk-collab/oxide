@@ -45,8 +45,8 @@ impl Store {
         let now = now_ms();
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "INSERT INTO conversations (id, title, project_id, model, starred, created_at, updated_at)
-             VALUES (?, ?, NULL, ?, 0, ?, ?)",
+            "INSERT INTO conversations (id, title, project_id, model, created_at, updated_at)
+             VALUES (?, ?, NULL, ?, ?, ?)",
         )
         .bind(&id)
         .bind(title)

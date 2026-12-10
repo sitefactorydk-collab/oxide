@@ -3,7 +3,7 @@
 use oxide_agent::knowledge::read_knowledge_file;
 use oxide_core::project::knowledge_mode;
 use oxide_core::{
-    AttachmentSource, KnowledgeFile, KnowledgeKind, KnowledgeText, NewProject, Project,
+    AttachmentSource, KnowledgeFile, KnowledgeKind, KnowledgeText, NewProject, PinRef, Project,
     ProjectKnowledge, ProjectPatch,
 };
 use oxide_store::NewKnowledgeFile;
@@ -39,6 +39,24 @@ pub async fn update_project(
     patch: ProjectPatch,
 ) -> CmdResult<Project> {
     Ok(state.store.update_project(&id, patch).await?)
+}
+
+/// Pins a project at the end of the sidebar's Pinned section, or unpins it.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_project_pinned(
+    state: State<'_, AppState>,
+    id: String,
+    pinned: bool,
+) -> CmdResult<Project> {
+    Ok(state.store.set_project_pinned(&id, pinned).await?)
+}
+
+/// Saves a new order for the Pinned section (pinned projects and chats, top to bottom).
+#[tauri::command]
+#[specta::specta]
+pub async fn reorder_pins(state: State<'_, AppState>, order: Vec<PinRef>) -> CmdResult<()> {
+    Ok(state.store.reorder_pins(&order).await?)
 }
 
 /// Deletes a project and its knowledge; its chats stay, outside any project.

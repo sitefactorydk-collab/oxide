@@ -89,7 +89,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 ## Features
 
 **Chat**
-- Streaming replies, stop, retry, edit and resend with branches (‹ 1/3 ›), copy, star, rename, search, export to Markdown, JSON or HTML.
+- Streaming replies, stop, retry, edit and resend with branches (‹ 1/3 ›), copy, pin, rename, archive, search, export to Markdown, JSON or HTML.
 - Extended thinking with an effort control, where the model supports it.
 - Attachments: images, PDFs, text and code files, by drag and drop or paste.
 - Markdown with tables, maths (KaTeX) and highlighted code.
@@ -98,6 +98,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Add something while Oxide works: type while a reply runs and press Enter. The note waits (edit or remove it), then the model reads it after its current step, or it goes out as the next message when the reply ends first. A note outranks the model's own plan: "stop doing that" stops it.
 
 **Projects and memory**
+- A Pinned section in the sidebar for projects and chats: a pinned project opens in place to its latest chats, rows move by drag or with Reorder and the arrow keys. Recents has a filter (status, last activity, grouping, order), and View all opens the Recents page with Active and Archived tabs, search and multi-select.
 - Projects with their own instructions, knowledge files and chats. Large knowledge is searched (SQLite FTS5) instead of sent in full.
 - Folders linked to a project: every chat in it, old and new, can work with their files, without sharing them chat by chat. Unlink one on the project page and it's gone from all of them.
 - Optional memory across chats, which you can view and edit.

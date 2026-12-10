@@ -12,7 +12,8 @@ pub(crate) struct ConversationRow {
     title: String,
     project_id: Option<String>,
     model: String,
-    starred: bool,
+    pin_order: Option<i64>,
+    archived: bool,
     created_at: i64,
     updated_at: i64,
 }
@@ -24,7 +25,8 @@ impl From<ConversationRow> for Conversation {
             title: r.title,
             project_id: r.project_id,
             model: r.model,
-            starred: r.starred,
+            pin_order: r.pin_order,
+            archived: r.archived,
             created_at: r.created_at,
             updated_at: r.updated_at,
         }
@@ -32,7 +34,7 @@ impl From<ConversationRow> for Conversation {
 }
 
 pub(crate) const CONVERSATION_COLUMNS: &str =
-    "id, title, project_id, model, starred, created_at, updated_at";
+    "id, title, project_id, model, pin_order, archived, created_at, updated_at";
 
 const NOT_FOUND: StoreError = StoreError::NotFound {
     what: "conversation",
@@ -91,7 +93,8 @@ impl Store {
             title: title_from_text(title_source),
             project_id: input.project_id.filter(|p| !p.is_empty()),
             model: model.to_owned(),
-            starred: false,
+            pin_order: None,
+            archived: false,
             created_at: now,
             updated_at: now,
         };
@@ -110,8 +113,8 @@ impl Store {
 
         let mut tx = self.pool.begin().await?;
         sqlx::query(
-            "INSERT INTO conversations (id, title, project_id, model, starred, created_at, updated_at)
-             VALUES (?, ?, ?, ?, 0, ?, ?)",
+            "INSERT INTO conversations (id, title, project_id, model, created_at, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?)",
         )
         .bind(&convo.id)
         .bind(&convo.title)
@@ -151,11 +154,15 @@ impl Store {
         .await
     }
 
-    /// Stars or unstars a chat. Doesn't bump `updated_at`, so the chat keeps its place in Recents.
-    pub async fn set_starred(&self, id: &str, starred: bool) -> Result<Conversation> {
+    /// Archives or unarchives a chat. Doesn't bump `updated_at`, so the chat keeps its place.
+    pub async fn set_conversation_archived(
+        &self,
+        id: &str,
+        archived: bool,
+    ) -> Result<Conversation> {
         self.update_conversation(
             id,
-            sqlx::query("UPDATE conversations SET starred = ? WHERE id = ?").bind(starred),
+            sqlx::query("UPDATE conversations SET archived = ? WHERE id = ?").bind(archived),
         )
         .await
     }
@@ -295,8 +302,8 @@ mod tests {
             s.rename_conversation(&c.id, " ").await,
             Err(StoreError::Invalid(_))
         ));
-        let starred = s.set_starred(&c.id, true).await.expect("ok");
-        assert!(starred.starred);
+        let pinned = s.set_conversation_pinned(&c.id, true).await.expect("ok");
+        assert_eq!(pinned.pin_order, Some(0));
         let m = s
             .set_conversation_model(&c.id, "openai/gpt")
             .await

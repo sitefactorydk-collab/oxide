@@ -1,33 +1,20 @@
 import {
   CalendarClock,
-  ChevronDown,
-  Ellipsis,
   FolderClosed,
   LayoutGrid,
-  MessagesSquare,
   Plug,
   Plus,
   Search,
   Shapes,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { NavLink, useMatch, useNavigate } from "react-router";
+import { useState, type PointerEvent as ReactPointerEvent } from "react";
+import { NavLink, useMatch } from "react-router";
 import { shortcutText } from "@/app/shortcuts";
-import { InlineRename } from "@/components/InlineRename";
-import { MenuContent, MenuRoot, MenuTrigger } from "@/components/ui/Menu";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { ChatMenuItems } from "@/features/chat/ChatMenuItems";
-import { useStreams } from "@/features/chat/streams";
-import { useExportChat } from "@/features/chat/useExportChat";
-import { usePendingApprovals } from "@/features/tools/queries";
-import type { Conversation } from "@/bindings";
-import {
-  useConversations,
-  useDeleteConversation,
-  useRenameConversation,
-  useStarConversation,
-} from "@/features/chats/queries";
+import { useConversation } from "@/features/chats/queries";
+import { PinnedSection } from "@/features/sidebar/PinnedSection";
+import { RecentsSection } from "@/features/sidebar/RecentsSection";
 import { useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { SIDEBAR_DEFAULT, useUi } from "@/stores/ui";
@@ -36,16 +23,11 @@ import { ProfileMenu } from "./ProfileMenu";
 export function Sidebar({ activeChatId }: { activeChatId?: string }) {
   const width = useUi((s) => s.sidebarWidth);
   const setSearchOpen = useUi((s) => s.setSearchOpen);
-  const starredOpen = useUi((s) => s.starredOpen);
-  const recentsOpen = useUi((s) => s.recentsOpen);
-  const toggleSection = useUi((s) => s.toggleSection);
-  const { data: conversations, isPending } = useConversations();
   const t = useT();
-
-  const [starred, recents] = useMemo(() => {
-    // The list arrives newest first.
-    return [conversations.filter((c) => c.starred), conversations.filter((c) => !c.starred)];
-  }, [conversations]);
+  // A pinned project's row is active on its page and in any of its chats.
+  const projectPage = useMatch("/project/:id");
+  const { conversation: activeChat } = useConversation(activeChatId);
+  const activeProjectId = projectPage?.params.id ?? activeChat?.projectId ?? undefined;
 
   return (
     <aside
@@ -66,7 +48,6 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
             <span className="flex-1 text-left">{t("nav.search")}</span>
           </button>
         </Tooltip>
-        <NavItem to="/chats" icon={MessagesSquare} label={t("nav.chats")} />
         <NavItem to="/projects" icon={FolderClosed} label={t("nav.projects")} />
         <NavItem to="/apps" icon={LayoutGrid} label={t("nav.apps")} end={false} />
         <NavItem to="/artifacts" icon={Shapes} label={t("nav.artifacts")} />
@@ -80,23 +61,8 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
       </nav>
 
       <div className="mt-4 min-h-0 flex-1 overflow-y-auto px-2 pb-3">
-        {starred.length > 0 && (
-          <Section
-            title={t("nav.starred")}
-            open={starredOpen}
-            onToggle={() => toggleSection("starred")}
-            items={starred}
-            activeChatId={activeChatId}
-          />
-        )}
-        <Section
-          title={t("nav.recents")}
-          open={recentsOpen}
-          onToggle={() => toggleSection("recents")}
-          items={recents}
-          activeChatId={activeChatId}
-          empty={isPending ? undefined : t("nav.noChats")}
-        />
+        <PinnedSection activeChatId={activeChatId} activeProjectId={activeProjectId} />
+        <RecentsSection activeChatId={activeChatId} />
       </div>
 
       <div className="border-t border-line p-2">
@@ -145,164 +111,6 @@ function NavItem({
     </Tooltip>
   ) : (
     link
-  );
-}
-
-function Section({
-  title,
-  open,
-  onToggle,
-  items,
-  activeChatId,
-  empty,
-}: {
-  title: string;
-  open: boolean;
-  onToggle: () => void;
-  items: Conversation[];
-  activeChatId?: string;
-  empty?: string;
-}) {
-  return (
-    <section className="mb-3">
-      <button
-        type="button"
-        onClick={onToggle}
-        aria-expanded={open}
-        className="flex h-7 items-center gap-1 rounded-md px-2.5 text-xs font-medium text-fg-subtle hover:text-fg-muted"
-      >
-        {title}
-        <ChevronDown className={cn("size-3.5 transition-transform", !open && "-rotate-90")} />
-      </button>
-      {open && (
-        <ul className="mt-0.5 flex flex-col gap-px">
-          {items.map((c) => (
-            <ChatRow key={c.id} convo={c} active={c.id === activeChatId} />
-          ))}
-          {items.length === 0 && empty && (
-            <li className="px-2.5 py-1.5 text-sm text-fg-subtle">{empty}</li>
-          )}
-        </ul>
-      )}
-    </section>
-  );
-}
-
-/**
- * A chat's state in the sidebar: "Needs input" while a tool call waits for approval (also
- * for replies running in the background), a dot while a reply is being written.
- */
-function ChatStatus({ id }: { id: string }) {
-  const { data } = usePendingApprovals(true);
-  const waitingLive = useStreams(
-    (s) =>
-      s.live[id]?.blocks.some((b) => b.kind === "tool" && b.call.status === "awaitingApproval") ??
-      false,
-  );
-  const running = useStreams((s) => s.live[id] !== undefined);
-  const needsInput = waitingLive || (data ?? []).some((r) => r.conversationId === id);
-  if (needsInput) {
-    return (
-      <span className="ml-auto shrink-0 rounded-full bg-accent-soft px-1.5 py-px text-xs font-medium text-accent group-hover:opacity-0">
-        Needs input
-      </span>
-    );
-  }
-  if (running) {
-    return (
-      <span
-        role="status"
-        aria-label="Working"
-        className="ml-auto size-2 shrink-0 animate-pulse rounded-full bg-accent group-hover:opacity-0"
-      />
-    );
-  }
-  return null;
-}
-
-function ChatRow({ convo, active }: { convo: Conversation; active: boolean }) {
-  const star = useStarConversation();
-  const rename = useRenameConversation();
-  const remove = useDeleteConversation();
-  const exportChat = useExportChat();
-  const navigate = useNavigate();
-  const [renaming, setRenaming] = useState(false);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const renameRequested = useRef(false);
-
-  if (renaming) {
-    return (
-      <li className="px-0.5 py-0.5">
-        <InlineRename
-          value={convo.title}
-          className="h-8 w-full"
-          onCommit={(t) => {
-            rename.mutate({ id: convo.id, title: t });
-            setRenaming(false);
-          }}
-          onCancel={() => setRenaming(false)}
-        />
-      </li>
-    );
-  }
-
-  return (
-    <li
-      className={cn(
-        "group relative flex h-9 items-center rounded-lg transition-colors",
-        active ? "bg-active" : "hover:bg-hover",
-        menuOpen && !active && "bg-hover",
-      )}
-    >
-      <NavLink
-        to={`/chat/${convo.id}`}
-        title={convo.title}
-        className="flex h-full min-w-0 flex-1 items-center gap-2 pl-2.5 pr-8 text-md text-fg"
-      >
-        <span className="truncate">{convo.title}</span>
-        <ChatStatus id={convo.id} />
-      </NavLink>
-      <MenuRoot open={menuOpen} onOpenChange={setMenuOpen}>
-        <Tooltip label="More options">
-          <MenuTrigger asChild>
-            <button
-              type="button"
-              aria-label={`More options for ${convo.title}`}
-              className={cn(
-                "absolute right-1 inline-flex h-7 w-7 items-center justify-center rounded-md text-fg-muted hover:bg-active hover:text-fg",
-                menuOpen
-                  ? "opacity-100"
-                  : "opacity-0 focus-visible:opacity-100 group-hover:opacity-100",
-              )}
-            >
-              <Ellipsis className="size-4" />
-            </button>
-          </MenuTrigger>
-        </Tooltip>
-        <MenuContent
-          align="start"
-          onCloseAutoFocus={(e) => {
-            if (renameRequested.current) e.preventDefault();
-            renameRequested.current = false;
-          }}
-        >
-          <ChatMenuItems
-            starred={convo.starred}
-            onStar={() => star.mutate({ id: convo.id, starred: !convo.starred })}
-            onRename={() => {
-              renameRequested.current = true;
-              setRenaming(true);
-            }}
-            onExport={(format) => exportChat(convo.id, format)}
-            conversation={convo}
-            onDelete={() => {
-              remove.mutate(convo.id);
-              if (active) navigate("/new");
-            }}
-          />
-        </MenuContent>
-      </MenuRoot>
-    </li>
   );
 }
 

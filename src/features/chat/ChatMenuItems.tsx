@@ -1,4 +1,6 @@
 import {
+  Archive,
+  ArchiveRestore,
   Braces,
   Check,
   FileDown,
@@ -7,8 +9,9 @@ import {
   Globe,
   Link,
   Pencil,
-  Star,
-  StarOff,
+  Pin,
+  PinOff,
+  SquareCheck,
   Trash2,
 } from "lucide-react";
 import type { Conversation, ExportFormat } from "@/bindings";
@@ -22,6 +25,7 @@ import {
 import { useProjects, useSetConversationProject } from "@/features/projects/queries";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
+import { useChatActions } from "./chatActions";
 
 /** An `oxide://` link that opens this chat from anywhere (Win+R, a note, another app). */
 function chatLink(id: string): string {
@@ -41,40 +45,64 @@ function copyChatLink(id: string) {
   );
 }
 
-/** Star / Rename / Move / Copy link / Export / Delete items shared by the sidebar row menu and the title bar. */
+/**
+ * A chat's menu items, shared by the sidebar rows, the Recents page, the project page and the
+ * title bar: Select (where offered), Pin, Rename, Change project, Remove from project, Copy
+ * link, Export (where offered), Archive, Delete.
+ */
 export function ChatMenuItems({
-  starred,
-  onStar,
+  conversation,
   onRename,
   onExport,
   onDelete,
-  conversation,
+  onSelect,
 }: {
-  starred: boolean;
-  onStar: () => void;
+  conversation: Conversation;
   onRename: () => void;
   onExport?: (format: ExportFormat) => void;
   onDelete: () => void;
-  /** Shows "Move to project" for this chat. */
-  conversation?: Conversation;
+  /** Starts selecting chats with this one ticked (the Recents page). */
+  onSelect?: () => void;
 }) {
+  const { pinned, togglePin, toggleArchive } = useChatActions(conversation);
+  const move = useSetConversationProject();
   return (
     <>
-      <MenuItem onSelect={onStar}>
-        {starred ? <StarOff /> : <Star />}
-        {starred ? "Unstar" : "Star"}
+      {onSelect && (
+        <>
+          <MenuItem onSelect={onSelect}>
+            <SquareCheck />
+            Select
+          </MenuItem>
+          <MenuSeparator />
+        </>
+      )}
+      <MenuItem shortcut="P" onSelect={togglePin}>
+        {pinned ? <PinOff /> : <Pin />}
+        {pinned ? "Unpin" : "Pin"}
       </MenuItem>
-      <MenuItem onSelect={onRename}>
+      <MenuItem shortcut="R" onSelect={onRename}>
         <Pencil />
         Rename
       </MenuItem>
-      {conversation && <MoveToProject conversation={conversation} />}
-      {conversation && (
-        <MenuItem onSelect={() => copyChatLink(conversation.id)}>
-          <Link />
-          Copy link
+      <ChangeProject conversation={conversation} />
+      {conversation.projectId && (
+        <MenuItem
+          onSelect={() => {
+            move
+              .mutateAsync({ id: conversation.id, projectId: null })
+              .then(() => toast("Removed from the project"))
+              .catch((e: unknown) => toast(errorMessage(e), "error"));
+          }}
+        >
+          <FolderMinus />
+          Remove from project
         </MenuItem>
       )}
+      <MenuItem onSelect={() => copyChatLink(conversation.id)}>
+        <Link />
+        Copy link
+      </MenuItem>
       {onExport && (
         <>
           <MenuSeparator />
@@ -93,7 +121,11 @@ export function ChatMenuItems({
         </>
       )}
       <MenuSeparator />
-      <MenuItem danger onSelect={onDelete}>
+      <MenuItem shortcut="A" onSelect={toggleArchive}>
+        {conversation.archived ? <ArchiveRestore /> : <Archive />}
+        {conversation.archived ? "Unarchive" : "Archive"}
+      </MenuItem>
+      <MenuItem danger shortcut="⌫" onSelect={onDelete}>
         <Trash2 />
         Delete
       </MenuItem>
@@ -101,24 +133,24 @@ export function ChatMenuItems({
   );
 }
 
-function MoveToProject({ conversation }: { conversation: Conversation }) {
+function ChangeProject({ conversation }: { conversation: Conversation }) {
   const { data: projects } = useProjects();
   const move = useSetConversationProject();
   const current = conversation.projectId;
   const choices = projects.filter((p) => !p.archived || p.id === current);
   // The menu (and this component) closes on select, so per-call mutate callbacks would never
   // run; the promise from mutateAsync still settles.
-  const moveTo = (projectId: string | null, label: string) => {
+  const moveTo = (projectId: string, label: string) => {
     move
       .mutateAsync({ id: conversation.id, projectId })
-      .then(() => toast(projectId ? `Moved to ${label}` : "Removed from the project"))
+      .then(() => toast(`Moved to ${label}`))
       .catch((e: unknown) => toast(errorMessage(e), "error"));
   };
   return (
     <MenuSub>
       <MenuSubTrigger>
         <FolderInput />
-        Move to project
+        Change project
       </MenuSubTrigger>
       <MenuSubContent>
         {choices.length === 0 && <MenuItem disabled>No projects yet</MenuItem>}
@@ -128,15 +160,6 @@ function MoveToProject({ conversation }: { conversation: Conversation }) {
             <span className="truncate">{p.name}</span>
           </MenuItem>
         ))}
-        {current && (
-          <>
-            <MenuSeparator />
-            <MenuItem onSelect={() => moveTo(null, "")}>
-              <FolderMinus />
-              Remove from project
-            </MenuItem>
-          </>
-        )}
       </MenuSubContent>
     </MenuSub>
   );

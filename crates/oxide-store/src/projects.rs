@@ -13,6 +13,7 @@ struct ProjectRow {
     description: String,
     instructions: String,
     archived: bool,
+    pin_order: Option<i64>,
     created_at: i64,
     updated_at: i64,
 }
@@ -25,13 +26,15 @@ impl From<ProjectRow> for Project {
             description: r.description,
             instructions: r.instructions,
             archived: r.archived,
+            pin_order: r.pin_order,
             created_at: r.created_at,
             updated_at: r.updated_at,
         }
     }
 }
 
-const COLUMNS: &str = "id, name, description, instructions, archived, created_at, updated_at";
+const COLUMNS: &str =
+    "id, name, description, instructions, archived, pin_order, created_at, updated_at";
 
 fn clean_name(name: &str) -> Result<String> {
     let n = name.trim();
@@ -70,6 +73,7 @@ impl Store {
             description: input.description.trim().to_owned(),
             instructions: String::new(),
             archived: false,
+            pin_order: None,
             created_at: now,
             updated_at: now,
         };

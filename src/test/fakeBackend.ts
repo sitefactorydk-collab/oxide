@@ -503,7 +503,8 @@ setBuilderHooks({
       title,
       projectId: null,
       model,
-      starred: false,
+      pinOrder: null,
+      archived: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -905,6 +906,14 @@ function textOf(m: Message): string {
   return m.content.flatMap((b) => (b.type === "text" ? [b.text] : [])).join("\n\n");
 }
 
+/** The next free place at the end of the Pinned section (shared by projects and chats). */
+function nextPinOrder(): number {
+  const orders = [...state.projects, ...state.conversations]
+    .map((x) => x.pinOrder)
+    .filter((o): o is number => o !== null);
+  return orders.length === 0 ? 0 : Math.max(...orders) + 1;
+}
+
 function withConversation<T>(
   id: string,
   fn: (c: Conversation) => T,
@@ -1175,7 +1184,8 @@ export const fakeCommands: typeof RealCommands = {
       title: firstLine.length > 48 ? `${firstLine.slice(0, 47)}…` : firstLine || "New chat",
       projectId: input.projectId,
       model: input.model,
-      starred: false,
+      pinOrder: null,
+      archived: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -1208,9 +1218,14 @@ export const fakeCommands: typeof RealCommands = {
           return c;
         })
       : fail("invalid", "title is empty"),
-  setConversationStarred: (id, starred) =>
+  setConversationPinned: (id, pinned) =>
     withConversation(id, (c) => {
-      c.starred = starred;
+      if (pinned !== (c.pinOrder !== null)) c.pinOrder = pinned ? nextPinOrder() : null;
+      return c;
+    }),
+  setConversationArchived: (id, archived) =>
+    withConversation(id, (c) => {
+      c.archived = archived;
       return c;
     }),
   setConversationModel: (id, model) =>
@@ -1442,7 +1457,8 @@ export const fakeCommands: typeof RealCommands = {
       title: "Demo: Markdown, code, math and images",
       projectId: null,
       model,
-      starred: false,
+      pinOrder: null,
+      archived: false,
       createdAt: now,
       updatedAt: now,
     };
@@ -1552,6 +1568,7 @@ export const fakeCommands: typeof RealCommands = {
       description: input.description.trim(),
       instructions: "",
       archived: false,
+      pinOrder: null,
       createdAt: now,
       updatedAt: now,
     };
@@ -1567,6 +1584,37 @@ export const fakeCommands: typeof RealCommands = {
     if (patch.archived !== null) p.archived = patch.archived;
     p.updatedAt = Date.now();
     return ok({ ...p });
+  },
+  setProjectPinned: (id, pinned) => {
+    const p = state.projects.find((x) => x.id === id);
+    if (!p) return fail("notFound", "project not found");
+    if (pinned !== (p.pinOrder !== null)) p.pinOrder = pinned ? nextPinOrder() : null;
+    return ok({ ...p });
+  },
+  reorderPins: (order) => {
+    const pinned = [
+      ...state.projects
+        .filter((p) => p.pinOrder !== null)
+        .map((p) => ({
+          key: `project:${p.id}`,
+          o: p.pinOrder ?? 0,
+          set: (i: number) => (p.pinOrder = i),
+        })),
+      ...state.conversations
+        .filter((c) => c.pinOrder !== null)
+        .map((c) => ({
+          key: `chat:${c.id}`,
+          o: c.pinOrder ?? 0,
+          set: (i: number) => (c.pinOrder = i),
+        })),
+    ].sort((a, b) => a.o - b.o);
+    const listed = order.map((r) => `${r.kind}:${r.id}`);
+    if (listed.some((k) => !pinned.some((p) => p.key === k))) {
+      return fail("invalid", "not pinned");
+    }
+    const rest = pinned.filter((p) => !listed.includes(p.key)).map((p) => p.key);
+    [...new Set(listed), ...rest].forEach((k, i) => pinned.find((p) => p.key === k)?.set(i));
+    return ok(null);
   },
   deleteProject: (id) => {
     state.projects = state.projects.filter((p) => p.id !== id);

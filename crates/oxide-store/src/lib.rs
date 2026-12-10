@@ -16,6 +16,7 @@ mod grants;
 mod knowledge;
 mod memory;
 mod messages;
+mod pins;
 mod probes;
 mod projects;
 mod providers;
@@ -177,7 +178,10 @@ mod tests {
                 .rename_conversation(&c.id, "Renamed")
                 .await
                 .expect("renames");
-            store.set_starred(&c.id, true).await.expect("stars");
+            store
+                .set_conversation_pinned(&c.id, true)
+                .await
+                .expect("pins");
             store.close().await;
             c.id
         };
@@ -185,7 +189,7 @@ mod tests {
         let store = Store::open(&path).await.expect("reopens");
         let c = store.get_conversation(&id).await.expect("loads");
         assert_eq!(c.title, "Renamed");
-        assert!(c.starred);
+        assert_eq!(c.pin_order, Some(0));
         let hits = store.search("persist", 10).await.expect("searches");
         assert_eq!(hits.len(), 1);
         store.close().await;

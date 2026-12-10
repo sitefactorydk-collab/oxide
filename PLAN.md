@@ -957,65 +957,110 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 
 *Done 2026-12-10* (see PROGRESS.md; `5ef2cb8`, every manual check passed). Added after the checks at the user's request: an **All tools** gear in the Tool Checks header (`*`, chat and project levels only; not media generation; a tool's or connector's own setting beats it). Deviations: `set_tool_grant(unit, level, toolState, conversationId?, projectId?)` (Tauri reserves `state`); an extra `tool_checks` command for the whole section; hard stops keep the chat's own card grants (Python in Manual, shell commands, apps on screen), listed with Ask again in the hard stop's explanation; the Always ask list shows as a hard stop.
 
-### Phase 36 — Pinned projects in the sidebar
-**Goal:** projects can be pinned, and pinned projects sit in a **Pinned** section of the sidebar for one-click access, as in the Claude desktop app. Requested on 2026-12-10 with a screen recording of Claude desktop: its sidebar has a collapsible **Pinned** section between the main links and **Recents**. That section lists pinned projects with a project icon. A row is highlighted while you are on that project's page *or in one of its chats*, and shows a **⋯** menu on hover. Projects are pinned from a pin button on each card on the Projects page and from a pin button in the project page's title bar. Clean-room rule: copy the behaviour only, not Claude's icons or wording.
+### Phase 36 — Pinned sidebar, expandable projects and the Recents page
+**Goal:** the sidebar, the Projects page and the chats page work like the Claude desktop app's. Pinned projects and pinned chats sit in a **Pinned** section. A pinned project expands in place to show its latest chats, with **View all**. The **Recents** section has a filter menu, and its **View all** opens a full **Recents** page with tabs, search and multi-select. Requested on 2026-12-10, after a screen recording and a walk-through of the Claude desktop app (claude.ai in the built-in browser shows the same UI). The user's answer to every design question was "exactly like Claude Desktop".
 
-**What Oxide has today:**
-- The sidebar (`src/app/shell/Sidebar.tsx`) has a **Starred** section for starred chats (`conversations.starred`, `set_conversation_starred`) and then **Recents**.
-- Projects (`oxide-core/src/project.rs`) have no pin state.
-- The Projects page (`features/projects/ProjectsPage.tsx`) shows cards in two columns, with no pin and no menu.
-- The title bar already shows breadcrumbs: "Projects / ⟨project⟩" on a project page and "⟨project⟩ / ⟨chat⟩" in a project chat (`TitleBar.tsx`).
+**Clean-room:** the behaviour, layout and spacing are matched from what's visible. Icons are Oxide's own (lucide), and the wording is Oxide's own where it isn't a generic word ("Pinned", "Recents", "View all", "Archive" and the like are fine).
 
-**Decisions:**
-- **One sidebar section, Pinned:** it replaces Starred and holds pinned projects first, then starred chats. The chat menu's "Star" / "Unstar" become "Pin" / "Unpin" (the data stays `starred`, no migration for chats). The section shows when either list has something, and its open/closed state reuses `starredOpen`.
-- **Order:** pinned projects in the order they were pinned (oldest first, so a new pin goes to the bottom). There is no drag-to-reorder in this phase.
-- **Archived projects** drop out of Pinned while archived and come back with their pin when unarchived. Deleting a project removes it, because the pin is a column on the project.
-- **Active row:** a pinned project row is active on `/project/:id` and in any chat whose `projectId` is that project. A pinned chat row keeps today's active rule.
+**What was observed (2026-12-10):**
+- **Sidebar order:** New, Search, Projects, Artifacts, Scheduled, Plugins, then **Pinned ⌄**, then **Recents ⌄**, then the profile.
+- **Section headers:**
+  - Both headers collapse with a chevron, and the collapsed state survives a reload.
+  - Hovering the Pinned header shows a **⋯** with "New section" and "Collapse others".
+  - Hovering the Recents header shows a **filter** icon.
+- **Pinned project row:** the project icon, then the name, truncated.
+  - On hover the icon becomes a **chevron** ("Toggle sessions for …"). It only expands and collapses the row and doesn't navigate. Clicking the name opens the project page **and** expands the row.
+  - When expanded, the row is highlighted and its **10 most recent chats** are indented below it, each with a ⋯ on hover. A chat that is running shows a small grey dot. Then comes **View all**, which opens the project page.
+  - The ⋯ menu has Unpin, Reorder, Edit details, then Archive and Delete (in red).
+  - **Reorder** puts the row in a keyboard move mode: ↑/↓ move it within Pinned and the order is saved. There's no visible handle.
+- **Recents in the sidebar:**
+  - It shows the 3 latest chats that are **not** in a pinned project. Chats from unpinned projects still show here.
+  - A file icon marks chats that have an artifact. Then comes **View all**, which opens `/chats`.
+  - A chat's ⋯ menu has Mark as unread (U); then Pin (P), Rename (R), Change project ›, Remove from project (only for chats in a project), Move to section ›; then Archive (A) and Delete (Backspace, in red). The letters are keyboard shortcuts.
+- **The Recents filter menu:**
+  - Status › Active / Archived / All
+  - Last activity › 1d / 3d / 7d / 30d / All
+  - Owner › All / Yours
+  - Scheduled › Shown / Grouped / Hidden
+  - Group by › Date / Unread / State / None
+  - Sort by › Name / Date created / Last activity
+  - New section
+- **Projects page:**
+  - The header has the title, then a search icon (it opens an inline "Search projects…" field with ×), a sort menu (Last updated ✓ / Date created / Alphabetical / Group by type) and **New project**.
+  - Cards are in two columns, each with a project icon, the name, and the last update time.
+  - **Pinned cards show a filled pin button all the time. Other cards show an outline pin on hover.** The pin toggles pinning.
+  - Hovering a card also shows a ⋯ menu: Open in new tab, Copy link; Pin or Unpin, Edit details; Archive, Delete.
+- **Project page:**
+  - The title bar has the breadcrumb "Projects / Name", then a ⋯ menu (Rename, Edit details, Archive, Delete).
+  - At the right there's search and a **pin toggle**: filled when pinned, labelled "Unpin project" or "Pin project".
+- **Edit details:** a modal titled "Edit details" with Name (an input) and Description (a textarea), Cancel, and **Save**. It closes with ×, Esc or Cancel.
+- **The Recents page (`/chats`):**
+  - The title is "Recents", with tabs **Active · Shared · Archived** (an empty tab shows a centred empty line).
+  - On the right: a search icon (an inline "Search recents…" field), **Select**, and **New session**.
+  - Rows are full width with a divider: the title, a running dot, the relative time on the right, and on hover ⋯ in place of the time. The row menu is the sidebar's plus **Select**. All chats are listed here, project chats included.
+  - **Select mode:** each row gets a checkbox, and clicking a row ticks it. The header becomes "N selected", Select all (Deselect all), icon buttons (Pin, Mark as unread, Change project, Move to section, Delete) and **×** (Exit selection).
+
+**Scope.** Oxide has no sharing, owners, unread state or custom sections, and no web links.
+- **Left out:** the Shared tab, Owner, Mark as unread, Group by Unread, Group by State, the Scheduled filter, custom sections ("New section", "Move to section"), Open in new tab, Copy link, and Group by type.
+- **Everything else in the list above is in.**
 
 **Tasks:**
-- **`oxide-core`:** `Project.pinned_at: Option<Timestamp>`.
-- **`oxide-store`:**
-  - Migration `0020_project_pins.sql`: `projects.pinned_at INTEGER NULL`.
-  - `set_project_pinned(id, pinned)`: set it to now, or clear it. Pinning an already pinned project keeps its time.
-  - The project list returns `pinned_at`.
-- **Command:** `set_project_pinned(id, pinned)` (`#[specta::specta]`, `collect_commands!`, `allow-set-project-pinned` in `default.json` plus its `permissions/autogenerated` toml). Then regenerate the bindings.
-- **Frontend:**
-  - `useSetProjectPinned` in `features/projects/queries.ts`, with an optimistic update of the projects list.
-  - **Sidebar:**
-    - The **Pinned** section: project rows first (a `FolderClosed` icon, the name truncated, a tooltip with the full name), then starred chat rows exactly as today (the stream dot and approval badge stay).
-    - The project row's **⋯** menu: Open, Unpin, Rename…, Archive, Delete… (reusing `ProjectDialogs.tsx`).
-    - Middle-click and Ctrl-click work as on chat rows, if chat rows support them.
-  - **Sidebar "Projects" link:** on hover it shows a small **+** that opens the New project dialog (`NewProjectDialog`), with the tooltip "New project".
-  - **Projects page:**
-    - Each card gets a pin button at its top right. It is always visible and filled when the project is pinned, and shows on hover or keyboard focus when it isn't. Its `aria-pressed` follows the pin, and its label is "Pin project" / "Unpin project".
-    - Each card also gets a **⋯** menu with the same items as the sidebar's.
-    - Pinned projects sort first on the page.
-  - **Project page:**
-    - A pin toggle in the title bar's page actions (beside the breadcrumb, as Claude has it top right), with the same states and labels.
-    - "Pin" / "Unpin" in the breadcrumb's **⋯** menu, if the page has one. If not, add a small one with Pin, Rename…, Archive and Delete….
-  - **Text:** new i18n keys for "Pinned", "Pin project" and "Unpin project" in English and Danish. Check the Danish word against how the app already says "star".
-  - **Fake backend:** `pinnedAt` on projects, and `set_project_pinned`.
+- **Pinning model (`oxide-core`, `oxide-store`, migration `0020_pins.sql`):**
+  - `projects.pinned_at` (nullable) and `conversations.pinned_at` (nullable), plus one `pin_order` column on each. **Pinned** lists projects and chats together in `pin_order` (new pins go to the end).
+  - Existing `starred` chats become pinned, in their current order. Then `starred` is dropped from the types: the star UI is replaced by Pin everywhere.
+  - `conversations.archived` (0/1, default 0).
+  - Commands: `set_project_pinned`, `set_chat_pinned`, `move_pin(kind, id, to_index)`, `set_chat_archived`, and bulk versions for Select mode (`bulk_chats(ids, action)` with pin, unpin, archive, unarchive, delete and move to a project).
+  - Archived chats are left out of the sidebar and the Active tab. They keep working when opened.
+  - Bindings and the ACL are updated as usual.
+- **Sidebar (`src/app/shell/Sidebar.tsx`, split into `features/sidebar/`):**
+  - **Pinned section:** pinned projects and chats in `pin_order`.
+  - **Expandable project rows:** a chevron on hover, the name opens the project page and expands, the 10 latest chats with a running dot, then View all.
+  - **⋯ menus:** for a project (Unpin, Reorder, Edit details, Archive, Delete) and for a chat (Pin or Unpin, Rename, Change project ›, Remove from project, Archive, Delete), with the single-key shortcuts while the menu is open.
+  - **Reorder:** keyboard mode (↑/↓, saved per step; Enter or Esc leaves it), and mouse drag inside Pinned.
+  - **Pinned header ⋯:** "Collapse others" collapses every expanded project except the current one.
+  - **Recents section:** the latest 3 chats not in a pinned project and not archived, then View all. Its filter menu has Status, Last activity, Group by (Date / None) and Sort by. The choices and the collapsed and expanded states are kept in the UI store, which persists.
+  - Delete keeps Oxide's existing confirmation dialog. Archive and Unpin are immediate, with an Undo toast.
+- **Projects page:**
+  - Cards with the pin button (filled when pinned, outline on hover) and a ⋯ menu (Pin or Unpin, Edit details, Archive, Delete).
+  - The search icon becomes an inline field.
+  - The sort menu has Last updated, Date created and Alphabetical, and the choice persists.
+  - The Archived projects toggle stays as it is.
+- **Project page:**
+  - The title bar has the breadcrumb ⋯ (Rename, Edit details, Archive, Delete) and the pin toggle.
+  - Rows in the project's Recents list get the chat ⋯ menu.
+- **Edit details dialog:** shared by the sidebar, the Projects page and the project page. Name and Description, Cancel and Save.
+- **Recents page (replaces `ChatsPage.tsx`, route `/chats`, with `?surface=archived`):**
+  - Tabs Active and Archived.
+  - Inline search over full text (the existing `useSearch`).
+  - **Select** mode, with Select all, the bulk icons (Pin, Change project, Archive or Unarchive, Delete, which asks first) and ×.
+  - Row ⋯ menus (plus Select), the running dot, relative times, and **New session**.
+  - The sidebar's Recents **View all** opens it.
 - **Tests:**
-  - **Store:** pin, unpin, re-pin keeps the time, archived projects keep the pin, the order.
+  - **Store:** the migration (starred chats become pinned in order), pin order, archive.
   - **Vitest:**
-    - Pin from a Projects card, and the project appears under Pinned in the sidebar.
-    - Unpin from the sidebar's ⋯ menu.
-    - Pin and unpin from the project page's title bar.
-    - The row is active on the project page and in one of its chats.
-    - Starred chats show under Pinned after the projects, and the chat menu says Pin / Unpin.
-    - Archiving hides the row, and unarchiving brings it back.
-    - The Projects link's **+** opens New project.
-    - Pinned cards sort first.
+    - Pinned shows projects and chats in order.
+    - Expanding a project shows 10 chats and View all, which opens the project.
+    - The chevron doesn't navigate, but the name does.
+    - Chats of pinned projects leave sidebar Recents; chats of unpinned projects stay.
+    - Reorder with the arrow keys.
+    - Pinning and unpinning from the card, the title bar and the menus.
+    - The Recents filter (Status, Last activity, Sort).
+    - The Recents page's tabs, search, Select mode with bulk archive and pin, and Exit.
+    - Edit details saves.
+    - Collapsed states persist.
 
-**Exit:** on Windows:
-1. On the Projects page, pin Oxide and then a second project. Both appear under **Pinned** in the sidebar in that order, and their cards show a filled pin.
-2. Click a pinned project in the sidebar. Its page opens and the row is highlighted. Open one of its chats, and the row stays highlighted.
-3. Unpin from the project page's title bar. The row leaves the sidebar at once.
-4. Use the sidebar row's ⋯ menu to rename the project and then unpin it.
-5. Star a chat. It shows under Pinned below the projects, and its menu says Unpin.
-6. Archive a pinned project and it leaves Pinned. Unarchive it and it comes back.
-7. Hover **Projects** in the sidebar and click **+**. The New project dialog opens.
-8. Restart the app. The pins are kept.
+**Exit (manual, on Windows):**
+1. Pin two projects and a chat. They show under Pinned in that order. After a restart they're still pinned, and the collapsed or expanded state is kept.
+2. Hover a pinned project's icon and click the chevron: it expands in place without navigating, showing 10 chats and View all. Click the name: the project page opens and the row expands.
+3. A pinned project's chats aren't in sidebar Recents. Unpin the project and they come back.
+4. Use Reorder and ↑/↓ to move a project. The order stays after a restart.
+5. On the Projects page, the pin button shows on pinned cards and on hover. Pinning from a card updates the sidebar at once. The project page's pin toggle does the same.
+6. Edit details from the sidebar changes the name everywhere.
+7. In the Recents filter, Last activity 1d and Status Archived change the sidebar list.
+8. Recents **View all** opens the Recents page. Select two chats, Archive: they move to the Archived tab. Exit selection.
+9. Starred chats from before the update show as pinned.
+
+*Built 2026-12-10* (see PROGRESS.md; waiting for the Windows run and the manual checks). Deviations: the Scheduled filter is left out too; the chat menu keeps Copy link and Export; sidebar Recents lists up to 30 chats.
 
 ---
 

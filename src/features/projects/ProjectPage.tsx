@@ -1,13 +1,9 @@
 import { LevelGrantList } from "@/features/tools/GrantList";
 import {
-  Archive,
-  ArchiveRestore,
-  Ellipsis,
   ExternalLink,
   FileCode2,
   FileText,
   Folder,
-  FolderMinus,
   FolderPlus,
   NotebookPen,
   Pencil,
@@ -19,12 +15,19 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { commands, type KnowledgeFile, type Project } from "@/bindings";
+import { commands, type Conversation, type KnowledgeFile, type Project } from "@/bindings";
+import { InlineRename } from "@/components/InlineRename";
 import { IconButton } from "@/components/ui/IconButton";
-import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
+import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/Menu";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { baseName, readBase64 } from "@/features/attachments/useAttachments";
-import { useConversations, useStartConversation } from "@/features/chats/queries";
+import { ChatRowMenu } from "@/features/chat/ChatRowMenu";
+import {
+  useConversations,
+  useDeleteConversation,
+  useRenameConversation,
+  useStartConversation,
+} from "@/features/chats/queries";
 import { Composer } from "@/features/composer/Composer";
 import { useGenerateOptions } from "@/features/composer/options";
 import { useNewChatModel } from "@/features/models/queries";
@@ -35,24 +38,16 @@ import { inTauri } from "@/lib/platform";
 import { formatRelative } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { budgetPercent, formatTokens, knowledgeSummary } from "./knowledge";
-import {
-  AddTextDialog,
-  ConfirmDialog,
-  EditProjectDialog,
-  InstructionsDialog,
-  KnowledgeFileDialog,
-} from "./ProjectDialogs";
+import { AddTextDialog, InstructionsDialog, KnowledgeFileDialog } from "./ProjectDialogs";
 import {
   patchOf,
   useAddProjectFiles,
   useAddProjectFolder,
   useDeleteKnowledgeFile,
-  useDeleteProject,
   useProject,
   useProjectFolders,
   useProjectKnowledge,
   useRemoveProjectFolder,
-  useSetConversationProject,
   useUpdateProject,
   type AddFilesResult,
 } from "./queries";
@@ -70,7 +65,6 @@ export function ProjectPage() {
   const options = useGenerateOptions();
   const navigate = useNavigate();
   const [draft, setDraft] = useState("");
-  const move = useSetConversationProject();
 
   if (isPending) return <div className="flex-1" />;
 
@@ -91,10 +85,7 @@ export function ProjectPage() {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto grid w-full max-w-page grid-cols-1 gap-8 px-6 py-10 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="min-w-0">
-          <Link to="/projects" className="text-sm text-fg-subtle hover:text-fg">
-            ← All projects
-          </Link>
-          <div className="mt-2 flex items-start justify-between gap-3">
+          <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <h1 className="font-serif text-2xl font-normal tracking-tight text-fg">
                 {project.name}
@@ -103,7 +94,6 @@ export function ProjectPage() {
                 <p className="mt-1 text-md text-fg-muted">{project.description}</p>
               )}
             </div>
-            <ProjectMenu project={project} />
           </div>
           {project.archived && <ArchivedBanner project={project} />}
           <div className="mb-6" />
@@ -140,29 +130,13 @@ export function ProjectPage() {
               Couldn’t start the chat: {errorMessage(start.error)}
             </p>
           )}
-          <h2 className="mb-2 mt-8 text-sm font-medium text-fg-subtle">Chats in this project</h2>
-          <ul className="divide-y divide-line border-y border-line">
+          <h2 className="mb-2 mt-8 text-sm font-medium text-fg-subtle">Recents</h2>
+          <ul
+            aria-label="Chats in this project"
+            className="divide-y divide-line border-y border-line"
+          >
             {chats.map((c) => (
-              <li key={c.id} className="group relative">
-                <Link
-                  to={`/chat/${c.id}`}
-                  className="-mx-3 flex items-baseline justify-between gap-4 rounded-lg px-3 py-3 pr-12 hover:bg-hover"
-                >
-                  <span className="truncate text-md text-fg">{c.title}</span>
-                  <span className="shrink-0 text-sm text-fg-subtle">
-                    {formatRelative(c.updatedAt)}
-                  </span>
-                </Link>
-                <span className="absolute right-0 top-1/2 -translate-y-1/2 opacity-0 transition-opacity focus-within:opacity-100 group-hover:opacity-100">
-                  <IconButton
-                    size="sm"
-                    label={`Remove “${c.title}” from the project`}
-                    onClick={() => move.mutate({ id: c.id, projectId: null })}
-                  >
-                    <FolderMinus className="size-4" />
-                  </IconButton>
-                </span>
-              </li>
+              <ProjectChatRow key={c.id} convo={c} />
             ))}
             {chats.length === 0 && (
               <li className="py-6 text-center text-fg-muted">No chats yet. Start one above.</li>
@@ -213,61 +187,55 @@ function ArchivedBanner({ project }: { project: Project }) {
   );
 }
 
-function ProjectMenu({ project }: { project: Project }) {
-  const update = useUpdateProject();
-  const remove = useDeleteProject();
-  const navigate = useNavigate();
-  const [editing, setEditing] = useState(false);
-  const [confirming, setConfirming] = useState(false);
+/** A chat on the project page: its title and last activity, with its ⋯ menu on hover. */
+function ProjectChatRow({ convo }: { convo: Conversation }) {
+  const rename = useRenameConversation();
+  const remove = useDeleteConversation();
+  const [renaming, setRenaming] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
+  if (renaming) {
+    return (
+      <li className="py-1.5">
+        <InlineRename
+          value={convo.title}
+          className="h-9 w-full"
+          onCommit={(t) => {
+            rename.mutate({ id: convo.id, title: t });
+            setRenaming(false);
+          }}
+          onCancel={() => setRenaming(false)}
+        />
+      </li>
+    );
+  }
   return (
-    <>
-      <MenuRoot>
-        <Tooltip label="Project options">
-          <MenuTrigger asChild>
-            <IconButton label="Project options" tooltip={false}>
-              <Ellipsis className="size-4" />
-            </IconButton>
-          </MenuTrigger>
-        </Tooltip>
-        <MenuContent align="end">
-          <MenuItem onSelect={() => setEditing(true)}>
-            <Pencil />
-            Edit details
-          </MenuItem>
-          <MenuItem
-            onSelect={() =>
-              update.mutate(
-                { id: project.id, patch: patchOf({ archived: !project.archived }) },
-                {
-                  onSuccess: (p) => toast(p.archived ? "Project archived" : "Project unarchived"),
-                },
-              )
-            }
-          >
-            {project.archived ? <ArchiveRestore /> : <Archive />}
-            {project.archived ? "Unarchive" : "Archive"}
-          </MenuItem>
-          <MenuSeparator />
-          <MenuItem danger onSelect={() => setConfirming(true)}>
-            <Trash2 />
-            Delete project
-          </MenuItem>
-        </MenuContent>
-      </MenuRoot>
-      <EditProjectDialog project={project} open={editing} onOpenChange={setEditing} />
-      <ConfirmDialog
-        open={confirming}
-        onOpenChange={setConfirming}
-        title={`Delete “${project.name}”?`}
-        body="Its instructions, knowledge files and project memory are deleted. Its chats stay, outside any project."
-        confirmLabel="Delete project"
-        onConfirm={() =>
-          remove.mutate(project.id, {
-            onSuccess: () => navigate("/projects"),
-          })
-        }
+    <li className="group relative">
+      <Link
+        to={`/chat/${convo.id}`}
+        className={cn(
+          "-mx-3 flex items-baseline justify-between gap-4 rounded-lg px-3 py-3 hover:bg-hover",
+          menuOpen && "bg-hover",
+        )}
+      >
+        <span className="truncate text-md text-fg">{convo.title}</span>
+        <span
+          className={cn(
+            "shrink-0 text-sm text-fg-subtle group-hover:invisible",
+            menuOpen && "invisible",
+          )}
+        >
+          {formatRelative(convo.updatedAt)}
+        </span>
+      </Link>
+      <ChatRowMenu
+        conversation={convo}
+        open={menuOpen}
+        onOpenChange={setMenuOpen}
+        onRename={() => setRenaming(true)}
+        onDelete={() => remove.mutate(convo.id)}
+        className="absolute right-0 top-1/2 -translate-y-1/2"
       />
-    </>
+    </li>
   );
 }
 
