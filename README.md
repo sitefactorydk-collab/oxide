@@ -127,6 +127,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 **Permission modes**
 - **Manual:** Oxide asks before tools that change things.
 - **Auto:** Oxide works on its own and stops to ask when an action looks risky. A two-stage safety check decides; it sees your messages and the tool calls, never the model's own text or tool results. It fails closed.
+- **Tool Checks:** the chat's details panel lists the tools the chat used, grouped by connector. A gear on each tool, each connector and the whole list (**All tools**) lets them run without asking (no card in Manual, no safety check in Auto) for this chat, its project or everywhere, or makes them ask again. Python, shell commands, computer use, saving skills, reports and permanent deletes always ask. Clicking a tool line's Auto mark opens its settings; Settings → Permissions and the project page list what's allowed.
 
 **Compact tool history**
 - A reply's tool calls fold into one quiet summary line, which opens to compact rows.
