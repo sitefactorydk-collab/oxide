@@ -1060,7 +1060,7 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 8. Recents **View all** opens the Recents page. Select two chats, Archive: they move to the Archived tab. Exit selection.
 9. Starred chats from before the update show as pinned.
 
-*Built 2026-12-10* (see PROGRESS.md; waiting for the Windows run and the manual checks). Deviations: the Scheduled filter is left out too; the chat menu keeps Copy link and Export; sidebar Recents lists up to 30 chats.
+*Done 2026-12-10* (see PROGRESS.md; `b7f6d3c`). Deviations: the Scheduled filter is left out too; the chat menu keeps Copy link and Export; sidebar Recents lists up to 30 chats.
 
 ---
 
