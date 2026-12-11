@@ -1,0 +1,1200 @@
+2024-06-02T00:01:09 INFO [api] user signed in id=14010
+2024-06-02T00:02:12 WARN [worker] queue depth high id=82828
+2024-06-02T00:03:07 INFO [billing] request served id=39443
+2024-06-02T00:05:26 INFO [auth] user signed in id=18354
+2024-06-02T00:07:03 WARN [billing] queue depth high id=56779
+2024-06-02T00:08:52 INFO [billing] job finished id=20631
+2024-06-02T00:09:05 ERROR [worker] code=E51 invalid token id=62158
+2024-06-02T00:09:29 INFO [worker] user signed in id=94106
+2024-06-02T00:11:09 WARN [api] slow response id=15889
+2024-06-02T00:12:03 INFO [api] request served id=78867
+2024-06-02T00:13:31 INFO [api] request served id=33863
+2024-06-02T00:14:39 WARN [gateway] slow response id=11534
+2024-06-02T00:16:14 INFO [billing] user signed in id=23425
+2024-06-02T00:16:53 ERROR [gateway] code=E51 payment declined id=75364
+2024-06-02T00:18:10 INFO [api] cache refreshed id=85147
+2024-06-02T00:19:27 WARN [worker] retrying upstream id=93252
+2024-06-02T00:21:03 INFO [billing] cache refreshed id=95863
+2024-06-02T00:21:46 WARN [worker] queue depth high id=71510
+2024-06-02T00:22:17 INFO [gateway] user signed in id=27587
+2024-06-02T00:22:57 INFO [billing] user signed in id=77315
+2024-06-02T00:23:20 ERROR [auth] code=E08 upstream timeout id=92867
+2024-06-02T00:25:24 INFO [worker] cache refreshed id=52823
+2024-06-02T00:26:43 ERROR [auth] code=E17 db write failed id=73224
+2024-06-02T00:28:23 INFO [billing] job finished id=59162
+2024-06-02T00:28:39 INFO [gateway] user signed in id=30262
+2024-06-02T00:29:32 INFO [billing] job finished id=79715
+2024-06-02T00:29:58 INFO [gateway] user signed in id=11338
+2024-06-02T00:30:45 WARN [gateway] retrying upstream id=97718
+2024-06-02T00:31:06 INFO [auth] user signed in id=62113
+2024-06-02T00:31:26 WARN [billing] queue depth high id=63087
+2024-06-02T00:31:33 WARN [gateway] slow response id=66039
+2024-06-02T00:32:20 INFO [api] cache refreshed id=97494
+2024-06-02T00:33:22 INFO [billing] cache refreshed id=57371
+2024-06-02T00:35:32 INFO [gateway] heartbeat ok id=65400
+2024-06-02T00:36:53 INFO [billing] heartbeat ok id=48320
+2024-06-02T00:39:09 WARN [auth] slow response id=48616
+2024-06-02T00:39:45 INFO [auth] user signed in id=43790
+2024-06-02T00:41:48 INFO [auth] request served id=98204
+2024-06-02T00:42:09 ERROR [auth] code=E17 invalid token id=62964
+2024-06-02T00:44:03 INFO [billing] job finished id=33817
+2024-06-02T00:45:45 INFO [billing] heartbeat ok id=22935
+2024-06-02T00:46:43 WARN [auth] queue depth high id=73210
+2024-06-02T00:46:55 WARN [api] code=E42 queue depth high id=11209
+2024-06-02T00:48:27 INFO [auth] heartbeat ok id=16737
+2024-06-02T00:49:11 ERROR [api] code=E23 upstream timeout id=80224
+2024-06-02T00:51:06 ERROR [api] code=E42 invalid token id=87047
+2024-06-02T00:51:44 INFO [billing] job finished id=11352
+2024-06-02T00:53:16 INFO [auth] cache refreshed id=10260
+2024-06-02T00:55:00 INFO [gateway] request served id=87737
+2024-06-02T00:56:39 INFO [auth] request served id=26627
+2024-06-02T00:58:23 INFO [auth] heartbeat ok id=52451
+2024-06-02T00:59:44 INFO [gateway] cache refreshed id=51372
+2024-06-02T01:01:13 WARN [gateway] slow response id=17240
+2024-06-02T01:01:54 WARN [gateway] slow response id=60012
+2024-06-02T01:02:25 ERROR [billing] code=E51 db write failed id=53183
+2024-06-02T01:03:15 WARN [api] code=E42 slow response id=22273
+2024-06-02T01:04:28 INFO [auth] job finished id=54230
+2024-06-02T01:05:18 WARN [auth] slow response id=53303
+2024-06-02T01:06:19 INFO [api] request served id=29979
+2024-06-02T01:08:35 INFO [api] heartbeat ok id=49616
+2024-06-02T01:10:27 WARN [worker] code=E42 queue depth high id=95538
+2024-06-02T01:10:44 INFO [worker] heartbeat ok id=13660
+2024-06-02T01:11:52 INFO [worker] request served id=51112
+2024-06-02T01:12:29 INFO [gateway] request served id=16736
+2024-06-02T01:13:33 ERROR [auth] code=E42 upstream timeout id=95254
+2024-06-02T01:14:18 WARN [billing] queue depth high id=56157
+2024-06-02T01:16:25 INFO [worker] job finished id=52648
+2024-06-02T01:18:13 WARN [billing] retrying upstream id=68997
+2024-06-02T01:20:14 WARN [api] retrying upstream id=95253
+2024-06-02T01:22:33 WARN [billing] queue depth high id=96539
+2024-06-02T01:23:22 INFO [worker] cache refreshed id=38513
+2024-06-02T01:25:39 ERROR [api] code=E42 db write failed id=12284
+2024-06-02T01:27:35 ERROR [api] code=E51 upstream timeout id=27452
+2024-06-02T01:29:21 INFO [gateway] request served id=51185
+2024-06-02T01:30:49 INFO [api] user signed in id=13268
+2024-06-02T01:32:04 INFO [billing] cache refreshed id=63003
+2024-06-02T01:33:29 INFO [auth] cache refreshed id=25676
+2024-06-02T01:33:42 INFO [worker] job finished id=88062
+2024-06-02T01:35:47 INFO [worker] user signed in id=32603
+2024-06-02T01:36:26 INFO [auth] user signed in id=68133
+2024-06-02T01:37:55 INFO [worker] heartbeat ok id=30973
+2024-06-02T01:38:06 ERROR [auth] code=E23 upstream timeout id=19875
+2024-06-02T01:40:24 ERROR [auth] code=E51 payment declined id=41617
+2024-06-02T01:41:06 INFO [worker] heartbeat ok id=36351
+2024-06-02T01:42:34 ERROR [gateway] code=E42 invalid token id=96844
+2024-06-02T01:43:48 WARN [billing] queue depth high id=39796
+2024-06-02T01:46:02 WARN [gateway] code=E42 retrying upstream id=38041
+2024-06-02T01:46:42 INFO [worker] job finished id=74394
+2024-06-02T01:47:12 WARN [worker] retrying upstream id=15696
+2024-06-02T01:48:02 INFO [billing] request served id=36430
+2024-06-02T01:49:22 INFO [worker] user signed in id=41557
+2024-06-02T01:49:32 INFO [worker] user signed in id=62375
+2024-06-02T01:51:32 INFO [gateway] heartbeat ok id=30608
+2024-06-02T01:52:14 INFO [api] user signed in id=83159
+2024-06-02T01:53:54 INFO [auth] cache refreshed id=83230
+2024-06-02T01:54:59 INFO [worker] user signed in id=37805
+2024-06-02T01:56:08 INFO [worker] job finished id=11101
+2024-06-02T01:56:48 INFO [billing] request served id=65763
+2024-06-02T01:58:25 INFO [gateway] cache refreshed id=49158
+2024-06-02T01:58:57 INFO [worker] user signed in id=57880
+2024-06-02T02:00:53 WARN [billing] code=E42 queue depth high id=74491
+2024-06-02T02:02:12 INFO [auth] job finished id=22156
+2024-06-02T02:04:09 INFO [api] heartbeat ok id=76273
+2024-06-02T02:05:09 INFO [api] user signed in id=36388
+2024-06-02T02:06:25 INFO [api] user signed in id=93151
+2024-06-02T02:06:53 INFO [auth] cache refreshed id=54665
+2024-06-02T02:08:55 INFO [worker] request served id=42093
+2024-06-02T02:10:11 INFO [billing] cache refreshed id=31738
+2024-06-02T02:11:41 INFO [gateway] job finished id=87230
+2024-06-02T02:13:53 INFO [gateway] user signed in id=88253
+2024-06-02T02:15:28 WARN [auth] queue depth high id=53870
+2024-06-02T02:17:00 INFO [auth] cache refreshed id=91701
+2024-06-02T02:17:48 INFO [auth] cache refreshed id=42869
+2024-06-02T02:18:35 ERROR [auth] code=E42 upstream timeout id=82331
+2024-06-02T02:19:28 INFO [auth] heartbeat ok id=68525
+2024-06-02T02:21:33 INFO [worker] heartbeat ok id=39841
+2024-06-02T02:21:39 WARN [worker] slow response id=16919
+2024-06-02T02:23:36 WARN [auth] retrying upstream id=76268
+2024-06-02T02:24:40 INFO [worker] request served id=14964
+2024-06-02T02:26:10 INFO [api] request served id=86380
+2024-06-02T02:27:11 ERROR [billing] code=E17 invalid token id=25146
+2024-06-02T02:27:57 INFO [billing] heartbeat ok id=91898
+2024-06-02T02:29:29 WARN [gateway] retrying upstream id=51685
+2024-06-02T02:30:52 INFO [auth] request served id=10723
+2024-06-02T02:31:56 INFO [auth] request served id=93996
+2024-06-02T02:32:48 INFO [gateway] job finished id=59427
+2024-06-02T02:34:05 INFO [billing] job finished id=62885
+2024-06-02T02:34:57 INFO [auth] request served id=55748
+2024-06-02T02:35:17 INFO [gateway] heartbeat ok id=20132
+2024-06-02T02:36:26 INFO [worker] heartbeat ok id=64405
+2024-06-02T02:36:33 INFO [auth] user signed in id=86624
+2024-06-02T02:37:35 INFO [api] request served id=21484
+2024-06-02T02:38:27 INFO [api] heartbeat ok id=40879
+2024-06-02T02:40:07 INFO [gateway] heartbeat ok id=81140
+2024-06-02T02:40:13 INFO [worker] cache refreshed id=51926
+2024-06-02T02:42:31 INFO [auth] job finished id=44798
+2024-06-02T02:43:14 INFO [auth] cache refreshed id=18924
+2024-06-02T02:43:39 INFO [worker] user signed in id=86644
+2024-06-02T02:44:22 WARN [gateway] slow response id=23676
+2024-06-02T02:45:34 INFO [gateway] request served id=94133
+2024-06-02T02:46:08 INFO [auth] cache refreshed id=80750
+2024-06-02T02:47:44 INFO [gateway] heartbeat ok id=84939
+2024-06-02T02:49:39 ERROR [auth] code=E08 payment declined id=47334
+2024-06-02T02:50:21 INFO [api] job finished id=73643
+2024-06-02T02:51:08 INFO [billing] heartbeat ok id=25610
+2024-06-02T02:51:44 INFO [worker] cache refreshed id=52572
+2024-06-02T02:53:48 INFO [api] cache refreshed id=10135
+2024-06-02T02:54:56 INFO [api] user signed in id=84951
+2024-06-02T02:55:31 INFO [api] user signed in id=16145
+2024-06-02T02:57:20 ERROR [gateway] code=E42 invalid token id=23190
+2024-06-02T02:58:19 ERROR [gateway] code=E17 invalid token id=30553
+2024-06-02T02:59:53 INFO [auth] heartbeat ok id=27367
+2024-06-02T03:01:14 WARN [worker] queue depth high id=39169
+2024-06-02T03:03:11 INFO [auth] job finished id=59333
+2024-06-02T03:03:29 WARN [gateway] queue depth high id=11180
+2024-06-02T03:05:30 INFO [billing] user signed in id=64515
+2024-06-02T03:07:14 WARN [billing] slow response id=32894
+2024-06-02T03:07:39 ERROR [gateway] code=E17 invalid token id=95897
+2024-06-02T03:08:39 INFO [auth] user signed in id=88489
+2024-06-02T03:09:13 WARN [billing] slow response id=39166
+2024-06-02T03:10:34 INFO [api] request served id=70969
+2024-06-02T03:11:37 INFO [gateway] heartbeat ok id=69470
+2024-06-02T03:13:16 INFO [auth] request served id=50036
+2024-06-02T03:14:30 INFO [gateway] user signed in id=11566
+2024-06-02T03:16:27 INFO [gateway] job finished id=85999
+2024-06-02T03:17:07 INFO [gateway] cache refreshed id=26438
+2024-06-02T03:18:15 INFO [billing] user signed in id=85537
+2024-06-02T03:18:42 INFO [gateway] job finished id=65673
+2024-06-02T03:20:40 INFO [auth] request served id=42247
+2024-06-02T03:22:14 INFO [auth] heartbeat ok id=16754
+2024-06-02T03:24:00 INFO [gateway] user signed in id=47751
+2024-06-02T03:24:55 WARN [api] retrying upstream id=29402
+2024-06-02T03:26:54 WARN [auth] retrying upstream id=30809
+2024-06-02T03:28:45 INFO [auth] request served id=93538
+2024-06-02T03:29:22 ERROR [gateway] code=E42 invalid token id=23546
+2024-06-02T03:31:38 INFO [auth] cache refreshed id=37707
+2024-06-02T03:33:07 INFO [worker] cache refreshed id=88856
+2024-06-02T03:34:45 ERROR [gateway] code=E17 upstream timeout id=51218
+2024-06-02T03:36:05 INFO [api] heartbeat ok id=52541
+2024-06-02T03:38:13 INFO [gateway] cache refreshed id=45921
+2024-06-02T03:40:22 INFO [api] request served id=66152
+2024-06-02T03:41:08 INFO [worker] job finished id=24873
+2024-06-02T03:42:50 INFO [api] user signed in id=83047
+2024-06-02T03:44:24 INFO [billing] user signed in id=73925
+2024-06-02T03:46:41 INFO [worker] user signed in id=42781
+2024-06-02T03:47:15 INFO [auth] user signed in id=80493
+2024-06-02T03:48:35 WARN [worker] slow response id=85976
+2024-06-02T03:49:20 ERROR [api] code=E42 upstream timeout id=30711
+2024-06-02T03:51:24 INFO [gateway] user signed in id=27919
+2024-06-02T03:52:21 INFO [auth] request served id=82960
+2024-06-02T03:53:12 INFO [gateway] job finished id=15970
+2024-06-02T03:54:40 ERROR [billing] code=E23 upstream timeout id=48661
+2024-06-02T03:55:25 INFO [billing] cache refreshed id=56415
+2024-06-02T03:55:54 WARN [auth] queue depth high id=19133
+2024-06-02T03:56:58 INFO [gateway] cache refreshed id=26614
+2024-06-02T03:57:35 WARN [api] queue depth high id=83249
+2024-06-02T03:59:46 ERROR [billing] code=E42 payment declined id=78119
+2024-06-02T03:59:53 INFO [api] heartbeat ok id=18364
+2024-06-02T03:59:59 ERROR [api] code=E42 db write failed id=65390
+2024-06-02T04:00:34 INFO [gateway] user signed in id=32421
+2024-06-02T04:01:23 WARN [gateway] retrying upstream id=36235
+2024-06-02T04:02:31 INFO [auth] cache refreshed id=52624
+2024-06-02T04:03:21 INFO [auth] cache refreshed id=58934
+2024-06-02T04:03:50 ERROR [api] code=E51 upstream timeout id=19322
+2024-06-02T04:04:05 WARN [api] queue depth high id=62960
+2024-06-02T04:05:01 INFO [api] job finished id=48560
+2024-06-02T04:06:19 INFO [worker] request served id=91823
+2024-06-02T04:06:35 WARN [worker] slow response id=36932
+2024-06-02T04:07:51 WARN [auth] retrying upstream id=43992
+2024-06-02T04:08:14 INFO [worker] user signed in id=61622
+2024-06-02T04:09:53 INFO [worker] cache refreshed id=55009
+2024-06-02T04:10:27 ERROR [api] code=E51 invalid token id=45481
+2024-06-02T04:10:46 INFO [gateway] heartbeat ok id=18265
+2024-06-02T04:12:40 WARN [api] retrying upstream id=64078
+2024-06-02T04:14:00 INFO [api] request served id=97559
+2024-06-02T04:14:05 WARN [worker] queue depth high id=20966
+2024-06-02T04:14:13 INFO [api] cache refreshed id=77335
+2024-06-02T04:15:26 ERROR [billing] code=E42 payment declined id=40443
+2024-06-02T04:17:17 INFO [gateway] request served id=75328
+2024-06-02T04:19:08 INFO [worker] heartbeat ok id=58431
+2024-06-02T04:19:19 WARN [api] retrying upstream id=14267
+2024-06-02T04:19:28 ERROR [billing] code=E08 invalid token id=16519
+2024-06-02T04:20:27 INFO [billing] job finished id=52406
+2024-06-02T04:22:43 ERROR [billing] code=E23 payment declined id=56442
+2024-06-02T04:23:55 ERROR [auth] code=E17 invalid token id=54202
+2024-06-02T04:25:10 INFO [gateway] user signed in id=62560
+2024-06-02T04:26:44 INFO [gateway] cache refreshed id=67049
+2024-06-02T04:28:28 INFO [auth] request served id=41100
+2024-06-02T04:29:14 INFO [auth] job finished id=53198
+2024-06-02T04:29:39 INFO [billing] heartbeat ok id=77965
+2024-06-02T04:31:35 WARN [billing] slow response id=56866
+2024-06-02T04:33:15 INFO [worker] user signed in id=97883
+2024-06-02T04:35:08 INFO [gateway] cache refreshed id=83279
+2024-06-02T04:36:17 WARN [api] slow response id=50104
+2024-06-02T04:36:39 INFO [gateway] heartbeat ok id=29316
+2024-06-02T04:37:37 INFO [gateway] request served id=24359
+2024-06-02T04:37:48 INFO [gateway] request served id=40218
+2024-06-02T04:38:22 WARN [billing] queue depth high id=10289
+2024-06-02T04:39:49 WARN [worker] queue depth high id=86385
+2024-06-02T04:42:05 INFO [auth] user signed in id=88780
+2024-06-02T04:42:35 ERROR [worker] code=E08 invalid token id=50807
+2024-06-02T04:43:49 INFO [gateway] request served id=24264
+2024-06-02T04:46:00 INFO [auth] request served id=64203
+2024-06-02T04:46:27 INFO [billing] heartbeat ok id=97142
+2024-06-02T04:47:59 WARN [worker] retrying upstream id=56597
+2024-06-02T04:50:06 INFO [billing] request served id=14773
+2024-06-02T04:50:15 INFO [billing] job finished id=11420
+2024-06-02T04:51:56 INFO [gateway] user signed in id=95821
+2024-06-02T04:53:08 WARN [auth] retrying upstream id=49473
+2024-06-02T04:54:00 INFO [api] job finished id=26478
+2024-06-02T04:55:41 INFO [billing] user signed in id=63965
+2024-06-02T04:57:12 INFO [auth] heartbeat ok id=77129
+2024-06-02T04:58:20 ERROR [api] code=E42 payment declined id=95146
+2024-06-02T05:00:21 ERROR [auth] code=E51 payment declined id=62188
+2024-06-02T05:02:30 WARN [worker] queue depth high id=74406
+2024-06-02T05:04:40 INFO [gateway] request served id=68197
+2024-06-02T05:05:41 ERROR [auth] code=E17 upstream timeout id=45870
+2024-06-02T05:07:56 INFO [api] request served id=94773
+2024-06-02T05:08:38 INFO [gateway] heartbeat ok id=51157
+2024-06-02T05:09:54 ERROR [gateway] code=E51 payment declined id=39178
+2024-06-02T05:11:28 INFO [api] request served id=11756
+2024-06-02T05:12:39 INFO [worker] cache refreshed id=37199
+2024-06-02T05:13:08 ERROR [auth] code=E42 invalid token id=19206
+2024-06-02T05:13:51 INFO [worker] user signed in id=55095
+2024-06-02T05:16:02 INFO [billing] job finished id=30238
+2024-06-02T05:16:49 INFO [auth] user signed in id=73191
+2024-06-02T05:18:51 INFO [api] job finished id=60513
+2024-06-02T05:19:19 WARN [gateway] queue depth high id=49941
+2024-06-02T05:20:24 WARN [billing] code=E42 retrying upstream id=21220
+2024-06-02T05:20:58 INFO [gateway] request served id=76008
+2024-06-02T05:22:37 INFO [api] cache refreshed id=86185
+2024-06-02T05:24:23 WARN [gateway] code=E42 queue depth high id=20525
+2024-06-02T05:25:55 INFO [auth] cache refreshed id=90827
+2024-06-02T05:28:15 ERROR [auth] code=E08 upstream timeout id=17513
+2024-06-02T05:29:27 WARN [auth] code=E42 retrying upstream id=71938
+2024-06-02T05:31:12 INFO [auth] cache refreshed id=34253
+2024-06-02T05:33:04 INFO [api] user signed in id=49567
+2024-06-02T05:33:55 INFO [worker] cache refreshed id=58286
+2024-06-02T05:35:07 ERROR [auth] code=E08 upstream timeout id=75890
+2024-06-02T05:36:47 INFO [worker] cache refreshed id=32865
+2024-06-02T05:37:19 INFO [worker] request served id=62526
+2024-06-02T05:38:11 INFO [billing] user signed in id=51073
+2024-06-02T05:40:19 ERROR [gateway] code=E08 payment declined id=88790
+2024-06-02T05:42:24 INFO [worker] job finished id=52965
+2024-06-02T05:43:44 INFO [billing] user signed in id=14600
+2024-06-02T05:44:22 WARN [worker] retrying upstream id=28956
+2024-06-02T05:45:39 INFO [auth] request served id=94458
+2024-06-02T05:46:12 INFO [auth] job finished id=90939
+2024-06-02T05:48:05 INFO [billing] job finished id=33045
+2024-06-02T05:49:33 INFO [auth] job finished id=43197
+2024-06-02T05:49:46 WARN [auth] queue depth high id=87791
+2024-06-02T05:51:13 INFO [gateway] job finished id=43720
+2024-06-02T05:51:43 INFO [billing] request served id=25594
+2024-06-02T05:52:15 INFO [api] request served id=37625
+2024-06-02T05:52:21 WARN [gateway] queue depth high id=67479
+2024-06-02T05:52:57 INFO [auth] job finished id=83367
+2024-06-02T05:54:13 INFO [gateway] request served id=39762
+2024-06-02T05:54:52 WARN [auth] slow response id=36934
+2024-06-02T05:57:04 WARN [auth] code=E42 retrying upstream id=26853
+2024-06-02T05:59:03 INFO [worker] cache refreshed id=93055
+2024-06-02T06:01:03 INFO [api] user signed in id=19647
+2024-06-02T06:03:19 INFO [worker] user signed in id=59857
+2024-06-02T06:04:23 INFO [api] cache refreshed id=44090
+2024-06-02T06:06:11 ERROR [auth] code=E51 upstream timeout id=50123
+2024-06-02T06:07:11 ERROR [worker] code=E51 db write failed id=78148
+2024-06-02T06:08:23 ERROR [auth] code=E42 payment declined id=51520
+2024-06-02T06:09:46 INFO [worker] heartbeat ok id=59957
+2024-06-02T06:10:26 WARN [worker] queue depth high id=73548
+2024-06-02T06:11:29 INFO [worker] job finished id=28447
+2024-06-02T06:13:14 ERROR [worker] code=E42 db write failed id=53281
+2024-06-02T06:13:41 INFO [billing] user signed in id=92348
+2024-06-02T06:15:46 ERROR [worker] code=E51 payment declined id=43726
+2024-06-02T06:17:42 ERROR [worker] code=E51 payment declined id=72722
+2024-06-02T06:18:19 ERROR [gateway] code=E17 db write failed id=61257
+2024-06-02T06:20:21 ERROR [billing] code=E08 payment declined id=27434
+2024-06-02T06:21:49 ERROR [worker] code=E42 upstream timeout id=99227
+2024-06-02T06:23:57 INFO [gateway] request served id=32018
+2024-06-02T06:25:07 INFO [api] heartbeat ok id=19827
+2024-06-02T06:26:59 WARN [api] retrying upstream id=34663
+2024-06-02T06:28:58 INFO [billing] request served id=14213
+2024-06-02T06:31:15 INFO [api] job finished id=49256
+2024-06-02T06:31:48 WARN [worker] slow response id=70387
+2024-06-02T06:32:50 WARN [gateway] slow response id=95338
+2024-06-02T06:33:56 INFO [auth] request served id=57883
+2024-06-02T06:35:57 INFO [gateway] job finished id=81150
+2024-06-02T06:36:41 WARN [auth] queue depth high id=58441
+2024-06-02T06:37:21 INFO [billing] cache refreshed id=66072
+2024-06-02T06:37:46 INFO [gateway] job finished id=17736
+2024-06-02T06:39:23 ERROR [worker] code=E42 invalid token id=23997
+2024-06-02T06:39:41 INFO [worker] heartbeat ok id=70742
+2024-06-02T06:40:12 ERROR [worker] code=E42 upstream timeout id=63257
+2024-06-02T06:41:31 INFO [api] cache refreshed id=88010
+2024-06-02T06:43:25 INFO [billing] heartbeat ok id=92484
+2024-06-02T06:44:47 INFO [worker] request served id=81748
+2024-06-02T06:47:00 ERROR [worker] code=E08 payment declined id=77350
+2024-06-02T06:47:26 ERROR [worker] code=E51 db write failed id=66915
+2024-06-02T06:47:31 INFO [gateway] request served id=34494
+2024-06-02T06:48:00 INFO [api] request served id=57832
+2024-06-02T06:49:15 WARN [billing] code=E42 retrying upstream id=10391
+2024-06-02T06:49:51 INFO [worker] cache refreshed id=75792
+2024-06-02T06:51:29 INFO [gateway] user signed in id=63500
+2024-06-02T06:53:08 ERROR [gateway] code=E42 invalid token id=99682
+2024-06-02T06:53:24 INFO [api] job finished id=76487
+2024-06-02T06:55:19 WARN [billing] slow response id=31542
+2024-06-02T06:55:50 INFO [gateway] request served id=19657
+2024-06-02T06:56:43 INFO [gateway] heartbeat ok id=16357
+2024-06-02T06:57:22 INFO [worker] cache refreshed id=13744
+2024-06-02T06:58:26 WARN [billing] queue depth high id=52101
+2024-06-02T07:00:45 INFO [api] job finished id=32683
+2024-06-02T07:02:06 INFO [worker] user signed in id=69800
+2024-06-02T07:03:49 INFO [billing] heartbeat ok id=50071
+2024-06-02T07:05:06 INFO [api] heartbeat ok id=12648
+2024-06-02T07:06:07 INFO [gateway] job finished id=63843
+2024-06-02T07:07:41 INFO [auth] cache refreshed id=61920
+2024-06-02T07:08:38 WARN [worker] code=E42 queue depth high id=91740
+2024-06-02T07:10:45 INFO [auth] job finished id=69924
+2024-06-02T07:11:52 INFO [gateway] user signed in id=69398
+2024-06-02T07:12:02 INFO [api] user signed in id=52047
+2024-06-02T07:12:33 WARN [api] slow response id=79664
+2024-06-02T07:13:34 ERROR [worker] code=E51 payment declined id=91882
+2024-06-02T07:13:44 INFO [worker] cache refreshed id=67053
+2024-06-02T07:13:54 INFO [auth] cache refreshed id=90460
+2024-06-02T07:15:43 INFO [gateway] heartbeat ok id=37814
+2024-06-02T07:16:31 INFO [worker] cache refreshed id=97918
+2024-06-02T07:17:55 INFO [gateway] request served id=71907
+2024-06-02T07:19:51 ERROR [worker] code=E42 payment declined id=52912
+2024-06-02T07:20:06 ERROR [gateway] code=E42 payment declined id=68790
+2024-06-02T07:21:24 INFO [auth] heartbeat ok id=34224
+2024-06-02T07:21:56 INFO [worker] heartbeat ok id=35572
+2024-06-02T07:23:23 WARN [api] queue depth high id=42134
+2024-06-02T07:23:39 ERROR [auth] code=E08 invalid token id=86061
+2024-06-02T07:24:03 INFO [auth] user signed in id=94724
+2024-06-02T07:24:30 ERROR [api] code=E42 upstream timeout id=86280
+2024-06-02T07:26:44 INFO [worker] job finished id=47130
+2024-06-02T07:28:34 INFO [worker] job finished id=47194
+2024-06-02T07:29:52 INFO [worker] job finished id=90691
+2024-06-02T07:30:30 INFO [api] job finished id=62426
+2024-06-02T07:32:13 INFO [auth] cache refreshed id=17077
+2024-06-02T07:34:04 ERROR [gateway] code=E42 payment declined id=13029
+2024-06-02T07:34:47 WARN [billing] retrying upstream id=53306
+2024-06-02T07:36:11 WARN [worker] slow response id=51266
+2024-06-02T07:36:31 INFO [auth] cache refreshed id=70854
+2024-06-02T07:37:57 INFO [billing] user signed in id=76253
+2024-06-02T07:39:10 INFO [worker] job finished id=73531
+2024-06-02T07:39:57 INFO [auth] user signed in id=87392
+2024-06-02T07:40:40 ERROR [api] code=E17 db write failed id=96460
+2024-06-02T07:41:24 INFO [auth] job finished id=50552
+2024-06-02T07:42:16 INFO [api] user signed in id=66033
+2024-06-02T07:44:01 INFO [auth] user signed in id=52604
+2024-06-02T07:44:06 INFO [api] user signed in id=83911
+2024-06-02T07:45:18 ERROR [billing] code=E08 upstream timeout id=55713
+2024-06-02T07:46:51 ERROR [auth] code=E42 payment declined id=27550
+2024-06-02T07:47:58 WARN [billing] slow response id=92984
+2024-06-02T07:50:16 INFO [worker] request served id=20463
+2024-06-02T07:50:35 WARN [api] code=E42 queue depth high id=37592
+2024-06-02T07:52:34 INFO [api] user signed in id=93345
+2024-06-02T07:53:01 INFO [billing] user signed in id=96371
+2024-06-02T07:54:04 INFO [gateway] heartbeat ok id=43532
+2024-06-02T07:56:07 WARN [api] retrying upstream id=82728
+2024-06-02T07:58:14 ERROR [gateway] code=E17 invalid token id=93553
+2024-06-02T07:59:57 INFO [gateway] request served id=24217
+2024-06-02T08:01:02 INFO [auth] user signed in id=78340
+2024-06-02T08:02:21 ERROR [gateway] code=E42 payment declined id=93916
+2024-06-02T08:04:13 WARN [billing] retrying upstream id=93544
+2024-06-02T08:04:39 ERROR [billing] code=E42 upstream timeout id=83815
+2024-06-02T08:06:03 INFO [gateway] job finished id=97020
+2024-06-02T08:07:35 INFO [gateway] job finished id=38377
+2024-06-02T08:07:46 INFO [api] user signed in id=91303
+2024-06-02T08:08:20 INFO [worker] job finished id=88709
+2024-06-02T08:08:39 WARN [auth] code=E42 slow response id=96953
+2024-06-02T08:09:44 INFO [api] request served id=31820
+2024-06-02T08:11:24 INFO [auth] request served id=26953
+2024-06-02T08:12:11 WARN [auth] code=E42 slow response id=38100
+2024-06-02T08:12:26 WARN [gateway] queue depth high id=92889
+2024-06-02T08:12:33 INFO [api] user signed in id=55098
+2024-06-02T08:14:49 WARN [billing] code=E42 queue depth high id=36750
+2024-06-02T08:15:32 INFO [gateway] job finished id=37538
+2024-06-02T08:16:04 INFO [auth] request served id=73397
+2024-06-02T08:17:52 INFO [gateway] cache refreshed id=78809
+2024-06-02T08:19:26 INFO [gateway] cache refreshed id=10472
+2024-06-02T08:20:32 ERROR [api] code=E23 db write failed id=53871
+2024-06-02T08:22:06 INFO [worker] request served id=54700
+2024-06-02T08:24:02 INFO [gateway] job finished id=20558
+2024-06-02T08:24:12 WARN [worker] queue depth high id=65229
+2024-06-02T08:25:47 INFO [auth] job finished id=42669
+2024-06-02T08:26:17 INFO [gateway] user signed in id=68464
+2024-06-02T08:27:43 WARN [billing] code=E42 retrying upstream id=81551
+2024-06-02T08:29:43 INFO [billing] request served id=17460
+2024-06-02T08:30:19 INFO [worker] cache refreshed id=42386
+2024-06-02T08:30:40 WARN [api] code=E42 retrying upstream id=87497
+2024-06-02T08:31:29 INFO [gateway] job finished id=73755
+2024-06-02T08:33:45 INFO [billing] cache refreshed id=85358
+2024-06-02T08:34:01 WARN [billing] retrying upstream id=68496
+2024-06-02T08:34:46 ERROR [api] code=E42 upstream timeout id=43237
+2024-06-02T08:35:55 INFO [auth] request served id=25964
+2024-06-02T08:36:44 INFO [worker] heartbeat ok id=88252
+2024-06-02T08:38:01 INFO [auth] job finished id=91267
+2024-06-02T08:38:48 INFO [billing] cache refreshed id=45292
+2024-06-02T08:40:07 INFO [worker] job finished id=59565
+2024-06-02T08:40:44 INFO [gateway] request served id=81071
+2024-06-02T08:42:29 WARN [billing] queue depth high id=60731
+2024-06-02T08:43:34 INFO [api] cache refreshed id=33616
+2024-06-02T08:43:46 INFO [gateway] request served id=66699
+2024-06-02T08:45:39 ERROR [billing] code=E08 db write failed id=60251
+2024-06-02T08:47:29 INFO [auth] user signed in id=18201
+2024-06-02T08:48:39 WARN [billing] queue depth high id=90575
+2024-06-02T08:49:55 INFO [gateway] request served id=90127
+2024-06-02T08:51:20 INFO [gateway] user signed in id=18382
+2024-06-02T08:51:42 INFO [worker] cache refreshed id=70921
+2024-06-02T08:52:35 INFO [worker] job finished id=57414
+2024-06-02T08:52:57 INFO [api] heartbeat ok id=46171
+2024-06-02T08:54:57 ERROR [gateway] code=E51 db write failed id=91807
+2024-06-02T08:55:33 INFO [worker] user signed in id=72712
+2024-06-02T08:56:05 ERROR [gateway] code=E51 payment declined id=64819
+2024-06-02T08:57:55 INFO [auth] user signed in id=81906
+2024-06-02T08:59:43 INFO [api] user signed in id=57232
+2024-06-02T09:01:33 INFO [billing] cache refreshed id=29052
+2024-06-02T09:02:51 INFO [auth] user signed in id=49073
+2024-06-02T09:04:14 INFO [api] request served id=71675
+2024-06-02T09:06:12 INFO [api] job finished id=17725
+2024-06-02T09:06:32 INFO [gateway] user signed in id=63457
+2024-06-02T09:08:29 WARN [api] code=E42 retrying upstream id=54771
+2024-06-02T09:10:38 INFO [worker] job finished id=35088
+2024-06-02T09:11:45 INFO [billing] heartbeat ok id=95733
+2024-06-02T09:12:26 ERROR [auth] code=E42 upstream timeout id=44265
+2024-06-02T09:14:22 WARN [auth] retrying upstream id=39532
+2024-06-02T09:14:31 INFO [api] job finished id=46137
+2024-06-02T09:16:07 INFO [gateway] user signed in id=36751
+2024-06-02T09:17:54 INFO [auth] cache refreshed id=32235
+2024-06-02T09:19:34 INFO [auth] job finished id=44802
+2024-06-02T09:21:29 INFO [api] heartbeat ok id=10664
+2024-06-02T09:22:52 ERROR [billing] code=E51 payment declined id=44629
+2024-06-02T09:25:09 INFO [worker] job finished id=12456
+2024-06-02T09:27:19 ERROR [billing] code=E42 db write failed id=47384
+2024-06-02T09:29:32 INFO [gateway] cache refreshed id=18412
+2024-06-02T09:30:01 INFO [billing] cache refreshed id=59466
+2024-06-02T09:31:44 INFO [billing] job finished id=23152
+2024-06-02T09:32:36 INFO [gateway] cache refreshed id=58164
+2024-06-02T09:33:03 ERROR [billing] code=E17 payment declined id=38978
+2024-06-02T09:34:05 INFO [auth] job finished id=76481
+2024-06-02T09:35:27 WARN [billing] code=E42 retrying upstream id=44129
+2024-06-02T09:37:02 INFO [gateway] cache refreshed id=44949
+2024-06-02T09:39:15 WARN [worker] slow response id=71736
+2024-06-02T09:40:58 INFO [auth] cache refreshed id=91568
+2024-06-02T09:42:34 INFO [gateway] heartbeat ok id=50102
+2024-06-02T09:44:42 INFO [api] cache refreshed id=13776
+2024-06-02T09:45:57 INFO [gateway] job finished id=52812
+2024-06-02T09:47:26 ERROR [api] code=E42 upstream timeout id=78326
+2024-06-02T09:48:51 INFO [auth] job finished id=95705
+2024-06-02T09:49:47 ERROR [gateway] code=E08 invalid token id=77444
+2024-06-02T09:50:11 WARN [billing] slow response id=23972
+2024-06-02T09:51:50 ERROR [gateway] code=E42 invalid token id=41814
+2024-06-02T09:52:57 INFO [billing] job finished id=75259
+2024-06-02T09:53:44 INFO [gateway] request served id=28404
+2024-06-02T09:55:26 INFO [billing] user signed in id=19042
+2024-06-02T09:56:58 INFO [billing] cache refreshed id=26288
+2024-06-02T09:57:11 INFO [gateway] cache refreshed id=49922
+2024-06-02T09:57:30 INFO [api] cache refreshed id=27944
+2024-06-02T09:58:58 INFO [api] heartbeat ok id=15891
+2024-06-02T09:59:16 INFO [worker] job finished id=79136
+2024-06-02T10:00:19 WARN [api] slow response id=59247
+2024-06-02T10:02:22 ERROR [api] code=E51 payment declined id=60340
+2024-06-02T10:04:14 INFO [auth] cache refreshed id=88968
+2024-06-02T10:04:21 INFO [gateway] user signed in id=27249
+2024-06-02T10:06:11 INFO [auth] heartbeat ok id=77766
+2024-06-02T10:07:04 INFO [auth] user signed in id=93211
+2024-06-02T10:08:53 WARN [billing] retrying upstream id=98523
+2024-06-02T10:10:10 INFO [auth] user signed in id=12277
+2024-06-02T10:11:23 INFO [gateway] job finished id=55834
+2024-06-02T10:13:28 INFO [billing] job finished id=59829
+2024-06-02T10:15:29 INFO [api] job finished id=15672
+2024-06-02T10:16:18 INFO [api] request served id=37348
+2024-06-02T10:16:24 ERROR [auth] code=E23 invalid token id=12825
+2024-06-02T10:17:35 INFO [auth] cache refreshed id=80924
+2024-06-02T10:19:38 INFO [gateway] user signed in id=16963
+2024-06-02T10:21:23 INFO [auth] request served id=13401
+2024-06-02T10:23:27 INFO [gateway] user signed in id=74370
+2024-06-02T10:25:05 WARN [billing] queue depth high id=11590
+2024-06-02T10:26:31 WARN [billing] queue depth high id=46209
+2024-06-02T10:27:47 INFO [billing] heartbeat ok id=48534
+2024-06-02T10:29:44 INFO [billing] cache refreshed id=27174
+2024-06-02T10:31:36 INFO [api] user signed in id=44631
+2024-06-02T10:31:43 INFO [api] heartbeat ok id=20762
+2024-06-02T10:33:34 INFO [gateway] request served id=49616
+2024-06-02T10:35:49 INFO [auth] request served id=73916
+2024-06-02T10:35:59 INFO [gateway] cache refreshed id=75871
+2024-06-02T10:36:24 INFO [billing] user signed in id=29376
+2024-06-02T10:37:07 INFO [billing] request served id=28036
+2024-06-02T10:37:19 ERROR [auth] code=E42 invalid token id=24076
+2024-06-02T10:37:43 INFO [billing] user signed in id=17597
+2024-06-02T10:38:11 INFO [billing] job finished id=11307
+2024-06-02T10:40:18 INFO [gateway] request served id=49131
+2024-06-02T10:41:11 INFO [gateway] heartbeat ok id=24584
+2024-06-02T10:41:31 INFO [gateway] job finished id=67995
+2024-06-02T10:42:07 INFO [api] request served id=18485
+2024-06-02T10:43:34 INFO [worker] request served id=47036
+2024-06-02T10:44:14 INFO [billing] job finished id=67382
+2024-06-02T10:45:08 INFO [gateway] cache refreshed id=27574
+2024-06-02T10:47:22 WARN [api] slow response id=30393
+2024-06-02T10:48:48 INFO [auth] user signed in id=52170
+2024-06-02T10:50:30 WARN [gateway] code=E42 retrying upstream id=12370
+2024-06-02T10:51:35 INFO [auth] user signed in id=64050
+2024-06-02T10:53:16 INFO [billing] user signed in id=26157
+2024-06-02T10:54:29 ERROR [api] code=E51 invalid token id=30116
+2024-06-02T10:56:45 WARN [auth] code=E42 slow response id=67664
+2024-06-02T10:57:56 WARN [api] retrying upstream id=61022
+2024-06-02T10:59:29 INFO [worker] job finished id=28636
+2024-06-02T11:01:36 WARN [api] retrying upstream id=55343
+2024-06-02T11:03:38 INFO [billing] cache refreshed id=92753
+2024-06-02T11:05:58 WARN [api] queue depth high id=43753
+2024-06-02T11:06:31 INFO [worker] job finished id=42292
+2024-06-02T11:08:47 INFO [billing] request served id=11282
+2024-06-02T11:09:03 WARN [api] retrying upstream id=20278
+2024-06-02T11:09:48 INFO [api] request served id=45394
+2024-06-02T11:10:42 INFO [api] request served id=67106
+2024-06-02T11:11:42 WARN [billing] slow response id=59899
+2024-06-02T11:12:34 INFO [worker] job finished id=71332
+2024-06-02T11:13:53 WARN [worker] code=E42 retrying upstream id=37705
+2024-06-02T11:14:14 ERROR [api] code=E23 invalid token id=26431
+2024-06-02T11:14:27 ERROR [worker] code=E51 upstream timeout id=46700
+2024-06-02T11:15:59 INFO [gateway] user signed in id=15448
+2024-06-02T11:17:38 WARN [api] queue depth high id=24763
+2024-06-02T11:18:13 INFO [auth] cache refreshed id=95442
+2024-06-02T11:19:59 INFO [auth] job finished id=40315
+2024-06-02T11:20:50 WARN [api] queue depth high id=90926
+2024-06-02T11:23:00 INFO [billing] cache refreshed id=55770
+2024-06-02T11:23:39 INFO [worker] heartbeat ok id=51576
+2024-06-02T11:25:22 INFO [billing] request served id=27513
+2024-06-02T11:27:25 INFO [worker] heartbeat ok id=99747
+2024-06-02T11:28:48 INFO [auth] cache refreshed id=51972
+2024-06-02T11:29:50 INFO [billing] user signed in id=23996
+2024-06-02T11:31:36 INFO [auth] cache refreshed id=27569
+2024-06-02T11:31:53 INFO [gateway] request served id=85690
+2024-06-02T11:33:33 INFO [gateway] job finished id=70015
+2024-06-02T11:35:49 INFO [api] user signed in id=19376
+2024-06-02T11:36:42 INFO [auth] cache refreshed id=69443
+2024-06-02T11:38:09 WARN [gateway] queue depth high id=16025
+2024-06-02T11:38:52 ERROR [api] code=E23 payment declined id=62614
+2024-06-02T11:41:00 INFO [gateway] user signed in id=53117
+2024-06-02T11:42:18 INFO [auth] user signed in id=27344
+2024-06-02T11:43:25 INFO [gateway] job finished id=47881
+2024-06-02T11:44:46 INFO [api] job finished id=44773
+2024-06-02T11:45:47 INFO [auth] cache refreshed id=68984
+2024-06-02T11:46:58 ERROR [worker] code=E42 invalid token id=97779
+2024-06-02T11:48:30 INFO [billing] request served id=13515
+2024-06-02T11:49:53 INFO [worker] heartbeat ok id=22418
+2024-06-02T11:50:39 INFO [auth] heartbeat ok id=27396
+2024-06-02T11:52:54 WARN [worker] slow response id=35699
+2024-06-02T11:54:26 WARN [api] slow response id=10827
+2024-06-02T11:55:23 INFO [billing] heartbeat ok id=83105
+2024-06-02T11:57:43 INFO [api] request served id=23172
+2024-06-02T11:58:52 INFO [gateway] request served id=91915
+2024-06-02T12:00:19 INFO [auth] user signed in id=48864
+2024-06-02T12:02:05 INFO [auth] user signed in id=66613
+2024-06-02T12:04:17 WARN [worker] retrying upstream id=65235
+2024-06-02T12:04:31 ERROR [api] code=E17 upstream timeout id=12213
+2024-06-02T12:05:18 ERROR [api] code=E08 db write failed id=52518
+2024-06-02T12:05:59 INFO [worker] user signed in id=62252
+2024-06-02T12:06:37 WARN [auth] slow response id=13783
+2024-06-02T12:08:52 WARN [api] slow response id=75583
+2024-06-02T12:09:10 INFO [api] request served id=82559
+2024-06-02T12:09:17 INFO [billing] user signed in id=79944
+2024-06-02T12:10:27 INFO [auth] cache refreshed id=85952
+2024-06-02T12:10:43 ERROR [api] code=E17 upstream timeout id=18913
+2024-06-02T12:12:21 INFO [api] user signed in id=72555
+2024-06-02T12:14:18 INFO [billing] request served id=18156
+2024-06-02T12:14:53 INFO [auth] user signed in id=36098
+2024-06-02T12:15:21 INFO [gateway] heartbeat ok id=33675
+2024-06-02T12:17:28 INFO [worker] user signed in id=32968
+2024-06-02T12:18:54 INFO [worker] heartbeat ok id=13436
+2024-06-02T12:20:09 INFO [billing] job finished id=63111
+2024-06-02T12:22:12 WARN [api] code=E42 retrying upstream id=86574
+2024-06-02T12:23:07 WARN [auth] retrying upstream id=97792
+2024-06-02T12:25:01 INFO [billing] request served id=13592
+2024-06-02T12:25:46 WARN [worker] slow response id=82221
+2024-06-02T12:28:04 INFO [worker] heartbeat ok id=99386
+2024-06-02T12:29:27 INFO [auth] cache refreshed id=23353
+2024-06-02T12:29:35 INFO [billing] user signed in id=85862
+2024-06-02T12:30:33 INFO [api] heartbeat ok id=26123
+2024-06-02T12:32:48 INFO [api] cache refreshed id=66637
+2024-06-02T12:33:16 INFO [worker] job finished id=40770
+2024-06-02T12:34:20 INFO [api] user signed in id=12619
+2024-06-02T12:34:26 WARN [gateway] code=E42 retrying upstream id=17104
+2024-06-02T12:36:40 ERROR [auth] code=E17 upstream timeout id=95962
+2024-06-02T12:37:01 INFO [api] heartbeat ok id=57484
+2024-06-02T12:39:19 INFO [billing] heartbeat ok id=16405
+2024-06-02T12:41:10 INFO [gateway] user signed in id=76168
+2024-06-02T12:42:49 INFO [api] user signed in id=21114
+2024-06-02T12:43:56 INFO [worker] request served id=58867
+2024-06-02T12:44:03 INFO [auth] cache refreshed id=25867
+2024-06-02T12:45:54 WARN [auth] queue depth high id=33496
+2024-06-02T12:46:57 WARN [worker] code=E42 slow response id=90512
+2024-06-02T12:47:28 INFO [gateway] cache refreshed id=77907
+2024-06-02T12:49:35 WARN [api] code=E42 slow response id=83686
+2024-06-02T12:50:21 INFO [auth] user signed in id=23605
+2024-06-02T12:51:35 ERROR [billing] code=E42 payment declined id=22597
+2024-06-02T12:51:58 WARN [gateway] retrying upstream id=63285
+2024-06-02T12:53:12 INFO [gateway] heartbeat ok id=82961
+2024-06-02T12:53:21 WARN [auth] slow response id=21950
+2024-06-02T12:53:54 WARN [auth] queue depth high id=47535
+2024-06-02T12:55:59 WARN [billing] queue depth high id=16598
+2024-06-02T12:57:40 INFO [auth] user signed in id=17993
+2024-06-02T12:58:01 WARN [api] slow response id=53562
+2024-06-02T12:59:49 INFO [api] user signed in id=88129
+2024-06-02T13:01:40 INFO [billing] cache refreshed id=28711
+2024-06-02T13:03:28 WARN [gateway] retrying upstream id=70697
+2024-06-02T13:03:33 INFO [auth] job finished id=79466
+2024-06-02T13:04:47 ERROR [gateway] code=E17 upstream timeout id=94757
+2024-06-02T13:05:56 ERROR [auth] code=E23 db write failed id=73178
+2024-06-02T13:06:49 INFO [worker] request served id=33347
+2024-06-02T13:07:11 INFO [billing] request served id=67878
+2024-06-02T13:08:01 INFO [gateway] job finished id=22529
+2024-06-02T13:08:11 INFO [api] job finished id=39439
+2024-06-02T13:10:27 INFO [billing] user signed in id=57901
+2024-06-02T13:12:16 INFO [api] heartbeat ok id=26669
+2024-06-02T13:13:02 INFO [worker] heartbeat ok id=50758
+2024-06-02T13:13:17 INFO [auth] user signed in id=40280
+2024-06-02T13:13:36 WARN [worker] queue depth high id=60751
+2024-06-02T13:14:02 INFO [api] job finished id=77655
+2024-06-02T13:14:22 INFO [auth] job finished id=35439
+2024-06-02T13:16:28 INFO [billing] job finished id=10615
+2024-06-02T13:17:01 INFO [billing] cache refreshed id=62331
+2024-06-02T13:19:18 WARN [auth] slow response id=34916
+2024-06-02T13:20:56 INFO [worker] user signed in id=45881
+2024-06-02T13:22:10 INFO [auth] cache refreshed id=96305
+2024-06-02T13:23:34 INFO [api] heartbeat ok id=40988
+2024-06-02T13:24:57 ERROR [billing] code=E08 upstream timeout id=38103
+2024-06-02T13:25:50 INFO [api] job finished id=19770
+2024-06-02T13:25:59 WARN [auth] slow response id=32058
+2024-06-02T13:27:48 INFO [worker] request served id=60553
+2024-06-02T13:29:32 INFO [api] job finished id=11195
+2024-06-02T13:30:09 INFO [api] job finished id=33545
+2024-06-02T13:31:43 INFO [worker] user signed in id=16756
+2024-06-02T13:32:34 INFO [worker] heartbeat ok id=86997
+2024-06-02T13:34:25 INFO [gateway] job finished id=89174
+2024-06-02T13:34:39 INFO [billing] request served id=39981
+2024-06-02T13:36:06 ERROR [worker] code=E51 payment declined id=86656
+2024-06-02T13:37:03 WARN [api] queue depth high id=80178
+2024-06-02T13:38:02 ERROR [worker] code=E08 invalid token id=98795
+2024-06-02T13:40:21 ERROR [api] code=E42 upstream timeout id=64851
+2024-06-02T13:42:04 WARN [worker] slow response id=17849
+2024-06-02T13:44:09 INFO [auth] heartbeat ok id=77682
+2024-06-02T13:44:56 INFO [api] cache refreshed id=55470
+2024-06-02T13:45:31 INFO [api] user signed in id=97478
+2024-06-02T13:45:53 INFO [auth] request served id=23164
+2024-06-02T13:46:36 INFO [auth] cache refreshed id=91314
+2024-06-02T13:47:19 ERROR [worker] code=E23 upstream timeout id=50422
+2024-06-02T13:48:23 INFO [worker] job finished id=78641
+2024-06-02T13:49:20 INFO [worker] request served id=30544
+2024-06-02T13:51:09 ERROR [worker] code=E42 payment declined id=14597
+2024-06-02T13:52:12 WARN [gateway] code=E42 queue depth high id=99087
+2024-06-02T13:53:51 INFO [worker] request served id=19187
+2024-06-02T13:55:54 WARN [gateway] slow response id=39692
+2024-06-02T13:57:26 ERROR [gateway] code=E08 payment declined id=46567
+2024-06-02T13:57:48 INFO [gateway] cache refreshed id=47985
+2024-06-02T13:59:13 ERROR [auth] code=E23 invalid token id=67367
+2024-06-02T14:01:32 INFO [api] heartbeat ok id=99671
+2024-06-02T14:01:58 INFO [worker] cache refreshed id=33050
+2024-06-02T14:04:04 WARN [api] slow response id=70528
+2024-06-02T14:05:23 WARN [worker] slow response id=89056
+2024-06-02T14:06:40 ERROR [worker] code=E42 upstream timeout id=60068
+2024-06-02T14:08:25 INFO [auth] heartbeat ok id=35758
+2024-06-02T14:09:06 INFO [billing] cache refreshed id=81137
+2024-06-02T14:11:21 ERROR [gateway] code=E51 payment declined id=56044
+2024-06-02T14:11:41 INFO [gateway] cache refreshed id=61614
+2024-06-02T14:12:00 INFO [gateway] job finished id=77304
+2024-06-02T14:13:19 INFO [worker] job finished id=19281
+2024-06-02T14:15:26 INFO [billing] heartbeat ok id=44091
+2024-06-02T14:17:39 WARN [gateway] queue depth high id=44507
+2024-06-02T14:17:46 INFO [gateway] heartbeat ok id=65757
+2024-06-02T14:19:28 INFO [auth] heartbeat ok id=90979
+2024-06-02T14:21:37 INFO [worker] request served id=37272
+2024-06-02T14:21:47 WARN [api] queue depth high id=38064
+2024-06-02T14:23:37 INFO [gateway] cache refreshed id=76092
+2024-06-02T14:25:52 WARN [worker] code=E42 slow response id=60704
+2024-06-02T14:27:30 ERROR [billing] code=E17 payment declined id=86864
+2024-06-02T14:28:06 WARN [api] retrying upstream id=42147
+2024-06-02T14:30:03 INFO [auth] user signed in id=59621
+2024-06-02T14:30:11 WARN [gateway] code=E42 slow response id=81859
+2024-06-02T14:30:34 INFO [auth] cache refreshed id=89778
+2024-06-02T14:32:53 INFO [auth] user signed in id=92112
+2024-06-02T14:34:56 INFO [gateway] request served id=38090
+2024-06-02T14:37:01 INFO [gateway] user signed in id=25417
+2024-06-02T14:38:02 INFO [billing] cache refreshed id=15557
+2024-06-02T14:39:58 ERROR [api] code=E17 upstream timeout id=26087
+2024-06-02T14:42:13 WARN [api] code=E42 slow response id=31156
+2024-06-02T14:43:10 INFO [worker] user signed in id=70751
+2024-06-02T14:44:41 INFO [gateway] cache refreshed id=58396
+2024-06-02T14:46:24 ERROR [auth] code=E08 invalid token id=74529
+2024-06-02T14:46:51 ERROR [api] code=E17 db write failed id=90196
+2024-06-02T14:47:34 ERROR [auth] code=E17 db write failed id=71899
+2024-06-02T14:48:53 INFO [gateway] user signed in id=12849
+2024-06-02T14:50:25 INFO [api] user signed in id=84464
+2024-06-02T14:52:30 INFO [auth] request served id=44491
+2024-06-02T14:52:40 WARN [gateway] slow response id=71323
+2024-06-02T14:54:23 INFO [gateway] cache refreshed id=38247
+2024-06-02T14:56:30 INFO [auth] heartbeat ok id=39698
+2024-06-02T14:57:42 INFO [billing] request served id=27688
+2024-06-02T14:58:45 INFO [worker] heartbeat ok id=12633
+2024-06-02T15:00:34 INFO [api] request served id=32395
+2024-06-02T15:02:22 INFO [worker] heartbeat ok id=90941
+2024-06-02T15:03:09 INFO [api] heartbeat ok id=24219
+2024-06-02T15:05:23 INFO [worker] user signed in id=84650
+2024-06-02T15:06:47 INFO [billing] user signed in id=20324
+2024-06-02T15:07:55 INFO [worker] user signed in id=31126
+2024-06-02T15:09:02 INFO [api] cache refreshed id=37948
+2024-06-02T15:09:35 WARN [worker] slow response id=54199
+2024-06-02T15:10:56 INFO [worker] cache refreshed id=69132
+2024-06-02T15:11:50 INFO [api] cache refreshed id=73703
+2024-06-02T15:13:29 ERROR [api] code=E08 upstream timeout id=35303
+2024-06-02T15:13:50 INFO [worker] cache refreshed id=78635
+2024-06-02T15:15:48 WARN [gateway] slow response id=45795
+2024-06-02T15:16:13 WARN [worker] retrying upstream id=67553
+2024-06-02T15:18:12 INFO [billing] user signed in id=83811
+2024-06-02T15:20:11 ERROR [billing] code=E23 payment declined id=73199
+2024-06-02T15:20:39 INFO [billing] request served id=37790
+2024-06-02T15:21:13 ERROR [billing] code=E51 invalid token id=96633
+2024-06-02T15:21:46 WARN [auth] retrying upstream id=36094
+2024-06-02T15:24:04 INFO [api] request served id=51906
+2024-06-02T15:26:22 INFO [api] cache refreshed id=37486
+2024-06-02T15:27:36 INFO [billing] heartbeat ok id=82455
+2024-06-02T15:29:03 INFO [gateway] job finished id=92100
+2024-06-02T15:29:38 INFO [gateway] user signed in id=84051
+2024-06-02T15:31:54 INFO [worker] job finished id=13812
+2024-06-02T15:33:03 INFO [api] cache refreshed id=56757
+2024-06-02T15:35:16 INFO [api] user signed in id=98569
+2024-06-02T15:37:16 INFO [api] request served id=24658
+2024-06-02T15:39:36 INFO [gateway] user signed in id=35485
+2024-06-02T15:39:46 INFO [gateway] user signed in id=17938
+2024-06-02T15:41:31 ERROR [api] code=E42 payment declined id=65808
+2024-06-02T15:43:12 INFO [gateway] heartbeat ok id=52173
+2024-06-02T15:44:45 INFO [worker] request served id=57668
+2024-06-02T15:45:15 INFO [auth] user signed in id=88142
+2024-06-02T15:46:10 INFO [gateway] job finished id=57892
+2024-06-02T15:48:15 INFO [billing] user signed in id=31865
+2024-06-02T15:49:38 WARN [gateway] code=E42 retrying upstream id=39446
+2024-06-02T15:50:57 WARN [worker] retrying upstream id=24006
+2024-06-02T15:52:56 INFO [billing] cache refreshed id=47954
+2024-06-02T15:54:35 INFO [auth] cache refreshed id=13861
+2024-06-02T15:56:29 ERROR [billing] code=E42 upstream timeout id=44913
+2024-06-02T15:57:16 INFO [auth] cache refreshed id=92672
+2024-06-02T15:59:30 INFO [auth] job finished id=83851
+2024-06-02T16:01:18 INFO [api] cache refreshed id=88136
+2024-06-02T16:03:04 INFO [billing] job finished id=32767
+2024-06-02T16:03:48 INFO [auth] request served id=49642
+2024-06-02T16:06:00 ERROR [billing] code=E08 invalid token id=35631
+2024-06-02T16:06:55 WARN [billing] retrying upstream id=67263
+2024-06-02T16:07:23 INFO [auth] job finished id=63134
+2024-06-02T16:09:42 ERROR [auth] code=E42 upstream timeout id=54323
+2024-06-02T16:11:31 INFO [worker] user signed in id=63882
+2024-06-02T16:12:14 INFO [api] heartbeat ok id=36731
+2024-06-02T16:14:26 INFO [worker] request served id=11019
+2024-06-02T16:15:00 INFO [api] heartbeat ok id=72761
+2024-06-02T16:16:50 INFO [gateway] heartbeat ok id=22202
+2024-06-02T16:17:36 WARN [gateway] slow response id=31805
+2024-06-02T16:18:17 INFO [worker] job finished id=76156
+2024-06-02T16:19:39 INFO [auth] job finished id=12485
+2024-06-02T16:21:29 ERROR [auth] code=E42 db write failed id=55654
+2024-06-02T16:22:15 INFO [worker] request served id=87126
+2024-06-02T16:23:06 INFO [billing] cache refreshed id=96342
+2024-06-02T16:25:21 INFO [billing] heartbeat ok id=82697
+2024-06-02T16:26:39 ERROR [api] code=E42 invalid token id=34661
+2024-06-02T16:27:50 INFO [api] job finished id=73090
+2024-06-02T16:29:25 WARN [worker] queue depth high id=37761
+2024-06-02T16:30:38 INFO [api] job finished id=15735
+2024-06-02T16:32:37 ERROR [billing] code=E42 db write failed id=64752
+2024-06-02T16:33:59 INFO [worker] cache refreshed id=33729
+2024-06-02T16:35:21 ERROR [worker] code=E42 payment declined id=70035
+2024-06-02T16:36:06 INFO [auth] user signed in id=64220
+2024-06-02T16:37:25 INFO [worker] request served id=95652
+2024-06-02T16:38:42 WARN [auth] queue depth high id=86054
+2024-06-02T16:39:59 INFO [gateway] heartbeat ok id=38222
+2024-06-02T16:40:39 ERROR [api] code=E42 payment declined id=94051
+2024-06-02T16:42:44 INFO [api] job finished id=66506
+2024-06-02T16:44:08 WARN [worker] retrying upstream id=99935
+2024-06-02T16:46:14 WARN [api] slow response id=14503
+2024-06-02T16:48:21 INFO [worker] request served id=21784
+2024-06-02T16:49:21 ERROR [api] code=E23 db write failed id=40585
+2024-06-02T16:51:24 INFO [gateway] heartbeat ok id=96735
+2024-06-02T16:53:32 INFO [worker] job finished id=28067
+2024-06-02T16:54:12 INFO [api] cache refreshed id=75088
+2024-06-02T16:54:25 WARN [auth] queue depth high id=12566
+2024-06-02T16:55:48 ERROR [api] code=E08 payment declined id=14300
+2024-06-02T16:56:11 INFO [worker] heartbeat ok id=23188
+2024-06-02T16:56:45 INFO [billing] cache refreshed id=37260
+2024-06-02T16:58:09 ERROR [gateway] code=E51 db write failed id=39275
+2024-06-02T16:58:42 WARN [gateway] queue depth high id=23025
+2024-06-02T17:00:25 INFO [worker] user signed in id=70914
+2024-06-02T17:01:53 INFO [gateway] user signed in id=23221
+2024-06-02T17:04:08 INFO [api] cache refreshed id=37849
+2024-06-02T17:05:31 WARN [auth] retrying upstream id=91011
+2024-06-02T17:06:24 INFO [auth] user signed in id=71800
+2024-06-02T17:08:07 INFO [api] user signed in id=41244
+2024-06-02T17:08:48 INFO [gateway] job finished id=79181
+2024-06-02T17:10:51 INFO [gateway] user signed in id=19314
+2024-06-02T17:11:52 INFO [auth] user signed in id=83529
+2024-06-02T17:14:10 INFO [worker] cache refreshed id=68210
+2024-06-02T17:15:55 WARN [billing] queue depth high id=87794
+2024-06-02T17:17:23 INFO [api] job finished id=84527
+2024-06-02T17:18:00 INFO [auth] heartbeat ok id=24815
+2024-06-02T17:19:01 INFO [billing] cache refreshed id=19726
+2024-06-02T17:21:11 WARN [gateway] slow response id=49869
+2024-06-02T17:22:19 INFO [auth] user signed in id=87057
+2024-06-02T17:24:14 INFO [billing] job finished id=65867
+2024-06-02T17:24:37 INFO [api] cache refreshed id=76369
+2024-06-02T17:24:47 INFO [gateway] user signed in id=18528
+2024-06-02T17:26:46 INFO [gateway] cache refreshed id=21383
+2024-06-02T17:27:06 WARN [api] code=E42 retrying upstream id=18509
+2024-06-02T17:29:18 WARN [worker] queue depth high id=35866
+2024-06-02T17:29:27 INFO [api] user signed in id=72413
+2024-06-02T17:29:44 WARN [gateway] retrying upstream id=45876
+2024-06-02T17:32:02 ERROR [billing] code=E42 db write failed id=66037
+2024-06-02T17:32:35 INFO [auth] job finished id=46212
+2024-06-02T17:33:06 INFO [worker] job finished id=48316
+2024-06-02T17:34:22 INFO [auth] heartbeat ok id=20262
+2024-06-02T17:35:53 INFO [worker] job finished id=55637
+2024-06-02T17:36:09 INFO [gateway] job finished id=56448
+2024-06-02T17:36:16 INFO [gateway] cache refreshed id=94522
+2024-06-02T17:37:03 WARN [worker] queue depth high id=30948
+2024-06-02T17:38:33 WARN [worker] slow response id=64523
+2024-06-02T17:40:35 INFO [worker] user signed in id=48388
+2024-06-02T17:42:44 ERROR [gateway] code=E17 upstream timeout id=43868
+2024-06-02T17:43:29 INFO [auth] cache refreshed id=94117
+2024-06-02T17:44:26 ERROR [api] code=E42 upstream timeout id=62595
+2024-06-02T17:46:10 INFO [billing] heartbeat ok id=96077
+2024-06-02T17:47:24 INFO [worker] request served id=92960
+2024-06-02T17:48:03 INFO [gateway] request served id=10339
+2024-06-02T17:48:41 ERROR [worker] code=E17 db write failed id=20337
+2024-06-02T17:50:21 INFO [gateway] user signed in id=24344
+2024-06-02T17:50:48 INFO [auth] request served id=73109
+2024-06-02T17:51:44 INFO [gateway] request served id=74407
+2024-06-02T17:53:25 WARN [api] retrying upstream id=48084
+2024-06-02T17:54:39 WARN [auth] queue depth high id=96606
+2024-06-02T17:55:17 WARN [gateway] queue depth high id=78019
+2024-06-02T17:56:15 WARN [worker] slow response id=95094
+2024-06-02T17:57:32 ERROR [gateway] code=E23 invalid token id=73464
+2024-06-02T17:57:59 INFO [worker] cache refreshed id=28160
+2024-06-02T17:59:47 INFO [gateway] heartbeat ok id=63497
+2024-06-02T18:01:50 WARN [gateway] queue depth high id=89218
+2024-06-02T18:01:59 INFO [api] heartbeat ok id=85924
+2024-06-02T18:03:31 INFO [billing] heartbeat ok id=28410
+2024-06-02T18:05:19 INFO [billing] job finished id=81751
+2024-06-02T18:06:12 INFO [gateway] request served id=83745
+2024-06-02T18:08:16 INFO [worker] cache refreshed id=46546
+2024-06-02T18:08:26 INFO [worker] heartbeat ok id=20346
+2024-06-02T18:09:08 INFO [gateway] cache refreshed id=18199
+2024-06-02T18:10:32 INFO [worker] cache refreshed id=66730
+2024-06-02T18:10:46 INFO [gateway] cache refreshed id=36368
+2024-06-02T18:11:33 INFO [api] cache refreshed id=17912
+2024-06-02T18:12:29 INFO [gateway] user signed in id=91972
+2024-06-02T18:13:48 WARN [gateway] code=E42 queue depth high id=58753
+2024-06-02T18:14:02 INFO [api] request served id=67926
+2024-06-02T18:14:45 INFO [api] user signed in id=50655
+2024-06-02T18:15:27 INFO [worker] job finished id=35106
+2024-06-02T18:16:34 WARN [api] slow response id=16149
+2024-06-02T18:17:12 INFO [worker] user signed in id=47086
+2024-06-02T18:19:28 INFO [billing] job finished id=35495
+2024-06-02T18:19:41 INFO [auth] job finished id=41181
+2024-06-02T18:21:34 INFO [billing] user signed in id=42620
+2024-06-02T18:23:33 WARN [gateway] retrying upstream id=97987
+2024-06-02T18:25:48 INFO [api] job finished id=62923
+2024-06-02T18:26:21 WARN [api] queue depth high id=56847
+2024-06-02T18:27:58 INFO [gateway] request served id=39326
+2024-06-02T18:29:40 INFO [auth] job finished id=62068
+2024-06-02T18:31:43 INFO [worker] user signed in id=58595
+2024-06-02T18:33:38 INFO [billing] heartbeat ok id=79118
+2024-06-02T18:34:11 INFO [auth] cache refreshed id=65795
+2024-06-02T18:36:29 INFO [gateway] cache refreshed id=50573
+2024-06-02T18:36:48 INFO [auth] user signed in id=18393
+2024-06-02T18:37:34 INFO [worker] request served id=51577
+2024-06-02T18:39:36 ERROR [worker] code=E08 invalid token id=95412
+2024-06-02T18:41:30 INFO [gateway] request served id=16527
+2024-06-02T18:42:26 INFO [api] job finished id=59410
+2024-06-02T18:44:31 ERROR [auth] code=E23 db write failed id=77627
+2024-06-02T18:46:42 ERROR [gateway] code=E42 invalid token id=14114
+2024-06-02T18:47:22 ERROR [api] code=E17 invalid token id=12292
+2024-06-02T18:47:27 ERROR [api] code=E42 upstream timeout id=56210
+2024-06-02T18:48:03 INFO [gateway] cache refreshed id=41768
+2024-06-02T18:49:18 WARN [billing] slow response id=18748
+2024-06-02T18:51:24 ERROR [billing] code=E42 upstream timeout id=52854
+2024-06-02T18:52:37 INFO [api] heartbeat ok id=78900
+2024-06-02T18:54:05 INFO [billing] cache refreshed id=69251
+2024-06-02T18:55:48 WARN [gateway] retrying upstream id=32505
+2024-06-02T18:56:05 INFO [auth] job finished id=53687
+2024-06-02T18:57:42 INFO [auth] request served id=52627
+2024-06-02T18:58:14 WARN [api] retrying upstream id=20207
+2024-06-02T18:58:56 WARN [billing] retrying upstream id=59639
+2024-06-02T19:00:29 INFO [gateway] cache refreshed id=49987
+2024-06-02T19:02:01 WARN [billing] retrying upstream id=21713
+2024-06-02T19:02:11 INFO [auth] cache refreshed id=90262
+2024-06-02T19:04:13 ERROR [worker] code=E42 payment declined id=18314
+2024-06-02T19:04:39 INFO [api] request served id=75266
+2024-06-02T19:06:35 INFO [worker] user signed in id=39191
+2024-06-02T19:07:17 INFO [billing] request served id=38694
+2024-06-02T19:08:51 INFO [auth] heartbeat ok id=14570
+2024-06-02T19:10:21 WARN [api] code=E42 slow response id=82472
+2024-06-02T19:11:34 INFO [auth] user signed in id=38280
+2024-06-02T19:12:26 WARN [api] slow response id=16600
+2024-06-02T19:12:33 INFO [api] user signed in id=54346
+2024-06-02T19:13:22 INFO [gateway] user signed in id=14893
+2024-06-02T19:13:47 INFO [worker] user signed in id=57180
+2024-06-02T19:15:31 INFO [billing] job finished id=42867
+2024-06-02T19:16:40 WARN [billing] slow response id=63118
+2024-06-02T19:17:30 WARN [api] retrying upstream id=52589
+2024-06-02T19:19:07 WARN [gateway] code=E42 retrying upstream id=93887
+2024-06-02T19:19:27 INFO [worker] request served id=33616
+2024-06-02T19:20:45 INFO [worker] request served id=50690
+2024-06-02T19:22:15 INFO [auth] heartbeat ok id=10676
+2024-06-02T19:23:44 INFO [api] job finished id=27300
+2024-06-02T19:25:26 INFO [auth] job finished id=86266
+2024-06-02T19:25:51 ERROR [worker] code=E51 upstream timeout id=66374
+2024-06-02T19:25:59 WARN [auth] queue depth high id=92858
+2024-06-02T19:27:21 WARN [api] slow response id=72116
+2024-06-02T19:28:31 INFO [worker] request served id=51768
+2024-06-02T19:30:28 INFO [billing] user signed in id=47451
+2024-06-02T19:31:24 WARN [auth] code=E42 slow response id=55511
+2024-06-02T19:32:57 INFO [billing] request served id=80452
+2024-06-02T19:34:48 INFO [worker] cache refreshed id=88434
+2024-06-02T19:37:08 INFO [worker] request served id=70189
+2024-06-02T19:38:14 ERROR [worker] code=E42 invalid token id=72228
+2024-06-02T19:40:08 INFO [billing] job finished id=99985
+2024-06-02T19:41:15 ERROR [worker] code=E42 payment declined id=30278
+2024-06-02T19:43:14 INFO [auth] job finished id=23421
+2024-06-02T19:43:59 WARN [gateway] queue depth high id=72491
+2024-06-02T19:45:09 ERROR [gateway] code=E51 db write failed id=44883
+2024-06-02T19:47:18 INFO [auth] request served id=38890
+2024-06-02T19:48:17 INFO [api] user signed in id=68415
+2024-06-02T19:50:00 WARN [auth] retrying upstream id=23862
+2024-06-02T19:50:47 INFO [worker] heartbeat ok id=30265
+2024-06-02T19:52:37 INFO [api] user signed in id=34988
+2024-06-02T19:52:57 WARN [billing] code=E42 slow response id=59083
+2024-06-02T19:53:37 ERROR [auth] code=E42 db write failed id=33683
+2024-06-02T19:54:07 INFO [worker] user signed in id=61661
+2024-06-02T19:55:35 INFO [worker] cache refreshed id=48112
+2024-06-02T19:56:46 ERROR [gateway] code=E42 payment declined id=10646
+2024-06-02T19:58:46 INFO [api] user signed in id=70814
+2024-06-02T20:00:17 INFO [auth] heartbeat ok id=43836
+2024-06-02T20:01:25 INFO [api] request served id=22273
+2024-06-02T20:01:32 ERROR [api] code=E42 invalid token id=73060
+2024-06-02T20:01:39 WARN [auth] code=E42 retrying upstream id=22436
+2024-06-02T20:03:41 ERROR [auth] code=E08 invalid token id=59012
+2024-06-02T20:03:51 ERROR [api] code=E42 upstream timeout id=34254
+2024-06-02T20:03:56 WARN [auth] retrying upstream id=53308
+2024-06-02T20:04:18 WARN [api] code=E42 retrying upstream id=50719
+2024-06-02T20:06:11 INFO [auth] job finished id=11153
+2024-06-02T20:07:46 INFO [auth] user signed in id=81815
+2024-06-02T20:09:55 WARN [worker] code=E42 queue depth high id=61847
+2024-06-02T20:10:56 ERROR [gateway] code=E42 invalid token id=80679
+2024-06-02T20:12:01 INFO [worker] request served id=35292
+2024-06-02T20:12:34 INFO [worker] user signed in id=89693
+2024-06-02T20:13:59 INFO [billing] job finished id=16789
+2024-06-02T20:14:38 INFO [api] heartbeat ok id=67097
+2024-06-02T20:15:25 ERROR [billing] code=E42 db write failed id=73879
+2024-06-02T20:16:00 INFO [gateway] user signed in id=37860
+2024-06-02T20:16:11 INFO [api] user signed in id=93159
+2024-06-02T20:18:04 ERROR [billing] code=E42 invalid token id=50973
+2024-06-02T20:19:09 INFO [auth] job finished id=60279
+2024-06-02T20:21:02 INFO [gateway] cache refreshed id=20429
+2024-06-02T20:23:01 ERROR [gateway] code=E51 upstream timeout id=78227
+2024-06-02T20:25:19 ERROR [api] code=E08 payment declined id=18949
+2024-06-02T20:26:09 INFO [api] job finished id=64059
+2024-06-02T20:28:03 INFO [auth] cache refreshed id=38952
+2024-06-02T20:29:15 INFO [gateway] cache refreshed id=49326
+2024-06-02T20:30:16 INFO [worker] request served id=49802
+2024-06-02T20:31:30 INFO [worker] job finished id=56626
+2024-06-02T20:32:36 INFO [api] job finished id=21535
+2024-06-02T20:33:10 INFO [billing] heartbeat ok id=82347
+2024-06-02T20:35:14 ERROR [gateway] code=E23 invalid token id=67631
+2024-06-02T20:36:34 INFO [auth] job finished id=85415
+2024-06-02T20:37:07 WARN [billing] queue depth high id=82632
+2024-06-02T20:38:32 INFO [api] job finished id=71457
+2024-06-02T20:39:21 ERROR [gateway] code=E51 upstream timeout id=64156
+2024-06-02T20:39:59 INFO [gateway] user signed in id=18088
+2024-06-02T20:40:42 INFO [billing] request served id=61159
+2024-06-02T20:41:27 INFO [api] heartbeat ok id=77862
+2024-06-02T20:41:48 INFO [auth] job finished id=14239
+2024-06-02T20:43:35 INFO [gateway] user signed in id=34726
+2024-06-02T20:44:41 INFO [billing] job finished id=81577
+2024-06-02T20:46:15 INFO [worker] request served id=60601
+2024-06-02T20:47:25 INFO [gateway] request served id=99375
+2024-06-02T20:47:57 WARN [worker] code=E42 slow response id=80791
+2024-06-02T20:49:42 ERROR [gateway] code=E42 invalid token id=96731
+2024-06-02T20:51:31 INFO [api] user signed in id=90832
+2024-06-02T20:52:45 INFO [billing] user signed in id=35867
+2024-06-02T20:54:16 INFO [worker] user signed in id=54539
+2024-06-02T20:55:00 WARN [api] slow response id=17185
+2024-06-02T20:55:26 INFO [gateway] heartbeat ok id=70528
+2024-06-02T20:57:23 ERROR [api] code=E51 payment declined id=49835
+2024-06-02T20:58:43 INFO [auth] user signed in id=95478
+2024-06-02T21:00:09 WARN [auth] code=E42 slow response id=76695
+2024-06-02T21:01:47 INFO [gateway] heartbeat ok id=93374
+2024-06-02T21:03:19 ERROR [worker] code=E51 invalid token id=19403
+2024-06-02T21:04:44 ERROR [api] code=E23 upstream timeout id=19638
+2024-06-02T21:05:40 INFO [billing] cache refreshed id=74202
+2024-06-02T21:06:31 INFO [gateway] request served id=19574
+2024-06-02T21:07:57 INFO [api] heartbeat ok id=44914
+2024-06-02T21:08:03 INFO [billing] user signed in id=73313
+2024-06-02T21:08:33 INFO [billing] cache refreshed id=16026
+2024-06-02T21:09:55 ERROR [worker] code=E23 upstream timeout id=90526
+2024-06-02T21:11:41 ERROR [billing] code=E42 upstream timeout id=84059
+2024-06-02T21:13:49 INFO [api] cache refreshed id=12066
+2024-06-02T21:14:24 INFO [gateway] user signed in id=22755
+2024-06-02T21:14:44 ERROR [gateway] code=E17 db write failed id=35671
+2024-06-02T21:15:01 WARN [worker] retrying upstream id=47315
+2024-06-02T21:16:48 WARN [billing] queue depth high id=77713
+2024-06-02T21:18:45 INFO [billing] heartbeat ok id=39053
+2024-06-02T21:19:36 INFO [billing] user signed in id=63173
+2024-06-02T21:20:00 WARN [worker] retrying upstream id=81535
+2024-06-02T21:21:19 INFO [billing] cache refreshed id=27406
+2024-06-02T21:23:14 INFO [api] job finished id=32607
+2024-06-02T21:24:56 WARN [worker] queue depth high id=13330
+2024-06-02T21:25:07 WARN [worker] retrying upstream id=94858
+2024-06-02T21:26:50 INFO [billing] job finished id=10097
+2024-06-02T21:27:46 ERROR [auth] code=E42 payment declined id=85989
+2024-06-02T21:29:46 INFO [billing] user signed in id=21850
+2024-06-02T21:32:01 ERROR [worker] code=E42 db write failed id=48032
+2024-06-02T21:34:11 WARN [auth] slow response id=20434
+2024-06-02T21:34:20 INFO [auth] user signed in id=79697
+2024-06-02T21:36:04 INFO [gateway] heartbeat ok id=81735
+2024-06-02T21:37:13 ERROR [billing] code=E17 upstream timeout id=91135
+2024-06-02T21:37:58 ERROR [api] code=E42 db write failed id=42412
+2024-06-02T21:39:13 INFO [worker] job finished id=44712
+2024-06-02T21:40:44 INFO [api] user signed in id=24795
+2024-06-02T21:41:08 ERROR [billing] code=E42 payment declined id=12954
+2024-06-02T21:43:21 ERROR [billing] code=E51 upstream timeout id=77956
+2024-06-02T21:45:37 INFO [gateway] job finished id=40465
+2024-06-02T21:47:54 INFO [api] request served id=65385
+2024-06-02T21:50:01 INFO [billing] request served id=57920
+2024-06-02T21:50:14 ERROR [api] code=E23 db write failed id=14154
+2024-06-02T21:52:02 ERROR [gateway] code=E42 db write failed id=38032
+2024-06-02T21:54:13 INFO [gateway] job finished id=83561
+2024-06-02T21:54:45 ERROR [gateway] code=E08 payment declined id=73417
+2024-06-02T21:55:29 INFO [worker] user signed in id=90254
+2024-06-02T21:56:09 INFO [auth] heartbeat ok id=49376
+2024-06-02T21:58:05 INFO [worker] user signed in id=43701
+2024-06-02T22:00:05 INFO [billing] job finished id=74511
+2024-06-02T22:00:11 INFO [api] user signed in id=70826
+2024-06-02T22:02:08 ERROR [auth] code=E17 db write failed id=35638
+2024-06-02T22:04:05 INFO [gateway] request served id=64893
+2024-06-02T22:06:24 ERROR [api] code=E08 upstream timeout id=58686
+2024-06-02T22:08:43 ERROR [api] code=E23 invalid token id=65189
+2024-06-02T22:09:25 INFO [billing] cache refreshed id=51196
+2024-06-02T22:10:56 INFO [worker] request served id=84782
+2024-06-02T22:12:11 INFO [billing] heartbeat ok id=57472
+2024-06-02T22:14:30 INFO [gateway] job finished id=31557
+2024-06-02T22:15:15 INFO [billing] user signed in id=20467
+2024-06-02T22:16:03 ERROR [api] code=E08 payment declined id=11835
+2024-06-02T22:18:02 INFO [worker] cache refreshed id=13558
+2024-06-02T22:20:06 INFO [billing] request served id=63352
+2024-06-02T22:22:16 INFO [api] cache refreshed id=50485
+2024-06-02T22:23:36 INFO [billing] user signed in id=13994
+2024-06-02T22:23:55 INFO [billing] request served id=69269
+2024-06-02T22:24:19 ERROR [auth] code=E17 invalid token id=81151
+2024-06-02T22:25:02 ERROR [billing] code=E17 invalid token id=26918
+2024-06-02T22:26:11 INFO [api] user signed in id=95692
+2024-06-02T22:27:55 ERROR [gateway] code=E08 upstream timeout id=91974
+2024-06-02T22:28:21 INFO [auth] heartbeat ok id=41865
+2024-06-02T22:28:47 WARN [billing] code=E42 retrying upstream id=27896
+2024-06-02T22:29:56 ERROR [gateway] code=E23 upstream timeout id=41053
+2024-06-02T22:32:10 WARN [billing] retrying upstream id=68430
+2024-06-02T22:33:12 ERROR [api] code=E17 invalid token id=19608
+2024-06-02T22:33:44 INFO [auth] request served id=84522
+2024-06-02T22:35:47 ERROR [auth] code=E08 upstream timeout id=38449
+2024-06-02T22:36:27 INFO [api] request served id=59744
+2024-06-02T22:36:49 INFO [auth] cache refreshed id=69973
+2024-06-02T22:38:30 INFO [auth] cache refreshed id=64272
+2024-06-02T22:40:23 WARN [billing] slow response id=14607
+2024-06-02T22:41:29 INFO [api] user signed in id=53312
+2024-06-02T22:42:00 ERROR [worker] code=E42 payment declined id=20185
+2024-06-02T22:42:25 WARN [auth] retrying upstream id=91904
+2024-06-02T22:43:33 INFO [gateway] cache refreshed id=63290
+2024-06-02T22:44:58 INFO [gateway] user signed in id=64908
+2024-06-02T22:46:55 ERROR [gateway] code=E42 invalid token id=21706
+2024-06-02T22:48:17 INFO [gateway] request served id=89289
+2024-06-02T22:48:25 WARN [billing] retrying upstream id=39735
+2024-06-02T22:49:51 INFO [billing] job finished id=12517
+2024-06-02T22:52:00 INFO [auth] user signed in id=45554
+2024-06-02T22:52:30 INFO [worker] cache refreshed id=33097
+2024-06-02T22:54:29 INFO [gateway] cache refreshed id=45802
+2024-06-02T22:55:52 INFO [billing] job finished id=28444
+2024-06-02T22:57:43 INFO [api] heartbeat ok id=37284
+2024-06-02T22:59:10 INFO [worker] job finished id=89837
+2024-06-02T22:59:17 ERROR [worker] code=E42 invalid token id=36645
+2024-06-02T23:00:17 INFO [billing] job finished id=51918
+2024-06-02T23:00:42 WARN [auth] retrying upstream id=88635
+2024-06-02T23:01:28 INFO [api] heartbeat ok id=46044
+2024-06-02T23:03:13 INFO [worker] request served id=19750
+2024-06-02T23:04:57 INFO [worker] cache refreshed id=96117
+2024-06-02T23:05:05 ERROR [billing] code=E42 payment declined id=70306
+2024-06-02T23:07:16 INFO [gateway] user signed in id=58251
+2024-06-02T23:08:40 INFO [gateway] job finished id=66787
+2024-06-02T23:09:58 INFO [api] heartbeat ok id=88593
+2024-06-02T23:10:40 INFO [auth] heartbeat ok id=57476
+2024-06-02T23:13:00 ERROR [api] code=E42 invalid token id=32902
+2024-06-02T23:14:07 ERROR [api] code=E08 payment declined id=88684
+2024-06-02T23:15:36 INFO [gateway] user signed in id=39465
+2024-06-02T23:16:12 INFO [auth] job finished id=36305
+2024-06-02T23:17:20 INFO [auth] job finished id=99323
+2024-06-02T23:18:41 INFO [gateway] heartbeat ok id=79246
+2024-06-02T23:20:11 INFO [gateway] job finished id=80493
+2024-06-02T23:21:01 INFO [worker] heartbeat ok id=14189
+2024-06-02T23:22:40 INFO [worker] heartbeat ok id=34543
+2024-06-02T23:24:28 INFO [worker] heartbeat ok id=38802
+2024-06-02T23:25:41 INFO [api] cache refreshed id=36420
+2024-06-02T23:26:43 INFO [gateway] user signed in id=74508
+2024-06-02T23:28:35 WARN [worker] retrying upstream id=99870
+2024-06-02T23:30:48 INFO [api] job finished id=20103
+2024-06-02T23:32:02 INFO [worker] cache refreshed id=30699
+2024-06-02T23:32:16 ERROR [worker] code=E51 upstream timeout id=67637
+2024-06-02T23:32:47 ERROR [gateway] code=E42 db write failed id=38408
+2024-06-02T23:32:56 INFO [worker] job finished id=10585
+2024-06-02T23:33:18 WARN [auth] slow response id=70619
+2024-06-02T23:34:52 INFO [gateway] request served id=96044
+2024-06-02T23:35:11 WARN [billing] slow response id=45628
+2024-06-02T23:37:20 ERROR [billing] code=E42 db write failed id=30258
+2024-06-02T23:39:15 INFO [worker] request served id=81574
+2024-06-02T23:39:32 WARN [auth] slow response id=59533
+2024-06-02T23:40:07 ERROR [billing] code=E08 db write failed id=33891
+2024-06-02T23:40:39 INFO [billing] job finished id=97601
+2024-06-02T23:41:47 ERROR [api] code=E08 db write failed id=33909
+2024-06-02T23:42:13 ERROR [worker] code=E42 db write failed id=69920
+2024-06-02T23:43:14 INFO [api] job finished id=66818
+2024-06-02T23:44:17 INFO [auth] cache refreshed id=68066
+2024-06-02T23:45:17 ERROR [auth] code=E42 db write failed id=82552
+2024-06-02T23:47:21 INFO [auth] request served id=22618
+2024-06-02T23:48:19 ERROR [api] code=E51 payment declined id=50378
+2024-06-02T23:49:04 INFO [api] user signed in id=31019
+2024-06-02T23:50:07 INFO [auth] cache refreshed id=55307
+2024-06-02T23:52:08 INFO [billing] heartbeat ok id=68420
+2024-06-02T23:53:31 WARN [worker] retrying upstream id=93157
+2024-06-02T23:53:43 INFO [billing] request served id=51444
+2024-06-02T23:55:55 INFO [worker] cache refreshed id=10308
+2024-06-02T23:58:09 INFO [gateway] job finished id=46119
+2024-06-02T23:58:43 WARN [gateway] queue depth high id=64337
+2024-06-02T23:58:51 ERROR [auth] code=E42 upstream timeout id=95087
+2024-06-02T23:59:51 INFO [billing] user signed in id=89742
+2024-06-03T00:01:30 INFO [worker] user signed in id=57123
+2024-06-03T00:02:49 ERROR [auth] code=E42 db write failed id=23278
+2024-06-03T00:03:03 INFO [gateway] cache refreshed id=94804
+2024-06-03T00:03:47 INFO [gateway] job finished id=83422
+2024-06-03T00:04:10 WARN [api] code=E42 slow response id=36691
+2024-06-03T00:04:39 INFO [worker] user signed in id=19503
+2024-06-03T00:06:16 INFO [billing] cache refreshed id=44377
+2024-06-03T00:07:16 WARN [auth] slow response id=77255
+2024-06-03T00:09:06 INFO [auth] request served id=23019
+2024-06-03T00:09:51 ERROR [worker] code=E42 invalid token id=24762
+2024-06-03T00:12:05 ERROR [gateway] code=E23 upstream timeout id=10908
+2024-06-03T00:14:24 INFO [worker] job finished id=46790
+2024-06-03T00:14:57 INFO [auth] request served id=45770
+2024-06-03T00:16:23 WARN [worker] code=E42 slow response id=45770
+2024-06-03T00:16:32 INFO [worker] heartbeat ok id=84328
+2024-06-03T00:18:17 INFO [gateway] cache refreshed id=82938
+2024-06-03T00:18:26 WARN [api] slow response id=72082
+2024-06-03T00:19:58 INFO [billing] job finished id=52743
+2024-06-03T00:22:13 ERROR [auth] code=E42 upstream timeout id=30874
+2024-06-03T00:22:48 WARN [auth] retrying upstream id=57704
+2024-06-03T00:24:56 INFO [api] user signed in id=70303
+2024-06-03T00:26:56 INFO [billing] request served id=46494
+2024-06-03T00:27:03 INFO [api] request served id=69373
+2024-06-03T00:28:17 INFO [gateway] request served id=31870

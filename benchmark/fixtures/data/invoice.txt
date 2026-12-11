@@ -1,0 +1,28 @@
+NORDWERK TOOLS GmbH
+Hafenstraße 41, 20457 Hamburg, Germany
+VAT ID: DE 298 114 503
+
+INVOICE
+
+Invoice No.:      INV-2024-0457
+Customer PO:      PO-88123
+Customer no.:     C-20931
+Issue date:       14 March 2024
+Delivery date:    11 March 2024
+Payment terms:    Net 30 days from issue date
+
+Bill to:
+  Brightline Studio Ltd.
+  7 Canal Row, Manchester M1 3LT, UK
+
+Pos  Description              Qty   Unit price    Amount
+1    Widget A (steel)           4       125.00    500.00
+2    Widget B (aluminium)       2       245.00    490.00
+3    Setup and calibration      1       250.00    250.00
+
+                               Subtotal          1,240.00 EUR
+                               VAT 19%             235.60 EUR
+                               TOTAL             1,475.60 EUR
+
+Please quote the invoice number with your payment.
+Bank: Hamburger Sparkasse · IBAN DE00 0000 0000 0000 0000 00 (sample)

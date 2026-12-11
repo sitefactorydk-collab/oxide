@@ -1,0 +1,4 @@
+workspace/
+results/
+__pycache__/
+!fixtures/data/server.log

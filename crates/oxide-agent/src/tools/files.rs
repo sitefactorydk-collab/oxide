@@ -541,9 +541,28 @@ impl Sandbox {
         });
         let needle = text.as_deref().map(str::to_lowercase);
         let mut matches: Vec<String> = Vec::new();
-        let mut seen = 0usize;
-        let mut stack = vec![base.clone()];
         let mut cut = false;
+        if fs::metadata(&base).is_ok_and(|m| m.is_file()) {
+            // A file as "path": search just that file (it used to find nothing at all).
+            let fname = base
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            cut = search_one(
+                &base,
+                &fname,
+                pattern.as_deref(),
+                needle.as_deref(),
+                &mut matches,
+            );
+        }
+        let mut seen = 0usize;
+        let mut too_many_files = false;
+        let mut stack = if base.is_dir() {
+            vec![base.clone()]
+        } else {
+            Vec::new()
+        };
         while let Some(dir) = stack.pop() {
             let Ok(rd) = fs::read_dir(&dir) else { continue };
             let mut entries: Vec<_> = rd.filter_map(Result::ok).collect();
@@ -572,31 +591,22 @@ impl Sandbox {
                     continue;
                 }
                 seen += 1;
-                if seen > MAX_SEARCH_FILES || matches.len() >= MAX_SEARCH_MATCHES {
+                if seen > MAX_SEARCH_FILES {
+                    too_many_files = true;
+                    break;
+                }
+                if search_one(
+                    &p,
+                    &fname,
+                    pattern.as_deref(),
+                    needle.as_deref(),
+                    &mut matches,
+                ) {
                     cut = true;
                     break;
                 }
-                if let Some(pat) = &pattern
-                    && !wildcard(pat, &fname.to_lowercase())
-                {
-                    continue;
-                }
-                match &needle {
-                    None => matches.push(display_path(&p)),
-                    Some(n) => {
-                        for (no, line) in text_lines(&p) {
-                            if line.to_lowercase().contains(n.as_str()) {
-                                let shown: String = line.trim().chars().take(200).collect();
-                                matches.push(format!("{}:{no}: {shown}", display_path(&p)));
-                                if matches.len() >= MAX_SEARCH_MATCHES {
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                }
             }
-            if cut {
+            if cut || too_many_files {
                 break;
             }
         }
@@ -612,10 +622,53 @@ impl Sandbox {
             )
         };
         if cut {
-            out.push_str("\n[The search stopped early; narrow it with \"path\" or \"name\".]");
+            out.push_str(&format!(
+                "\n[The search stopped early: there are more matches than the {MAX_SEARCH_MATCHES} \
+                 shown. Narrow it with \"path\", \"name\" or a longer \"text\".]"
+            ));
+        }
+        if too_many_files {
+            out.push_str(&format!(
+                "\n[The search stopped early after {MAX_SEARCH_FILES} files. Narrow it with \
+                 \"path\" or \"name\".]"
+            ));
         }
         Ok(out)
     }
+}
+
+/// Adds `p`'s matches (its path for a name-only search, else its matching lines) to
+/// `matches`. Returns true when a match didn't fit because `matches` is full, so the
+/// search must say it stopped early. Reaching exactly the limit isn't a cut.
+fn search_one(
+    p: &Path,
+    fname: &str,
+    pattern: Option<&str>,
+    needle: Option<&str>,
+    matches: &mut Vec<String>,
+) -> bool {
+    if let Some(pat) = pattern
+        && !wildcard(pat, &fname.to_lowercase())
+    {
+        return false;
+    }
+    let Some(n) = needle else {
+        if matches.len() >= MAX_SEARCH_MATCHES {
+            return true;
+        }
+        matches.push(display_path(p));
+        return false;
+    };
+    for (no, line) in text_lines(p) {
+        if line.to_lowercase().contains(n) {
+            if matches.len() >= MAX_SEARCH_MATCHES {
+                return true;
+            }
+            let shown: String = line.trim().chars().take(200).collect();
+            matches.push(format!("{}:{no}: {shown}", display_path(p)));
+        }
+    }
+    false
 }
 
 /// Resolves the longest existing part of `p` and appends the rest. `..` after the
@@ -796,9 +849,12 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
         FileOp::Search => (
             "Search files",
             "Find files in a shared folder by name (wildcards * and ?) and/or by text they \
-             contain (case-insensitive). Returns paths, and line numbers for text matches.",
+             contain (case-insensitive). Returns paths, and line numbers for text matches. \
+             \"path\" may also be one file, to search inside it. The text is matched as plain \
+             text (no wildcards or regular expressions). At most 200 matches are shown; the \
+             result says when there were more.",
             json!({"type": "object", "properties": {
-                "path": {"type": "string", "description": "Folder to search (default: the first shared folder)."},
+                "path": {"type": "string", "description": "Folder or file to search (default: the first shared folder)."},
                 "name": {"type": "string", "description": "File name or pattern, e.g. *.pdf"},
                 "text": {"type": "string", "description": "Text to find inside files."}
             }}),
@@ -1125,6 +1181,95 @@ mod tests {
         let f2 = run(&s, FileOp::Search, json!({"name": "*.md"})).expect("search");
         assert!(f2.starts_with("1 match") && f2.contains("b.md"), "{f2}");
         assert!(run(&s, FileOp::Search, json!({})).is_err());
+    }
+
+    #[test]
+    fn search_inside_one_file() {
+        let (_t, root, _) = setup();
+        fs::write(root.join("log.txt"), "ok\nERROR one\nok\nerror two\n").expect("log");
+        let s = sandbox(&[&root], false);
+        let f = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "log.txt", "text": "error"}),
+        )
+        .expect("search");
+        assert!(f.starts_with("2 matches"), "{f}");
+        assert!(
+            f.contains("log.txt:2: ERROR one") && f.contains("log.txt:4: error two"),
+            "{f}"
+        );
+        assert!(!f.contains("b.md"), "only that file: {f}");
+        let none = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "log.txt", "text": "absent"}),
+        )
+        .expect("search");
+        assert!(none.starts_with("Nothing found"), "{none}");
+        // A name filter that doesn't fit the file finds nothing; one that fits finds it.
+        let n = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "log.txt", "name": "*.md"}),
+        )
+        .expect("search");
+        assert!(n.starts_with("Nothing found"), "{n}");
+        let n2 = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "log.txt", "name": "*.txt"}),
+        )
+        .expect("search");
+        assert!(n2.starts_with("1 match") && n2.contains("log.txt"), "{n2}");
+    }
+
+    #[test]
+    fn search_says_when_matches_were_left_out() {
+        let (_t, root, _) = setup();
+        let lines = |n: usize| (0..n).map(|i| format!("hit {i}\n")).collect::<String>();
+        let s = sandbox(&[&root], false);
+        // Exactly the limit, in the last (only) file searched: complete, so no note.
+        fs::write(root.join("full.txt"), lines(MAX_SEARCH_MATCHES)).expect("write");
+        let f = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "full.txt", "text": "hit"}),
+        )
+        .expect("search");
+        assert!(
+            f.starts_with(&format!("{MAX_SEARCH_MATCHES} matches")),
+            "{f}"
+        );
+        assert!(!f.contains("stopped early"), "{f}");
+        // One more than the limit in a single file: the note says some were left out.
+        fs::write(root.join("full.txt"), lines(MAX_SEARCH_MATCHES + 1)).expect("write");
+        let f = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "full.txt", "text": "hit"}),
+        )
+        .expect("search");
+        assert!(
+            f.starts_with(&format!("{MAX_SEARCH_MATCHES} matches")),
+            "{f}"
+        );
+        assert!(f.contains("more matches than the 200 shown"), "{f}");
+        // The same when the overflow is in the last file of a folder walk.
+        let f = run(&s, FileOp::Search, json!({"text": "hit"})).expect("search");
+        assert!(f.contains("stopped early"), "{f}");
+        // Names: the limit exactly is complete, one more is cut.
+        fs::create_dir(root.join("many")).expect("dir");
+        for i in 0..MAX_SEARCH_MATCHES {
+            fs::write(root.join(format!("many/f{i:03}.log")), "").expect("write");
+        }
+        let f = run(&s, FileOp::Search, json!({"path": "many", "name": "*.log"})).expect("search");
+        assert!(!f.contains("stopped early"), "{f}");
+        fs::write(root.join("many/zz.log"), "").expect("write");
+        let f = run(&s, FileOp::Search, json!({"path": "many", "name": "*.log"})).expect("search");
+        assert!(f.contains("stopped early"), "{f}");
+        // The tool description promises 200.
+        assert_eq!(MAX_SEARCH_MATCHES, 200);
     }
 
     #[test]

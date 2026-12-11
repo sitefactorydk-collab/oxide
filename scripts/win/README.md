@@ -42,5 +42,7 @@ Double-click these in File Explorer. Each writes logs to `logs\` (git-ignored), 
 | `phase32.cmd` | Phase 32 (settings reorganised): stops a running dev app, bindings (diff in `phase32-bindings.diff`), checks, commit by file name with `logs\commit-msg-phase32.txt` when green, then starts the app | `phase32-prep*`, `check*`, `commit*`, `dev.log` |
 | `push.cmd` | `git push` in a console, so Git Credential Manager can sign in | (console) |
 | `phase0-finish.cmd` | Re-resolves deps, runs checks, commits Phase 0 when green, starts the app | `deps*`, `check*`, `commit*`, `dev.log` |
+| `search-fix.cmd` | search_files fixes (a file as "path", the "stopped early" note) and the model benchmark kit: removes the agent's `_to_delete` folder, benchmark self-test, checks, commit by file name with `logs\commit-msg-search-fix.txt` when green, then starts the app | `benchmark-selftest*`, `check*`, `commit*`, `dev.log` |
+| `benchmark.cmd` | Model benchmark menu (`benchmark\README.md`): 1 new run (reset), 2 score the run (asks for a name), 3 leaderboard, 4 open the results folder | `benchmark\results\` |
 
 Later phases add a `phaseN.cmd` that does the phase's setup, runs `check.ps1`, commits when green and starts the app.
