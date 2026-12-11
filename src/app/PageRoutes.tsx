@@ -3,6 +3,8 @@ import { AppPage } from "@/features/apps/AppPage";
 import { AppsPage } from "@/features/apps/AppsPage";
 import { BuilderPage } from "@/features/builder/BuilderPage";
 import { ArtifactsPage } from "@/features/artifacts/ArtifactsPage";
+import { BenchmarksPage } from "@/features/benchmarks/BenchmarksPage";
+import { RunDetailsPage } from "@/features/benchmarks/RunDetailsPage";
 import { ChatPage } from "@/features/chat/ChatPage";
 import { RecentsPage } from "@/features/chats/RecentsPage";
 import { HomePage } from "@/features/home/HomePage";
@@ -26,6 +28,8 @@ export function PageRoutes({ location }: { location: string | Partial<Location> 
       { path: "/projects", element: <ProjectsPage /> },
       { path: "/project/:id", element: <ProjectPage /> },
       { path: "/artifacts", element: <ArtifactsPage /> },
+      { path: "/benchmarks", element: <BenchmarksPage /> },
+      { path: "/benchmarks/runs/:id", element: <RunDetailsPage /> },
       { path: "/apps", element: <AppsPage /> },
       { path: "/apps/:id", element: <AppPage /> },
       { path: "/apps/:id/build", element: <BuilderPage /> },

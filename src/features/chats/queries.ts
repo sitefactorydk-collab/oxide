@@ -27,6 +27,7 @@ export const chatKeys = {
   list: () => [...chatKeys.all, "list"] as const,
   messages: (id: string) => [...chatKeys.all, "messages", id] as const,
   search: (q: string) => [...chatKeys.all, "search", q] as const,
+  single: (id: string) => [...chatKeys.all, "one", id] as const,
 };
 
 const NO_CONVERSATIONS: Conversation[] = [];
@@ -40,10 +41,24 @@ export function useConversations() {
   return { ...q, data: q.data ?? NO_CONVERSATIONS };
 }
 
-/** One chat, read from the list (which is always loaded for the sidebar). */
+/**
+ * One chat, read from the list (which is always loaded for the sidebar). A chat the list
+ * leaves out (a benchmark run's, Phase 37) is read on its own.
+ */
 export function useConversation(id: string | undefined) {
   const q = useConversations();
-  return { ...q, conversation: id ? q.data.find((c) => c.id === id) : undefined };
+  const listed = id ? q.data.find((c) => c.id === id) : undefined;
+  const single = useQuery({
+    queryKey: chatKeys.single(id ?? ""),
+    queryFn: () => unwrap(commands.getConversation(id ?? "")),
+    enabled: !!id && !q.isPending && !listed,
+    retry: false,
+  });
+  return {
+    ...q,
+    isPending: q.isPending || (!listed && single.isLoading),
+    conversation: listed ?? (id ? single.data : undefined),
+  };
 }
 
 export function useMessages(conversationId: string) {

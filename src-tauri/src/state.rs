@@ -7,8 +7,9 @@ use oxide_agent::apps::github::GitHub;
 use oxide_agent::bundles::Bundles;
 use oxide_agent::bundles::fetch::HttpFetch;
 use oxide_agent::{
-    AppBuilder, AppRuntime, AttachmentStore, ChatService, ComputerUse, EventSink, Generation,
-    McpTools, ModelRegistry, Reports, Scheduler, SchedulerSink, Skills, Tools, UtilityApps,
+    AppBuilder, AppRuntime, AttachmentStore, Benchmarks, ChatService, ComputerUse, EventSink,
+    Generation, McpTools, ModelRegistry, Reports, Scheduler, SchedulerSink, Skills, Tools,
+    UtilityApps,
 };
 use oxide_bridge::{Bridge, BridgeSink};
 use oxide_mcp::registry::{self, Registry};
@@ -42,6 +43,8 @@ pub struct AppState {
     pub chrome: Bridge,
     /// Scheduled tasks: runs them in new chats while Oxide is open or in the tray.
     pub scheduler: Arc<Scheduler>,
+    /// Benchmark runs (Phase 37), working in `<data dir>/benchmark/workspace`.
+    pub benchmarks: Benchmarks,
     /// Computer use (Windows only for now): `None` where it isn't supported.
     pub computer: Option<ComputerUse>,
     /// The control bar and Oxide's window around computer use.
@@ -268,6 +271,13 @@ impl AppState {
             schedule_sink,
             Arc::new(crate::zone::SystemZone),
         );
+        let benchmarks = Benchmarks::new(
+            store.clone(),
+            chat.clone(),
+            Some(python.clone()),
+            data_dir.join("benchmark"),
+            Arc::new(crate::zone::SystemZone),
+        );
         Ok(Self {
             store,
             secrets,
@@ -282,6 +292,7 @@ impl AppState {
             browser,
             chrome,
             scheduler,
+            benchmarks,
             computer,
             computer_bar,
             dirs: dirs.data_dirs(),

@@ -185,6 +185,20 @@ struct Unattended {
     task_name: String,
     /// How the task's runs handle approvals (Ask, Auto, or run everything).
     approval: oxide_core::ApprovalMode,
+    /// What a benchmark run changes for its replies (Phase 37).
+    limits: RunLimits,
+}
+
+/// Limits for the replies of an unattended chat (a benchmark run, Phase 37), set with
+/// [`ChatService::set_run_limits`]. Settings stay as they are.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RunLimits {
+    /// The most tool steps per reply, instead of Settings → Permissions'.
+    pub max_steps: Option<u32>,
+    /// Only these tools (API names) are offered; no connectors, skills or other tools.
+    pub only_tools: Option<Vec<String>>,
+    /// Don't learn memory items from the chat.
+    pub skip_memory: bool,
 }
 
 /// The window's clock (time zone), for the system prompt.
@@ -209,7 +223,8 @@ pub struct ChatService {
     learned_windows: Mutex<HashMap<String, u32>>,
     /// Chats scheduled tasks are running in, by chat id.
     unattended: Mutex<HashMap<String, Unattended>>,
-    /// Approvals, approved calls starting and replies ending, for the scheduler.
+    /// Approvals, tool calls, approved calls starting and replies ending, for the scheduler
+    /// and benchmark runs.
     signals: broadcast::Sender<ChatStreamEvent>,
     /// Auto marks of calls not logged yet, by tool call id (Phase 23).
     auto_marks: Mutex<HashMap<String, AutoMark>>,
@@ -391,6 +406,8 @@ struct Setup {
     result_cap: usize,
     /// A scheduled task runs without asking (see [`ChatService::set_unattended`]).
     auto_approve: bool,
+    /// The most tool steps this reply may take (Settings, or a benchmark run's own limit).
+    max_steps: u32,
     /// Manual or Auto (Phase 23).
     mode: PermissionMode,
     /// What Auto's safety check sees of the thread: the user's text and the tool calls.
@@ -405,6 +422,49 @@ struct Setup {
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Turns off every tool switch whose tools aren't in `only`, and every connector (a
+/// benchmark run's tools, Phase 37). The tool set is trimmed to `only` afterwards too.
+fn restrict_chat_tools(chat: &mut oxide_core::ChatTools, only: &[String]) {
+    let has = |t: &str| only.iter().any(|o| o == t);
+    let mut off: Vec<String> = Vec::new();
+    for name in [
+        oxide_core::tools::WEB_SEARCH,
+        oxide_core::tools::WEB_FETCH,
+        oxide_core::artifact::ARTIFACT_TOOL,
+        oxide_core::LOAD_SKILL,
+        oxide_core::SAVE_SKILL,
+        oxide_core::REPORT_ISSUE,
+        TASK_LIST,
+        RUN_COMMAND,
+        RUN_PYTHON,
+        SANDBOX_SWITCH,
+        BROWSER_SWITCH,
+        CHROME_SWITCH,
+        COMPUTER_SWITCH,
+        GENERATION_SWITCH,
+    ] {
+        if !has(name) {
+            off.push(name.to_owned());
+        }
+    }
+    let file_ops: Vec<&str> = FileOp::ALL.iter().map(|op| op.name()).collect();
+    if file_ops.iter().any(|op| has(op)) {
+        off.extend(
+            file_ops
+                .iter()
+                .filter(|op| !has(op))
+                .map(|op| (*op).to_owned()),
+        );
+    } else {
+        off.push(FILES_SWITCH.to_owned());
+    }
+    for name in off {
+        if !chat.disabled_builtins.contains(&name) {
+            chat.disabled_builtins.push(name);
+        }
+    }
 }
 
 impl ChatService {
@@ -465,8 +525,28 @@ impl ChatService {
             Unattended {
                 task_name: task_name.to_owned(),
                 approval,
+                limits: RunLimits::default(),
             },
         );
+    }
+
+    /// Sets limits for an unattended chat's replies (see [`RunLimits`]). Returns `false`
+    /// when the chat isn't unattended (set that first).
+    pub fn set_run_limits(&self, conversation_id: &str, limits: RunLimits) -> bool {
+        match lock(&self.unattended).get_mut(conversation_id) {
+            Some(u) => {
+                u.limits = limits;
+                true
+            }
+            None => false,
+        }
+    }
+
+    fn run_limits(&self, conversation_id: &str) -> RunLimits {
+        lock(&self.unattended)
+            .get(conversation_id)
+            .map(|u| u.limits.clone())
+            .unwrap_or_default()
     }
 
     /// A chat's permission mode: the one picked for it, else the default from Settings →
@@ -976,6 +1056,7 @@ impl ChatService {
             && matches!(
                 event.event,
                 StreamEvent::ToolApproval { .. }
+                    | StreamEvent::ToolCall { .. }
                     | StreamEvent::ToolRunning { .. }
                     | StreamEvent::Done { .. }
                     | StreamEvent::Failed { .. }
@@ -1168,6 +1249,7 @@ impl ChatService {
                     && thread.iter().filter(|m| m.role == Role::User).count() == 1;
                 // A scheduled run's chat keeps the task's name (asked before the run ends).
                 let scheduled = self.is_unattended(&cid);
+                let skip_memory = self.run_limits(&cid).skip_memory;
                 let note = self.finish(
                     &cid,
                     StreamEvent::Done {
@@ -1187,6 +1269,7 @@ impl ChatService {
                 }
                 if stop_reason == StopReason::EndTurn
                     && builder_app.is_none()
+                    && !skip_memory
                     && let (Some(user), Some(reply)) = (thread.last(), saved.as_ref())
                 {
                     self.learn_memory(&cid, user, reply).await;
@@ -1254,7 +1337,13 @@ impl ChatService {
             (None, _) => ModelCapabilities::default(),
         };
         let settings = self.store.app_settings().await?;
-        let chat_tools = self.store.chat_tools(&conversation.id).await?;
+        let mut chat_tools = self.store.chat_tools(&conversation.id).await?;
+        // A benchmark run (Phase 37) offers only its own tools: the switches of everything else
+        // are off, so nothing else is even set up.
+        let limits = self.run_limits(&conversation.id);
+        if let Some(only) = &limits.only_tools {
+            restrict_chat_tools(&mut chat_tools, only);
+        }
         let mut tool_set = if caps.tools {
             self.tools
                 .tool_set(&chat_tools, &settings, config.kind)
@@ -1463,7 +1552,17 @@ impl ChatService {
                 }
             }
         }
-        let memory = if settings.memory.enabled {
+        if let Some(only) = &limits.only_tools {
+            tool_set.entries.retain(|e| only.contains(&e.api_name));
+            if !only.iter().any(|t| t == oxide_core::tools::WEB_SEARCH) {
+                tool_set.server_tools.clear();
+            }
+            if !only.iter().any(|t| t == oxide_core::LOAD_SKILL) {
+                tool_set.skills.clear();
+                tool_set.always_skills.clear();
+            }
+        }
+        let memory = if settings.memory.enabled && !limits.skip_memory {
             let items = self
                 .store
                 .memory_for(conversation.project_id.as_deref())
@@ -1556,6 +1655,7 @@ impl ChatService {
                 .await?
                 .unwrap_or(settings.tools.default_mode),
         };
+        let max_steps = limits.max_steps.unwrap_or(settings.tools.max_steps);
         let server_clearing = config.kind == ProviderKind::Anthropic
             && settings.context.compaction
             && settings.context.anthropic_clearing
@@ -1582,6 +1682,7 @@ impl ChatService {
             auto_approve: unattended
                 .as_ref()
                 .is_some_and(|u| u.approval == oxide_core::ApprovalMode::AllowAll),
+            max_steps,
             mode,
             check_lines: Vec::new(),
             computer_native,
@@ -1673,7 +1774,7 @@ impl ChatService {
             nudge: None,
             continued: false,
         };
-        let max_steps = setup.settings.tools.max_steps;
+        let max_steps = setup.max_steps;
         let mut steps = 0u32;
         let mut force = false;
         loop {

@@ -2,6 +2,7 @@ import { matchPath, useLocation, useNavigate } from "react-router";
 import { useEffect } from "react";
 import { commands } from "@/bindings";
 import { Toaster } from "@/components/ui/Toaster";
+import { useBenchmarkEvents } from "@/features/benchmarks/queries";
 import { useBrowserEvents } from "@/features/browser/queries";
 import { useChromeEvents } from "@/features/chrome/queries";
 import { useUpdateEvents } from "@/features/data/queries";
@@ -50,6 +51,7 @@ export function AppLayout() {
   useBrowserEvents();
   useChromeEvents();
   useScheduleEvents();
+  useBenchmarkEvents();
   useUpdateEvents();
   useDesktopActions();
   useDocumentLanguage();

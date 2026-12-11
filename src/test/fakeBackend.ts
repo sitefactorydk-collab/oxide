@@ -40,6 +40,7 @@ import type {
   ChromeStatus,
   ComputerChanged,
   ScheduleChange,
+  BenchmarkChange,
   TaskList,
   ToolApprovalRequest,
   ToolUsage,
@@ -56,6 +57,7 @@ import type {
 } from "@/bindings";
 import type { commands as RealCommands, events as RealEvents } from "@/bindings";
 import { fakeAppCommands, fakeBuilderCommands, setBuilderHooks } from "./fakeApps";
+import { fakeBenchmarkCommands, resetFakeBenchmarks, setBenchmarkEmitter } from "./fakeBenchmarks";
 import { fakeBrowserCommands, resetFakeBrowser, setBrowserEmitters } from "./fakeBrowser";
 import {
   configureFakeChrome,
@@ -382,6 +384,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
   resetFakeChrome();
   resetFakeComputer();
   resetFakeSchedule();
+  resetFakeBenchmarks();
   resetFakeData();
   resetFakeInsights();
   resetFakeGeneration();
@@ -489,6 +492,8 @@ const chromeChanged = fakeEvent<ChromeStatus>("chrome-changed");
 setChromeEmitter((s) => void chromeChanged.emit(s));
 const scheduleChanged = fakeEvent<ScheduleChange>("schedule-changed");
 setScheduleEmitter((c) => void scheduleChanged.emit(c));
+const benchmarkChanged = fakeEvent<BenchmarkChange>("benchmark-changed");
+setBenchmarkEmitter((c) => void benchmarkChanged.emit(c));
 const computerChanged = fakeEvent<ComputerChanged>("computer-changed");
 setComputerEmitter((c) => void computerChanged.emit(c));
 const updateChanged = fakeEvent<UpdateStatus>("update-changed");
@@ -534,12 +539,20 @@ export const fakeEvents = {
   browserLive,
   chromeChanged,
   scheduleChanged,
+  benchmarkChanged,
   computerChanged,
   updateChanged,
   appCallEvent,
   appDraftChanged,
   appPreviewRequest,
 } as unknown as typeof RealEvents;
+
+/** A chat the chat list leaves out (a benchmark run's, Phase 37), with its messages. */
+export function seedHiddenChat(c: Conversation, messages: Message[] = []): void {
+  state.conversations.push(c);
+  state.messages.push(...messages);
+  builderChats.add(c.id);
+}
 
 /** Sets a chat's task list, as the `task_list` tool would, and sends the event. */
 export function setTaskList(conversationId: string, items: TaskList["items"]): void {
@@ -1160,6 +1173,7 @@ export const fakeCommands: typeof RealCommands = {
   ...fakeAppCommands,
   ...fakeBuilderCommands,
   ...fakeScheduleCommands,
+  ...fakeBenchmarkCommands,
   // Built from the other fakes when called (fakeCommands exists by then).
   ...fakePluginCommands(() => fakeCommands),
   ...fakeCatalogueCommands,

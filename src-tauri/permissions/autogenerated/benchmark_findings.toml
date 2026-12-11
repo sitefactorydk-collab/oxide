@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-benchmark-findings"
+description = "Enables the benchmark_findings command without any pre-configured scope."
+commands.allow = ["benchmark_findings"]
+
+[[permission]]
+identifier = "deny-benchmark-findings"
+description = "Denies the benchmark_findings command without any pre-configured scope."
+commands.deny = ["benchmark_findings"]

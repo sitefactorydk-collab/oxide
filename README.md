@@ -124,6 +124,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - A browser agent (Browser-Use) and a Chrome extension that lets Oxide act in your own browser. The tabs Oxide opens close when its reply ends (Settings → Capabilities → Chrome); your own tabs stay. Cookie and consent banners are hidden while Oxide works in a page (add your own rules in the extension's popup), and a link it can't click is opened by its address.
 - Computer use: screenshots, mouse and keyboard, with a visible stop bar and Ctrl+Alt+Esc. Windows only for now.
 - Scheduled tasks that run while Oxide sits in the tray.
+- **Benchmarks:** pick a model and press Start. It works through 15 tasks with known answers on its own (files, a CSV, a long log, a puzzle, a web page, an email with a prompt injection), and Oxide scores what it actually left behind: accuracy, speed and reliability, on a leaderboard, with a list of possible bugs in Oxide itself that the runs turned up.
 
 **Permission modes**
 - **Manual:** Oxide asks before tools that change things.
@@ -213,6 +214,7 @@ npm test
 | `python/` | The browser agent (Browser-Use as an MCP server) |
 | `extension/` | Chrome extension (MV3) |
 | `utility-apps/` | The built-in Utility Apps |
+| `benchmark/` | The benchmark kit: its tasks and test files (built into Oxide) and the command-line scorer |
 
 ## Report a bug or request a feature
 

@@ -7,6 +7,7 @@
 mod app_builder;
 mod apps;
 mod artifacts;
+mod benchmarks;
 mod chat_tools;
 mod compactions;
 mod conversations;
@@ -36,6 +37,7 @@ use sqlx::SqlitePool;
 use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, SqliteSynchronous};
 
 pub use artifacts::NewArtifactVersion;
+pub use benchmarks::{PROJECT_KIND_BENCHMARK, PROJECT_KIND_USER};
 pub use dump::TableDump;
 pub use grants::GrantScope;
 pub use knowledge::{CHUNK_CHARS, MAX_FILE_CHARS, NewKnowledgeFile, any_word_query, chunk_text};

@@ -5,6 +5,7 @@ use std::collections::hash_map::Entry;
 
 use oxide_core::{Conversation, SearchHit};
 
+use crate::benchmarks::NOT_HIDDEN_PROJECT;
 use crate::conversations::{CONVERSATION_COLUMNS, ConversationRow};
 use crate::{Result, Store};
 
@@ -100,7 +101,8 @@ impl Store {
         let placeholders = vec!["?"; ids.len()].join(", ");
         let sql = format!(
             "SELECT {CONVERSATION_COLUMNS} FROM conversations WHERE id IN ({placeholders})
-             AND id NOT IN (SELECT conversation_id FROM app_builder_chats)"
+             AND id NOT IN (SELECT conversation_id FROM app_builder_chats)
+             AND {NOT_HIDDEN_PROJECT}"
         );
         let mut query = sqlx::query_as::<_, ConversationRow>(&sql);
         for id in ids {

@@ -9,6 +9,7 @@ export const da: Catalog = {
   "nav.projects": "Projekter",
   "nav.apps": "Værktøjsapps",
   "nav.artifacts": "Artefakter",
+  "nav.benchmarks": "Benchmarks",
   "nav.scheduled": "Planlagt",
   "nav.plugins": "Plugins",
   "nav.pinned": "Fastgjort",

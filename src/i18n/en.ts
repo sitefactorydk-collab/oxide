@@ -12,6 +12,7 @@ export const en = {
   "nav.projects": "Projects",
   "nav.apps": "Utility Apps",
   "nav.artifacts": "Artifacts",
+  "nav.benchmarks": "Benchmarks",
   "nav.scheduled": "Scheduled",
   "nav.plugins": "Plugins",
   "nav.pinned": "Pinned",

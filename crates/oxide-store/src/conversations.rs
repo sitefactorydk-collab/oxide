@@ -3,6 +3,7 @@
 use oxide_core::conversation::{clean_title, title_from_text};
 use oxide_core::{ContentBlock, Conversation, Message, Role, StartConversation};
 
+use crate::benchmarks::NOT_HIDDEN_PROJECT;
 use crate::messages::insert_message;
 use crate::{Result, Store, StoreError, new_id, now_ms};
 
@@ -41,11 +42,13 @@ const NOT_FOUND: StoreError = StoreError::NotFound {
 };
 
 impl Store {
-    /// All chats, most recently updated first (not the Utility App builders' chats).
+    /// All chats, most recently updated first (not the Utility App builders' chats, nor the
+    /// chats of Oxide's hidden projects, such as benchmark runs).
     pub async fn list_conversations(&self) -> Result<Vec<Conversation>> {
         let rows: Vec<ConversationRow> = sqlx::query_as(&format!(
             "SELECT {CONVERSATION_COLUMNS} FROM conversations
              WHERE id NOT IN (SELECT conversation_id FROM app_builder_chats)
+             AND {NOT_HIDDEN_PROJECT}
              ORDER BY updated_at DESC, seq DESC"
         ))
         .fetch_all(&self.pool)

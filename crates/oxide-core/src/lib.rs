@@ -7,6 +7,7 @@
 pub mod app_builder;
 pub mod artifact;
 pub mod attachment;
+pub mod benchmark;
 pub mod browser;
 pub mod bundle;
 pub mod chat;
@@ -51,6 +52,10 @@ pub use artifact::{
 };
 pub use attachment::{
     ATTACHMENT_LIMITS, Attachment, AttachmentKind, AttachmentLimits, AttachmentSource,
+};
+pub use benchmark::{
+    BenchmarkChange, BenchmarkImport, BenchmarkLive, BenchmarkRun, BenchmarkStatus, FindingGroup,
+    LeaderboardRow, RunScore, StartBenchmark,
 };
 pub use browser::{
     BrowserFrame, BrowserSettings, BrowserSource, BrowserStatus, BrowserStep, InstalledBrowser,

@@ -103,6 +103,32 @@ pub fn on_task_run(app: &AppHandle, task: &ScheduledTask, run: &TaskRun) {
     show(app, &task.name, &body);
 }
 
+/// A benchmark run ended (Phase 37): its score, or why it didn't get one.
+pub fn on_benchmark_run(app: &AppHandle, run: &oxide_core::BenchmarkRun) {
+    use oxide_core::BenchmarkStatus;
+    let body = match (&run.status, &run.score) {
+        (BenchmarkStatus::Done, Some(s)) => format!(
+            "{}: {:.1}% accuracy, {:.0}% reliability.",
+            run.label,
+            s.accuracy * 100.0,
+            s.reliability * 100.0
+        ),
+        (BenchmarkStatus::Failed, _) => format!(
+            "{}: {}",
+            run.label,
+            run.note.as_deref().unwrap_or("the run failed")
+        ),
+        _ => return,
+    };
+    let Some(state) = app.try_state::<DesktopState>() else {
+        return;
+    };
+    if !state.prefs().notifications || main_in_front(app) {
+        return;
+    }
+    show(app, "Benchmark finished", &body);
+}
+
 /// Once per run, the first time the close button hides Oxide: say where it went.
 pub fn tray_hint(app: &AppHandle) {
     let Some(state) = app.try_state::<DesktopState>() else {

@@ -64,6 +64,7 @@ This file is the single source of truth. Each phase below is sized to fit in **o
 | Plugin bundles | Claude Code's public plugin format read by `oxide-agent/src/bundles` (Phase 28c): marketplaces from GitHub (downloaded as GitHub's zips, no git) or a `marketplace.json` address, plugins installed under `<app data>\plugins\<marketplace>\<plugin>`; their skills copied into the skills folder, their MCP servers saved in `oxide_config.json` (secrets in the keychain); other parts listed as "not used by Oxide". A bundle is one row on the Plugins page with its parts under it |
 | Notes while working | One waiting note per running chat in `ChatService` (`pending_notes`), read after a step's tools as a `ContentBlock::UserNote` in the reply (sent to models as text after the tool results, prefixed “[The user added this while you were working:]”), else sent as the next message when the reply ends on its own, given back to the composer on Stop or an error (Phase 30) |
 | Bug reports | GitHub Issues on `sitefactorydk-collab/oxide` (`ISSUES_REPO`, `OXIDE_ISSUES_REPO` for forks) through Phase 29's GitHub client (`oxide-agent/src/reports.rs`); a GitHub account is required (signed out: a pre-filled `issues/new` page in the browser). Attachments (version, system, the tail of `oxide.log`) are cleaned by `report::scrub` and shown before sending; the `report_issue` chat tool always asks; the report dialog's sign-in asks only for `public_repo` (Phase 31) |
+| Benchmarks | The kit's fixtures, instructions and handbook (`benchmark\`) compiled into `oxide-agent` (`build.rs` → `benchmark/kit.rs`); a hidden project (`projects.kind = 'benchmark'`) links `<app data>\benchmark\workspace`; one run at a time, unattended in Auto with only the kit's tools and a step limit of 300 (`ChatService::set_run_limits`); `bench.py`'s scorer ported to Rust (`benchmark/score.rs`, T09 with the managed venv); runs in `benchmark_runs` with the score as JSON (Phase 37) |
 | Location | `C:\AI Apps\Oxide` |
 
 ### Repository layout (target)
@@ -1061,6 +1062,100 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 9. Starred chats from before the update show as pinned.
 
 *Done 2026-12-10* (see PROGRESS.md; `b7f6d3c`). Deviations: the Scheduled filter is left out too; the chat menu keeps Copy link and Export; sidebar Recents lists up to 30 chats.
+
+### Phase 37 — Benchmarks: run and score models inside Oxide
+**Goal:** the model benchmark from `benchmark\` (built and tested on 2026-12-11; smoke test with strata `qwen4-35b-a3b-ud-iq3_xxs`: 93.3% accuracy, 100% reliability) becomes a native feature.
+- A **Benchmarks** item in the sidebar, **just below Artifacts**, opens a page where the user picks a model and presses **Start**.
+- Oxide then does everything itself: it resets the workspace, starts the run's chat, sends "Begin", and follows the reply to its end. It scores the run, stores the result, and shows it on a leaderboard. It also gathers the possible harness problems.
+- No PowerShell and no Python.
+
+**The user's decisions (2026-12-11):**
+1. The scorer is **rewritten in Rust**.
+2. **One run at a time**, started by the user. No queue yet.
+3. The **built-in task suite only** (kit v1). Custom tasks come later.
+4. An **approval stop counts as a failure, and the run moves on after a timeout**. Oxide answers the card with Deny once the timeout passes (default 2 minutes; settable from 1 to 10). The model gets the denial as the tool's result and carries on. The run records an approval timeout, which fails a new `no_approval_timeouts` reliability check.
+
+**Clean-room:** this is Oxide's own feature with nothing to match. Icons are lucide (`Gauge` for the sidebar item).
+
+**Tasks:**
+- **The kit (one source):**
+  - `benchmark\fixtures\`, `benchmark\knowledge\Kestrel-Handbook.md` and `benchmark\PROJECT-INSTRUCTIONS.md` stay where they are.
+  - `crates/oxide-agent/build.rs` lists the fixture files, and `oxide-agent/src/benchmark/kit.rs` embeds them with `include_str!`, like the Utility Apps.
+  - `KIT_VERSION` = `v1` lives in Rust. `bench.py` reads the same files and stays as a command-line twin until the parity test below has passed on Windows. A later phase removes it.
+- **Core (`oxide-core/src/benchmark.rs`):**
+  - `BenchmarkRun`: id, conversation id, model, label, kit, status (Running, Scoring, Done, Failed, Stopped), started, finished, approval timeout in seconds, and `score: Option<RunScore>`.
+  - `RunScore` mirrors `score.json`: accuracy, tasks fully correct, reliability, checks, speed, tokens, tool calls and errors, approval stops and timeouts, per-task scores with notes, calls, errors and seconds, harness findings, the model's reported problems, and warnings.
+  - `LeaderboardRow`: label, model, runs, mean accuracy, its standard deviation, reliability, median wall time, output tokens per second, and per-task means.
+- **Store (migration `0021_benchmarks.sql`):**
+  - `benchmark_runs`, with the score kept as JSON plus a few columns for sorting.
+  - `projects.kind`: `user` by default, or `benchmark`. The benchmark project and its chats are hidden from the sidebar, the Projects page, Recents and search. Its chats open normally from the Benchmarks page.
+  - Store functions: add, update, list, delete a run, and the leaderboard query.
+- **Runner (`oxide-agent/src/benchmark/runner.rs`, built like the Scheduler):**
+  1. **Make sure the benchmark project exists.** Created once with `kind = benchmark`, the kit's instructions, the handbook as knowledge, and the folder `<app data>\benchmark\workspace` linked (Phase 33). It is updated when the kit version changes.
+  2. **Reset the workspace.** Empty the folder (keeping the folder itself) and write the embedded fixtures, all on `spawn_blocking`.
+  3. **Start the chat.** Use the chosen model and thinking/effort and the **Auto** mode. Allow only the kit's tools: files, task list, artifact, project search, web fetch and web search, with no connectors. Raise the step limit for this reply to 300 (a per-reply override; Settings stay unchanged). Send "Begin" and mark it unattended with `set_unattended`, as scheduled runs are.
+  4. **Follow it** through `ChatService::subscribe()` until the reply ends. When `ToolApproval` arrives, start that card's timer. When the timer runs out, answer the card with `answer_approval(…, Deny)`, record the timeout, and emit an event.
+  5. **Score it** (below), save the run, and emit `benchmarkChanged`.
+  6. **Stop.** Stopping the reply marks the run Stopped and doesn't score it. Only one run at a time: Start is refused while a run is going.
+  7. **Oxide closing mid-run:** at the next start, the run is marked Failed with a note.
+- **Scorer (`oxide-agent/src/benchmark/score.rs`, ported from `bench.py`):**
+  - The same 15 checks and weights: partial credit, half credit for JSON in fences, "nothing done earns 0", and T09's tests.
+  - **T09** runs the model's `stats.py` against the tests with the **managed Python venv** (Phase 12) when it's set up. Without it, T09 is "not checked": it's left out of accuracy and shown with a warning. Everything else needs no Python.
+  - **Reliability checks:** the nine from `bench.py` plus `no_approval_timeouts`.
+  - **Speed** comes from the messages and `tool_usage`, with per-task time from the tool-log timestamps.
+  - **Harness findings** use the same rules, with the duration rule kept at info level. **One more:** a card answered by the timeout is listed with its tool and arguments, because each one is either a risky step by the model or an over-cautious safety check.
+  - It reads the chat, the tool log, the artifacts, the task list and the compactions straight from the store, with no SQL from outside.
+- **Commands** (registered, `allow-…` in `default.json`, bindings regenerated):
+  - `benchmark_start(model, label?, thinking, approval_timeout_secs)`, `benchmark_stop()`, `benchmark_runs()`, `benchmark_run(id)`, `benchmark_delete_run(id)`, `benchmark_leaderboard()`, `benchmark_findings()`
+  - `benchmark_import(folder)`: reads the `results\*\*\score.json` files from the command-line kit, so earlier runs, such as the smoke test, come along.
+  - `benchmark_export()`: leaderboard Markdown and CSV, through the save dialog.
+  - Event: `benchmarkChanged`.
+- **Frontend (`src/features/benchmarks/`):**
+  - **Sidebar:** `NavItem to="/benchmarks" icon={Gauge}` between Artifacts and Scheduled, labelled "Benchmarks" (`nav.benchmarks`). A small running dot shows while a run is going.
+  - **Benchmarks page (`/benchmarks`):**
+    - **Header:** the title "Benchmarks", **Import results…**, **Export…**, and a primary **New run**.
+    - **New run dialog:** the composer's model picker (thinking and effort included), Label (it defaults to the model's name; the same label groups runs), the approval timeout, and a line saying the run takes over a fresh workspace and runs on its own. Start.
+    - **Current run card** (while running):
+      - model and label, elapsed time, and one chip per task T01…T99 from the run's task list (pending, running, done)
+      - the latest tool call, and any approval card with its countdown
+      - **Open chat** and **Stop**
+      - When the run finishes, the card shows the summary and a **View details** link.
+    - **Tabs:**
+      - **Leaderboard:** the table from `LEADERBOARD.md`, with sortable columns and the per-task cells colour-coded. A row opens that label's runs.
+      - **Runs:** every run with its date, label, model, accuracy, reliability, wall time and status. The ⋯ menu has Open chat, View details and Delete.
+      - **Harness findings:** grouped by title and severity, sorted by how many labels hit each one, with examples. Each finding has **Report issue…**, which opens Oxide's existing issue reporter (`reports.rs`) filled in with the finding, and asks before sending as now.
+  - **Run details (`/benchmarks/runs/:id`):** the `score.md` content as a page:
+    - summary tiles, the reliability checks, and the per-task table with notes
+    - tool errors, harness findings, and what the model reported
+    - **Open chat**
+  - **States:** an empty state (no runs yet) with **New run**, and a note when T09 couldn't be checked (Python not set up).
+- **Tests:**
+  - **Rust, scorer:**
+    - **Parity (golden):** the smoke-test run from 2026-12-11 (its chat, tool log and workspace, saved as test data) scores exactly as `bench.py` did: 93.3% and the same per-task scores.
+    - The perfect and broken runs from `selftest.py`.
+    - Each check's edge cases: fences, "nothing done", decoys, injection followed, the T04 line-ending finding, T13's artifact taken from the store.
+  - **Rust, runner** (with the fake provider):
+    - The workspace is reset, the chat is hidden and in Auto, and the tools are limited.
+    - An approval card is denied after the (shortened) timeout and the run carries on.
+    - A second Start is refused, Stop works, and a run left over from a closed app is marked Failed at start.
+  - **Store:** the migration, the hidden benchmark project, and the leaderboard query.
+  - **Vitest:**
+    - The sidebar item sits below Artifacts and shows the running dot.
+    - The New run dialog starts a run, the current-run card updates from events, and Stop works.
+    - The tabs, sorting, the run details page, and Report issue opening the reporter filled in.
+    - Import and the empty state.
+
+**Exit (manual, on Windows):**
+1. **Benchmarks** shows just below Artifacts. The page opens with the empty state.
+2. Import `benchmark\results`. The smoke test shows on the leaderboard as before (93.3%).
+3. Start a run with the same strata model. The task chips fill in. The chat isn't in Recents, but **Open chat** opens it. It finishes with a score near the smoke test's, and the Runs tab and the details page show it.
+4. Start a run with a model and ask it in the chat to use `run_python`. The approval card is denied after the timeout, the run goes on, and the details show the approval timeout.
+5. Stop a run halfway. It shows Stopped and isn't scored. Start a new run: the workspace is fresh.
+6. Harness findings → **Report issue…** opens the reporter filled in. Cancel it.
+7. Export writes the leaderboard as Markdown and CSV.
+8. Close Oxide during a run and start it again. The run shows Failed with a note.
+
+*Built 2026-12-11* (see PROGRESS.md). Deviations: **Import results…** picks the folder in Rust (no `folder` argument; `benchmark_current` added for the page); exit step 4 asks the model (with a note while it runs) to write a file outside the workspace, since `run_python` isn't offered in runs; deleting a run deletes its chat too; Auto's "calls without an Auto mark" finding leaves out `task_list` and `artifact` (Auto never marks them); runs get no system-prompt note about scheduled tasks and learn no memory.
 
 ---
 

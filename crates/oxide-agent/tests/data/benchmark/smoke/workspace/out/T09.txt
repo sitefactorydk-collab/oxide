@@ -1,0 +1,2 @@
+median: use sorted() so the input list isn't modified, and average the two middle values when the count is even
+variance: divide by n (population variance) instead of n - 1

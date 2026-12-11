@@ -29,6 +29,8 @@ url = "2"
 # Plugin bundles: checksums of downloaded zips and plugin folders (Phase 28c).
 sha2 = "0.10"
 uuid.workspace = true
+# The benchmark scorer reads artifacts' HTML tables and reports (Phase 37).
+regex = "1"
 
 [dev-dependencies]
 tempfile.workspace = true

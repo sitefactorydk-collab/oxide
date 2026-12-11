@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-benchmark-runs"
+description = "Enables the benchmark_runs command without any pre-configured scope."
+commands.allow = ["benchmark_runs"]
+
+[[permission]]
+identifier = "deny-benchmark-runs"
+description = "Denies the benchmark_runs command without any pre-configured scope."
+commands.deny = ["benchmark_runs"]

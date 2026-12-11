@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-benchmark-stop"
+description = "Enables the benchmark_stop command without any pre-configured scope."
+commands.allow = ["benchmark_stop"]
+
+[[permission]]
+identifier = "deny-benchmark-stop"
+description = "Denies the benchmark_stop command without any pre-configured scope."
+commands.deny = ["benchmark_stop"]

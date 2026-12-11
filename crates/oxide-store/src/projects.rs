@@ -45,10 +45,11 @@ fn clean_name(name: &str) -> Result<String> {
 }
 
 impl Store {
-    /// All projects, most recently updated first.
+    /// The user's projects, most recently updated first (not Oxide's own hidden ones, such
+    /// as the benchmark project).
     pub async fn list_projects(&self) -> Result<Vec<Project>> {
         let rows: Vec<ProjectRow> = sqlx::query_as(&format!(
-            "SELECT {COLUMNS} FROM projects ORDER BY updated_at DESC, name"
+            "SELECT {COLUMNS} FROM projects WHERE kind = 'user' ORDER BY updated_at DESC, name"
         ))
         .fetch_all(&self.pool)
         .await?;

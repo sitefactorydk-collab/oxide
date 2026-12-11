@@ -63,6 +63,11 @@ pub struct ChromeChanged(pub oxide_core::ChromeStatus);
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
 pub struct ScheduleChanged(pub oxide_core::ScheduleChange);
 
+/// A benchmark run changed, was deleted, or the run going now moved on
+/// (`events.benchmarkChanged`, Phase 37).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+pub struct BenchmarkChanged(pub oxide_core::BenchmarkChange);
+
 /// What chats controlling the computer do now (`events.computerChanged`), for the control
 /// bar and the main window. `chats` is empty when none does.
 #[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
@@ -204,6 +209,29 @@ impl oxide_agent::SchedulerSink for TauriScheduleSink {
 
     fn run_event(&self, task: &oxide_core::ScheduledTask, run: &oxide_core::TaskRun) {
         crate::desktop::notify::on_task_run(&self.app, task, run);
+    }
+}
+
+/// Forwards benchmark runs' changes to every window and notifies when a run ends.
+pub struct TauriBenchmarkSink {
+    app: AppHandle,
+}
+
+impl TauriBenchmarkSink {
+    pub fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl oxide_agent::BenchmarkSink for TauriBenchmarkSink {
+    fn changed(&self, change: oxide_core::BenchmarkChange) {
+        if let Err(e) = BenchmarkChanged(change).emit(&self.app) {
+            tracing::warn!("couldn't send a benchmark update: {e}");
+        }
+    }
+
+    fn finished(&self, run: &oxide_core::BenchmarkRun) {
+        crate::desktop::notify::on_benchmark_run(&self.app, run);
     }
 }
 

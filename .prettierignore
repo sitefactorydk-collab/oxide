@@ -8,3 +8,5 @@ src/bindings
 package-lock.json
 *.md
 docs/samples
+benchmark
+crates/oxide-agent/tests/data

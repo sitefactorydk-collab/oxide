@@ -36,10 +36,10 @@ const BINDINGS_HEADER: &str =
 /// Builds the specta registry of every command and event exposed to the frontend.
 fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
-        apps, artifacts, attachments, browser, builder, bundles, catalogue, chats, chrome,
-        computer, data, desktop, extensions, generation, github, insights, mcp, memory, models,
-        plugins, projects, providers, python, reports, sandbox, schedule, settings, system, tools,
-        updates, workspace,
+        apps, artifacts, attachments, benchmarks, browser, builder, bundles, catalogue, chats,
+        chrome, computer, data, desktop, extensions, generation, github, insights, mcp, memory,
+        models, plugins, projects, providers, python, reports, sandbox, schedule, settings, system,
+        tools, updates, workspace,
     };
     Builder::<tauri::Wry>::new()
         .events(collect_events![
@@ -54,6 +54,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             events::BrowserLive,
             events::ChromeChanged,
             events::ScheduleChanged,
+            events::BenchmarkChanged,
             events::ComputerChanged,
             events::UpdateChanged,
             events::DesktopRequest,
@@ -258,6 +259,17 @@ fn specta_builder() -> Builder<tauri::Wry> {
             chrome::chrome_cancel_pairing,
             chrome::chrome_forget,
             chrome::chrome_open_extension_folder,
+            // Benchmarks (Phase 37)
+            benchmarks::benchmark_start,
+            benchmarks::benchmark_stop,
+            benchmarks::benchmark_current,
+            benchmarks::benchmark_runs,
+            benchmarks::benchmark_run,
+            benchmarks::benchmark_delete_run,
+            benchmarks::benchmark_leaderboard,
+            benchmarks::benchmark_findings,
+            benchmarks::benchmark_import,
+            benchmarks::benchmark_export,
             // Scheduled tasks
             schedule::list_scheduled_tasks,
             schedule::get_scheduled_task,
@@ -534,6 +546,13 @@ pub fn run() -> anyhow::Result<()> {
             let sandboxes = state.sandboxes.clone();
             let browser = state.browser.clone();
             let scheduler = state.scheduler.clone();
+            // Benchmark runs' changes go to the window (Phase 37).
+            state
+                .benchmarks
+                .set_sink(Arc::new(events::TauriBenchmarkSink::new(
+                    app.handle().clone(),
+                )));
+            let benchmarks = state.benchmarks.clone();
             let settings = tauri::async_runtime::block_on(state.store.app_settings())
                 .unwrap_or_else(|e| {
                     tracing::warn!("settings: {e}");
@@ -555,6 +574,8 @@ pub fn run() -> anyhow::Result<()> {
             // Scheduled tasks run from now on (also while Oxide is in the tray); runs missed
             // while it was closed are handled first, as each task says.
             tauri::async_runtime::spawn(async move { scheduler.start() });
+            // A benchmark run Oxide was closed during is marked failed.
+            tauri::async_runtime::spawn(async move { benchmarks.recover().await });
 
             let handle = app.handle().clone();
             desktop::apply_settings(&handle, &settings.desktop);

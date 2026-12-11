@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-benchmark-current"
+description = "Enables the benchmark_current command without any pre-configured scope."
+commands.allow = ["benchmark_current"]
+
+[[permission]]
+identifier = "deny-benchmark-current"
+description = "Denies the benchmark_current command without any pre-configured scope."
+commands.deny = ["benchmark_current"]

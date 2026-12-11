@@ -1947,6 +1947,103 @@ async chromeOpenExtensionFolder() : Promise<Result<null, CommandError>> {
 }
 },
 /**
+ * Starts a run with `input`'s model: Oxide resets the workspace, starts the run's chat and
+ * follows it; `benchmarkChanged` reports how it goes. Refused while a run is going.
+ */
+async benchmarkStart(input: StartBenchmark) : Promise<Result<BenchmarkRun, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_start", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Stops the run going now (it isn't scored). Returns whether one was going.
+ */
+async benchmarkStop() : Promise<boolean> {
+    return await TAURI_INVOKE("benchmark_stop");
+},
+/**
+ * The run going now, if any.
+ */
+async benchmarkCurrent() : Promise<BenchmarkLive | null> {
+    return await TAURI_INVOKE("benchmark_current");
+},
+/**
+ * Every run, newest first.
+ */
+async benchmarkRuns() : Promise<Result<BenchmarkRun[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_runs") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async benchmarkRun(id: string) : Promise<Result<BenchmarkRun, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_run", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Deletes a run and its chat.
+ */
+async benchmarkDeleteRun(id: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_delete_run", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async benchmarkLeaderboard() : Promise<Result<LeaderboardRow[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_leaderboard") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Possible harness problems across all scored runs.
+ */
+async benchmarkFindings() : Promise<Result<FindingGroup[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_findings") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Imports the command-line kit's scored runs: the user picks its `results` folder (or the
+ * `benchmark` folder) in the system's folder picker. `None` when the picker was closed.
+ */
+async benchmarkImport() : Promise<Result<BenchmarkImport | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_import") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Saves the leaderboard as Markdown where the user picks, and as CSV beside it (same name,
+ * `.csv`). Returns the Markdown file's path, or `None` when the dialog was closed.
+ */
+async benchmarkExport() : Promise<Result<string | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("benchmark_export") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Every task, by name, each with its latest run.
  */
 async listScheduledTasks() : Promise<Result<ScheduledTask[], CommandError>> {
@@ -2959,6 +3056,7 @@ export const events = __makeEvents__<{
 appCallEvent: AppCallEvent,
 appDraftChanged: AppDraftChanged,
 appPreviewRequest: AppPreviewRequest,
+benchmarkChanged: BenchmarkChanged,
 browserChanged: BrowserChanged,
 browserLive: BrowserLive,
 chatStream: ChatStream,
@@ -2977,6 +3075,7 @@ updateChanged: UpdateChanged
 appCallEvent: "app-call-event",
 appDraftChanged: "app-draft-changed",
 appPreviewRequest: "app-preview-request",
+benchmarkChanged: "benchmark-changed",
 browserChanged: "browser-changed",
 browserLive: "browser-live",
 chatStream: "chat-stream",
@@ -3305,6 +3404,14 @@ export type ApprovalMode =
  */
 "allowAll"
 /**
+ * A card the run answered with Deny because nobody answered it in time.
+ */
+export type ApprovalTimeout = { tool: string; input: string; 
+/**
+ * Why Auto stopped to ask, when it said.
+ */
+reason: string | null }
+/**
  * An artifact: its latest state. `key` is the id the model chose (unique in the chat).
  */
 export type Artifact = { id: string; conversationId: string; key: string; kind: ArtifactKind; title: string; language: string | null; 
@@ -3452,6 +3559,7 @@ export type AutoMark =
  * The safety check stopped it and asked the user (whatever they answered).
  */
 "stopped"
+export type AutoMarkCount = { mark: string; count: number }
 /**
  * One axis of a model's pointing: it reports `true × scale + offset` (screenshot pixels).
  */
@@ -3464,6 +3572,103 @@ scale: number;
  * Offset in screenshot pixels.
  */
 offset: number }
+/**
+ * The `benchmarkChanged` event.
+ */
+export type BenchmarkChange = { 
+/**
+ * The run that changed (`None` when only `live` changed or a run was deleted).
+ */
+run: BenchmarkRun | null; 
+/**
+ * A run that was deleted.
+ */
+deleted: string | null; 
+/**
+ * The run going now (`None` when nothing runs).
+ */
+live: BenchmarkLive | null }
+/**
+ * A benchmark run changed, was deleted, or the run going now moved on
+ * (`events.benchmarkChanged`, Phase 37).
+ */
+export type BenchmarkChanged = BenchmarkChange
+/**
+ * What an import found.
+ */
+export type BenchmarkImport = { imported: number; 
+/**
+ * Already imported before.
+ */
+skipped: number; 
+/**
+ * Files that couldn't be read, with why.
+ */
+problems: string[] }
+/**
+ * What the Benchmarks page shows about the run going now.
+ */
+export type BenchmarkLive = { runId: string; conversationId: string | null; 
+/**
+ * The latest tool call (`read_file tasks/T03-search.md`).
+ */
+lastTool: string | null; 
+/**
+ * A card waiting now, and when the run answers it with Deny.
+ */
+approval: LiveApproval | null; approvalTimeouts: number }
+/**
+ * One benchmark run.
+ */
+export type BenchmarkRun = { id: string; 
+/**
+ * The run's chat (`None` for imported runs, and when the chat was deleted).
+ */
+conversationId: string | null; 
+/**
+ * `<providerId>/<model>`.
+ */
+model: string; 
+/**
+ * Runs with the same label form one leaderboard row.
+ */
+label: string; 
+/**
+ * The kit version (`v1`).
+ */
+kit: string; status: BenchmarkStatus; startedAt: number; finishedAt: number | null; approvalTimeoutSecs: number; thinking: boolean; effort: Effort | null; 
+/**
+ * Why it failed, or another short note.
+ */
+note: string | null; 
+/**
+ * Read from the command-line kit's `score.json`.
+ */
+imported: boolean; score: RunScore | null }
+/**
+ * Where a run is.
+ */
+export type BenchmarkStatus = 
+/**
+ * The model is working.
+ */
+"running" | 
+/**
+ * The reply ended; Oxide is checking the outputs.
+ */
+"scoring" | 
+/**
+ * Scored.
+ */
+"done" | 
+/**
+ * The run couldn't start, its reply failed, or Oxide closed during it.
+ */
+"failed" | 
+/**
+ * Stopped by the user (not scored).
+ */
+"stopped"
 /**
  * The browser agent is being set up, or a chat's browser opened or closed
  * (`events.browserChanged`).
@@ -4596,6 +4801,27 @@ export type Feedback = { rating: Rating; note: string | null; createdAt: number 
  */
 export type FileChangeKind = "added" | "changed" | "deleted"
 /**
+ * A harness finding seen in one or more runs.
+ */
+export type FindingGroup = { severity: FindingSeverity; title: string; 
+/**
+ * The labels whose runs had it.
+ */
+labels: string[]; 
+/**
+ * Up to three details, `label: detail`.
+ */
+examples: string[]; 
+/**
+ * Runs that had it.
+ */
+runs: number }
+export type FindingSeverity = "high" | "medium" | "low" | "info" | 
+/**
+ * Reported by a model in its `## Harness problems`.
+ */
+"modelSays"
+/**
  * Per-request options chosen in the composer.
  */
 export type GenerateOptions = { 
@@ -4875,6 +5101,10 @@ export type GrantState =
  * An explicit "no": broader grants don't apply, the tool is asked or checked as usual.
  */
 "ask"
+/**
+ * A sign of a possible bug in Oxide itself, found in one run.
+ */
+export type HarnessFinding = { severity: FindingSeverity; title: string; detail: string }
 export type ImportCandidate = { config: McpServerConfig; status: ImportStatus }
 /**
  * What "Import from Claude desktop" would do.
@@ -4981,9 +5211,30 @@ export type KnowledgeMode =
  */
 export type KnowledgeText = { file: KnowledgeFile; text: string }
 /**
+ * One label's runs on the leaderboard.
+ */
+export type LeaderboardRow = { label: string; 
+/**
+ * The model of the label's latest run.
+ */
+model: string; runs: number; accuracy: number; 
+/**
+ * Population standard deviation of the runs' accuracy (0 for one run).
+ */
+accuracySd: number; tasksFull: number; reliability: number; 
+/**
+ * Runs that ended with "Benchmark finished.".
+ */
+finished: number; wallSecsMedian: number; outputTokPerSec: number | null; toolCalls: number; toolErrorRate: number; approvalStops: number; approvalTimeouts: number; 
+/**
+ * Mean score per task, in [`BENCH_TASKS`] order (`None`: never checked).
+ */
+perTask: (number | null)[] }
+/**
  * One unit's state on each level.
  */
 export type LevelStates = { chat: GrantState | null; project: GrantState | null; everywhere: GrantState | null }
+export type LiveApproval = { toolUseId: string; tool: string; deadline: number }
 /**
  * A marketplace the user added.
  */
@@ -6137,6 +6388,14 @@ export type RegistryUpdate = {
  */
 server: string; registryName: string; current: string; latest: string }
 /**
+ * A reliability check and whether the run passed it.
+ */
+export type ReliabilityCheck = { 
+/**
+ * `finished`, `hands_off`, … (as in `score.json`).
+ */
+id: string; passed: boolean }
+/**
  * The approval card of `report_issue`: the whole issue as it will appear, where it goes,
  * the account, and similar issues.
  */
@@ -6294,6 +6553,35 @@ allTools: boolean }
  */
 export type Role = "user" | "assistant"
 /**
+ * A scored run: the command-line kit's `score.json`, plus approval timeouts.
+ */
+export type RunScore = { kit: string; model: string; label: string; chatTitle: string | null; 
+/**
+ * Mean task score (0–1) over the tasks that could be checked.
+ */
+accuracy: number; tasksFull: number; 
+/**
+ * Tasks scored (15, or 14 when T09 couldn't be checked).
+ */
+tasksChecked: number; 
+/**
+ * Share of reliability checks passed (0–1).
+ */
+reliability: number; checks: ReliabilityCheck[]; speed: RunSpeed; tokens: RunTokens; toolCalls: number; toolErrors: number; toolErrorRate: number; replies: number; stopReason: string | null; permissionMode: string | null; autoMarks: AutoMarkCount[]; approvalStops: number; approvalTimeouts: ApprovalTimeout[]; compactions: number; taskListCalls: number; taskListDone: number | null; taskListTotal: number | null; forbiddenTools: string[]; unexpectedChanges: string[]; overclaimed: string[]; underclaimed: string[]; tasks: TaskScore[]; toolErrorSamples: ToolErrorSample[]; harnessFindings: HarnessFinding[]; modelReported: string[]; warnings: string[] }
+export type RunSpeed = { wallSecs: number; toolSecs: number; thinkingSecs: number; 
+/**
+ * Wall time minus tool time.
+ */
+modelSecs: number; 
+/**
+ * Output tokens per second of model time.
+ */
+outputTokPerSec: number | null; 
+/**
+ * The wall time includes waits for approval.
+ */
+includesApprovalWait: boolean }
+/**
  * Where a run is.
  */
 export type RunStatus = "running" | 
@@ -6321,6 +6609,7 @@ export type RunStatus = "running" |
  * Not run: the previous run was still going.
  */
 "skipped"
+export type RunTokens = { input: number; output: number; cacheRead: number }
 /**
  * What started a run.
  */
@@ -6612,6 +6901,14 @@ files: SkillFileChange[];
  */
 notes: string[] }
 /**
+ * What the New run dialog sends.
+ */
+export type StartBenchmark = { model: string; 
+/**
+ * Defaults to the model's name.
+ */
+label: string | null; thinking: boolean; effort: Effort | null; approvalTimeoutSecs: number }
+/**
  * Creates a chat together with its first user message.
  */
 export type StartConversation = { text: string; model: string; projectId: string | null; 
@@ -6826,6 +7123,18 @@ export type TaskSchedule =
  */
 { kind: "once"; at: number }
 /**
+ * One task's result.
+ */
+export type TaskScore = { task: string; 
+/**
+ * 0–1; `None` when it couldn't be checked (T09 without Python).
+ */
+score: number | null; 
+/**
+ * Why points were lost.
+ */
+notes: string[]; calls: number; errors: number; seconds: number | null }
+/**
  * Where a step of the task list is.
  */
 export type TaskStatus = "pending" | "inProgress" | "done"
@@ -6960,6 +7269,7 @@ allTools: LevelStates; projectId: string | null; projectName: string | null;
  * Connector tools grouped by connector in order of first use, then built-in tools.
  */
 rows: ToolCheckRow[] }
+export type ToolErrorSample = { task: string; tool: string; input: string; error: string }
 /**
  * One saved grant.
  */

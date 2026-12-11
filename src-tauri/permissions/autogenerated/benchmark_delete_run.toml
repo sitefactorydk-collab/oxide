@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-benchmark-delete-run"
+description = "Enables the benchmark_delete_run command without any pre-configured scope."
+commands.allow = ["benchmark_delete_run"]
+
+[[permission]]
+identifier = "deny-benchmark-delete-run"
+description = "Denies the benchmark_delete_run command without any pre-configured scope."
+commands.deny = ["benchmark_delete_run"]

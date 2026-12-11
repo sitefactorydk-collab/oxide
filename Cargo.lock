@@ -3878,6 +3878,7 @@ dependencies = [
  "oxide-pyenv",
  "oxide-sandbox",
  "oxide-store",
+ "regex",
  "reqwest",
  "serde",
  "serde_json",

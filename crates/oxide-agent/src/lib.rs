@@ -20,6 +20,7 @@
 pub mod apps;
 pub mod artifacts;
 pub mod attachments;
+pub mod benchmark;
 pub mod bundles;
 mod chat;
 pub mod compaction;
@@ -49,7 +50,8 @@ pub use apps::UtilityApps;
 pub use apps::builder::{AppBuilder, BuilderSink};
 pub use apps::runtime::AppRuntime;
 pub use attachments::{AttachmentError, AttachmentStore};
-pub use chat::{ChatService, EventSink, path_to};
+pub use benchmark::{BenchmarkSink, Benchmarks};
+pub use chat::{ChatService, EventSink, RunLimits, path_to};
 pub use computer::{ComputerControl, ComputerSink, ComputerUse, NoComputerSink, Press};
 pub use context::{
     PromptContext, build_messages, plan_request, reply_turns, request_messages, system_prompt,

@@ -1,6 +1,7 @@
 import {
   CalendarClock,
   FolderClosed,
+  Gauge,
   LayoutGrid,
   Plug,
   Plus,
@@ -12,6 +13,7 @@ import { useState, type PointerEvent as ReactPointerEvent } from "react";
 import { NavLink, useMatch } from "react-router";
 import { shortcutText } from "@/app/shortcuts";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { useCurrentBenchmark } from "@/features/benchmarks/queries";
 import { useConversation } from "@/features/chats/queries";
 import { PinnedSection } from "@/features/sidebar/PinnedSection";
 import { RecentsSection } from "@/features/sidebar/RecentsSection";
@@ -24,6 +26,7 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
   const width = useUi((s) => s.sidebarWidth);
   const setSearchOpen = useUi((s) => s.setSearchOpen);
   const t = useT();
+  const benchmarkRunning = useCurrentBenchmark() !== null;
   // A pinned project's row is active on its page and in any of its chats.
   const projectPage = useMatch("/project/:id");
   const { conversation: activeChat } = useConversation(activeChatId);
@@ -51,6 +54,13 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
         <NavItem to="/projects" icon={FolderClosed} label={t("nav.projects")} />
         <NavItem to="/apps" icon={LayoutGrid} label={t("nav.apps")} end={false} />
         <NavItem to="/artifacts" icon={Shapes} label={t("nav.artifacts")} />
+        <NavItem
+          to="/benchmarks"
+          icon={Gauge}
+          label={t("nav.benchmarks")}
+          end={false}
+          busy={benchmarkRunning}
+        />
         <NavItem to="/scheduled" icon={CalendarClock} label={t("nav.scheduled")} end={false} />
         <NavItem
           to="/plugins"
@@ -87,6 +97,7 @@ function NavItem({
   label,
   shortcut,
   end = true,
+  busy = false,
 }: {
   to: string;
   icon: LucideIcon;
@@ -94,6 +105,8 @@ function NavItem({
   shortcut?: string;
   /** Only the exact path counts as active (`false`: its sub-pages too). */
   end?: boolean;
+  /** Something runs there now: a small dot after the label. */
+  busy?: boolean;
 }) {
   // Resolve the active state here: a Tooltip (Radix Slot) would stringify NavLink's
   // function-style className.
@@ -102,6 +115,13 @@ function NavItem({
     <NavLink to={to} end={end} className={navItemClass(active)}>
       <Icon className="size-[18px] shrink-0 text-fg-muted" />
       <span className="flex-1">{label}</span>
+      {busy && (
+        <span
+          role="status"
+          aria-label="Running"
+          className="size-2 shrink-0 animate-pulse rounded-full bg-accent"
+        />
+      )}
     </NavLink>
   );
   // Shortcuts live in tooltips, keeping the sidebar as quiet as the reference design.

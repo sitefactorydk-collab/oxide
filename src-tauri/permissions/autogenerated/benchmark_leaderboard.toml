@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-benchmark-leaderboard"
+description = "Enables the benchmark_leaderboard command without any pre-configured scope."
+commands.allow = ["benchmark_leaderboard"]
+
+[[permission]]
+identifier = "deny-benchmark-leaderboard"
+description = "Denies the benchmark_leaderboard command without any pre-configured scope."
+commands.deny = ["benchmark_leaderboard"]
