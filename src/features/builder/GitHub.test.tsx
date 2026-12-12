@@ -1,5 +1,8 @@
 import { fireEvent, screen, waitFor, within } from "@testing-library/react";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Page-heavy tests: a busy Windows run took over the default 5 s (Phase 39 run 1).
+vi.setConfig({ testTimeout: 15_000 });
 import { fileDiffRows } from "@/features/github/lineDiff";
 import {
   draftFile,
@@ -21,7 +24,8 @@ async function openPanel(seed: () => void = () => {}) {
   seed();
   fireEvent.click(await screen.findByRole("button", { name: /New app/ }));
   await waitFor(() => expect(view.location.pathname).toBe("/apps/new-app/build"));
-  fireEvent.click(await screen.findByRole("button", { name: /^GitHub/ }));
+  // The builder page can take more than findBy's 1 s on a busy Windows run.
+  fireEvent.click(await screen.findByRole("button", { name: /^GitHub/ }, { timeout: 5_000 }));
   return { view, panel: await panel() };
 }
 

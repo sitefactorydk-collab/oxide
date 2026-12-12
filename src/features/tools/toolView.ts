@@ -210,6 +210,7 @@ export const CHROME_TOOL_VERBS: Record<string, [string, string]> = {
   form_input: ["Filling in a form in Chrome", "Filled in a form in Chrome"],
   screenshot: ["Taking a screenshot in Chrome", "Took a screenshot in Chrome"],
   get_console: ["Reading Chrome's console", "Read Chrome's console"],
+  play: ["Playtesting in Chrome", "Playtested in Chrome"],
 };
 
 /** Oxide's generation tools (Phase 19): verbs while running and after. */
@@ -335,6 +336,8 @@ export function callDetail(call: Pick<ToolCallView, "tool" | "server" | "inputJs
         return str("key") ?? "";
       case "form_input":
         return ref ?? "";
+      case "play":
+        return playDetail(input);
       case "tabs_select":
       case "tabs_close":
         return tab ?? "";
@@ -736,4 +739,19 @@ export function previewUrl(call: Pick<ToolCallView, "result" | "isError">): stri
     if (m) return m[0];
   }
   return null;
+}
+
+/** `chrome__play`'s detail: how many steps and how long they take ("6 steps · 0.8 s"). */
+export function playDetail(input: Record<string, unknown>): string {
+  const steps = Array.isArray(input.steps) ? (input.steps as Record<string, unknown>[]) : [];
+  if (steps.length === 0) return "";
+  let ms = 0;
+  for (const s of steps) {
+    if (!s || typeof s !== "object") continue;
+    const n = (k: string, d: number) => (typeof s[k] === "number" ? (s[k] as number) : d);
+    if ("wait" in s) ms += n("wait", 0);
+    else if ("press" in s) ms += n("ms", 80);
+    else if ("drag" in s) ms += n("ms", 300);
+  }
+  return `${steps.length} step${steps.length === 1 ? "" : "s"} · ${(ms / 1000).toFixed(1)} s`;
 }

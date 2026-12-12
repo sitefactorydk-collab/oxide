@@ -1880,6 +1880,25 @@ mod tests {
         assert_eq!(d.matches("@@ -").count(), 2, "{d}");
     }
 
+    /// The playtest sample (Phase 39) has valid front matter and names the tools it uses.
+    #[test]
+    fn the_playtest_sample_parses() {
+        let path = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("../../docs/samples/skills/playtest")
+            .join(SKILL_FILE);
+        let text = std::fs::read_to_string(path).expect("reads");
+        let (front, body) = parse_skill_md(&text);
+        assert_eq!(front.name.as_deref(), Some("playtest"));
+        assert!(
+            front
+                .description
+                .is_some_and(|d| d.starts_with("Playtests"))
+        );
+        for tool in ["open_preview", "chrome__play", "watch"] {
+            assert!(body.contains(tool), "{tool}");
+        }
+    }
+
     /// The sample in `docs/samples` (what the Phase 10 exit check adds).
     #[test]
     fn the_sample_skill_loads() {

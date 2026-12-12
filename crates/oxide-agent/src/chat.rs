@@ -3952,6 +3952,7 @@ impl ChatService {
         reply: &mut ReplyBuilder,
     ) {
         let out = crate::preview::with_file_url_hint(entry, input, out);
+        let out = chrome_tools::with_old_extension_hint(entry, out);
         self.report(cid, reply_id, call, entry, input, &out).await;
         reply.push_result(&call.id, out);
     }

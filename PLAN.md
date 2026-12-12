@@ -1184,6 +1184,53 @@ Requested by the user on 2026-12-12, after the chat "Improving Storm Runner plat
 
 **Built (2026-12-12):** as planned; see PROGRESS.md's Phase 38 section.
 
+### Phase 39 — Playtesting: real input and timed frames in Chrome
+Requested by the user on 2026-12-12, after the chat "Improving Storm Runner platformer gameplay" (v2, Strata `qwen4-35b-a3b-ud-iq3_xxs`). With Phase 38 the model opened the PlayCanvas game in Chrome over `open_preview`, saw no console errors and took screenshots, but couldn't play it. **Three causes, found in `extension/src/content.ts`:**
+1. `chrome__press_key` dispatches a script-made `KeyboardEvent` inside the page. It is untrusted and has no `keyCode`, and `" "` (Space) even had an empty `code`. PlayCanvas reads `keyCode`, so the game ignored every key.
+2. A press is keydown and keyup at once, so nothing can be held. A platformer needs "hold D for 400 ms and tap Space halfway".
+3. Each step is one tool call plus a screenshot (about 1.6 s per round trip, and `captureVisibleTab` allows 2 a second), so a jump of under a second is never seen.
+
+**Decided with the user:** real input through Chrome's debugger interface in the user's own Chrome (the extension). The browser agent gets the same tools in a later phase.
+
+**Clean-room:** Oxide's own feature and wording. The Chrome DevTools Protocol is a public spec.
+
+**Tasks:**
+- **Extension (`extension/`):**
+  - Manifest: the `debugger` permission; version 0.1.2 → 0.1.3. The bridge protocol stays 1.
+  - New tool **`play`** in `background.ts` (in a new `play.ts`). It attaches `chrome.debugger` to this chat's tab for the call and detaches afterwards (Chrome shows its own "started debugging this browser" bar meanwhile). Only on local pages: `http://127.0.0.1`, `http://localhost`, `http://[::1]` (an `open_preview` address or the user's dev server). Other sites get an error that says so. The site block list still applies.
+  - Input: `steps`, a list run in order, at most 300 steps and 20 s in all:
+    - `{"down": key}` / `{"up": key}`: hold and release, with `key` as a code or a name (`KeyW`, `w`, `Space`, `ArrowUp`, `Up`, `Shift`, `Enter`, `Digit1`, `F1` …). Trusted CDP `Input.dispatchKeyEvent` with `key`, `code`, `windowsVirtualKeyCode` and the held modifiers, and `text` for printable keys.
+    - `{"press": key, "ms": 80}`: hold for `ms`, then release.
+    - `{"wait": ms}`.
+    - Mouse: `{"move": [x, y]}`, `{"mouse_down": [x, y], "button": "left|right|middle"}`, `{"mouse_up": [x, y]}`, `{"click": [x, y], "count": 1|2}`, `{"drag": [x1, y1, x2, y2], "ms": 300}` (moves in steps), `{"wheel": [x, y], "dy": 300, "dx": 0}`. Coordinates are pixels of `chrome__screenshot` and frames at full size, i.e. CSS pixels times the device pixel ratio.
+    - `{"type": "text"}`: real key events per character.
+    - `{"frame": true}`: take a frame now, as well as the timed ones.
+    - Keys still held at the end are released.
+  - Frames: `frames.every_ms` (default 200, 50–2000) and `frames.max` (default 8, 1–16), taken with CDP `Page.captureScreenshot`, which isn't capped like `captureVisibleTab`. Returned as **one contact sheet** (JPEG): up to 4 columns, each frame labelled with its time, plus the last frame at up to 1024 px wide. Oxide's tab banner is hidden during the run.
+  - `watch`: up to 8 JavaScript expressions read at every frame (`Runtime.evaluate`, by value, short timeout), e.g. `player.getPosition().y`. They come back as a table: time and values. An expression that throws is reported once.
+  - Text result: the page and its viewport size, a timeline of what was done and when, the watch table, and console errors and uncaught exceptions during the run (CDP `Runtime`).
+  - `Emulation.setFocusEmulationEnabled` while attached, so games that pause on blur keep running. If the user cancels the debugger bar, the call ends with an error that says so.
+- **Oxide (Rust):**
+  - `oxide-core/src/chrome.rs`: `CHROME_PLAY = "play"`, `CHROME_TOOLS` 14 → 15. `play` acts on the page, so it is not read-only (asks like `click` when Chrome asking is on).
+  - `oxide-agent/src/tools/chrome.rs`: the `play` description, schema and label (step count and duration).
+  - An old extension's "Unknown tool play." gets a hint: update and reload the extension in `chrome://extensions`.
+  - System prompt (with Chrome on): to test a game or an interactive page on a local preview, use `chrome__play` with held keys and frames, not `chrome__press_key` plus screenshots, and use `watch` for numbers. It also gives a short playtest method: load, check the console, try each control, try to reach the goal, then report what works, what's broken and how it feels, with frames as evidence.
+- **Frontend:** the tool line "Playtesting in Chrome" / "Playtested in Chrome" with the step count. The contact sheet shows like other tool images.
+- **Docs:** README (Chrome section: `chrome__play`, the debugger bar, local pages only), `extension/README.md`, and a sample skill `docs/samples/skills/playtest/SKILL.md` users can add.
+- **Tests:**
+  - **Rust:** 15 Chrome tools with `play` not read-only; the schema; the label; the old-extension hint; the prompt paragraph.
+  - **Real Chrome (ignored test in `crates/oxide-bridge/tests/real_chrome.rs`, run in the cloud container with Chrome for Testing):** a local test game page reads `keyCode`, `isTrusted` and held time. `play` holds a key for 300 ms (the page sees trusted keydown with the right `keyCode`, then keyup 300 ms ± later); a watch expression changes over the frames; the contact sheet is a JPEG of the expected size; a click and a drag reach a canvas at the right place; a non-local site is refused; the debugger is detached afterwards.
+  - **Vitest:** the tool line's wording.
+
+**Exit (manual, on Windows):**
+1. Reload the Oxide extension in `chrome://extensions` (version 0.1.3). Settings → Capabilities → Chrome shows it connected.
+2. In the Storm Runner chat with `C:\AI Apps\ThreeJS` shared, "playtest the game in Chrome": the model calls `open_preview`, then `chrome__play`. The frames show the player moving and jumping, and a watch value such as the player's height changes.
+3. While `play` runs, Chrome shows its debugger bar; it goes away afterwards.
+4. `chrome__play` on a normal website (e.g. example.com) is refused with the local-pages message.
+5. The model reports how the game plays, with frames as evidence, and no `keytest.html`-style workarounds.
+
+**Built (2026-12-12):** as planned, except that the playtest method lives in the system prompt and `chrome__play`'s description, plus a sample skill (`docs/samples/skills/playtest`), because Oxide has no built-in skills. See PROGRESS.md's Phase 39 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

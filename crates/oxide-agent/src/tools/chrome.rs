@@ -3,7 +3,7 @@
 //! Chrome through `oxide-bridge`; the descriptions here match `extension/src/background.ts`.
 
 use oxide_core::chrome::{
-    CHROME_CLICK, CHROME_FIND, CHROME_FORM_INPUT, CHROME_GET_CONSOLE, CHROME_NAVIGATE,
+    CHROME_CLICK, CHROME_FIND, CHROME_FORM_INPUT, CHROME_GET_CONSOLE, CHROME_NAVIGATE, CHROME_PLAY,
     CHROME_PRESS_KEY, CHROME_READ_PAGE, CHROME_SCREENSHOT, CHROME_SCROLL, CHROME_SERVER,
     CHROME_TABS_CLOSE, CHROME_TABS_CREATE, CHROME_TABS_LIST, CHROME_TABS_SELECT, CHROME_TOOLS,
     CHROME_TYPE, chrome_tool_reads_only,
@@ -189,6 +189,51 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                 }
             }),
         ),
+        CHROME_PLAY => (
+            "Playtest",
+            "Playtest a game or an interactive page in this chat's tab with real keyboard and \
+             mouse input (keys can be held), taking frames while it runs. Local pages only: an \
+             open_preview address or a dev server on 127.0.0.1 / localhost. steps run in order \
+             (at most 300, 20 s in all): {\"down\": key} and {\"up\": key} hold and release a \
+             key; {\"press\": key, \"ms\": 80} taps it; {\"wait\": ms}; {\"move\": [x, y]}, \
+             {\"click\": [x, y]}, {\"mouse_down\": [x, y]}, {\"mouse_up\": [x, y]}, \
+             {\"drag\": [x1, y1, x2, y2], \"ms\": 300}, {\"wheel\": [x, y], \"dy\": 300}; \
+             {\"type\": \"text\"}; {\"frame\": true} for an extra frame. Keys: KeyW, w, Space, \
+             ArrowUp, Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot \
+             (the viewport size is in the result). Frames (default 8, spread over the run, the \
+             last at the end) come back as a contact sheet labelled with times, plus the last \
+             frame larger. watch takes JavaScript expressions read at every frame (e.g. \
+             \"player.getPosition().y\", \"score\"), so you see numbers change, not only \
+             pictures. Console errors during the run are listed. Example: \
+             [{\"down\":\"KeyD\"},{\"wait\":300},{\"press\":\"Space\",\"ms\":150},\
+             {\"wait\":700},{\"up\":\"KeyD\"}]. Chrome shows a debugging bar while it runs.",
+            json!({
+                "type": "object",
+                "properties": {
+                    "steps": {
+                        "type": "array",
+                        "minItems": 1,
+                        "maxItems": 300,
+                        "description": "What to do, in order: down, up, press (+ms), wait, move, click (+button, count), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame.",
+                        "items": { "type": "object" }
+                    },
+                    "frames": {
+                        "type": "object",
+                        "properties": {
+                            "max": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Most frames (default 8)." },
+                            "every_ms": { "type": "integer", "minimum": 50, "maximum": 2000, "description": "Shortest gap between frames (default 200)." }
+                        }
+                    },
+                    "watch": {
+                        "type": "array",
+                        "maxItems": 8,
+                        "items": { "type": "string" },
+                        "description": "JavaScript expressions to read at every frame."
+                    }
+                },
+                "required": ["steps"]
+            }),
+        ),
         _ => ("Chrome", "A Chrome tool.", empty),
     }
 }
@@ -238,8 +283,58 @@ pub fn chrome_label(tool: &str, input: &Value) -> Option<String> {
         CHROME_PRESS_KEY => s("key"),
         CHROME_FORM_INPUT => r("ref"),
         CHROME_TABS_SELECT | CHROME_TABS_CLOSE => r("tab_id"),
+        CHROME_PLAY => play_label(input),
         _ => None,
     }
+}
+
+/// `play`'s label: how many steps and how long they take ("12 steps, 2.4 s").
+fn play_label(input: &Value) -> Option<String> {
+    let steps = input.get("steps")?.as_array()?;
+    let ms: u64 = steps
+        .iter()
+        .map(|s| {
+            let n = |k: &str| s.get(k).and_then(Value::as_u64).unwrap_or(0);
+            if s.get("wait").is_some() {
+                n("wait")
+            } else if s.get("press").is_some() {
+                s.get("ms").and_then(Value::as_u64).unwrap_or(80)
+            } else if s.get("drag").is_some() {
+                s.get("ms").and_then(Value::as_u64).unwrap_or(300)
+            } else {
+                0
+            }
+        })
+        .sum();
+    let n = steps.len();
+    Some(format!(
+        "{n} step{}, {:.1} s",
+        if n == 1 { "" } else { "s" },
+        ms as f64 / 1000.0
+    ))
+}
+
+/// What an extension older than 0.1.3 answers for `play`, and what to tell the model then.
+const OLD_EXTENSION: &str = "Unknown tool play";
+pub const UPDATE_EXTENSION_HINT: &str = "The Oxide extension in Chrome is older than this \
+     version of Oxide and has no play tool. Tell the user to open chrome://extensions and press \
+     the reload button on the Oxide extension (version 0.1.3 or later), then try again.";
+
+/// An old extension's refusal of `play` gets [`UPDATE_EXTENSION_HINT`].
+pub(crate) fn with_old_extension_hint(
+    entry: Option<&ToolEntry>,
+    mut out: super::ToolOutput,
+) -> super::ToolOutput {
+    let play =
+        entry.is_some_and(|e| matches!(&e.kind, ToolKind::Chrome { tool } if tool == CHROME_PLAY));
+    let old = out.content.iter().any(|b| {
+        matches!(b, oxide_core::ContentBlock::Text { text, .. } if text.contains(OLD_EXTENSION))
+    });
+    if play && out.is_error && old {
+        out.content
+            .push(oxide_core::ContentBlock::text(UPDATE_EXTENSION_HINT));
+    }
+    out
 }
 
 #[cfg(test)]
@@ -249,7 +344,7 @@ mod tests {
     #[test]
     fn entries_are_namespaced_and_only_looking_is_read_only() {
         let e = chrome_entries();
-        assert_eq!(e.len(), 14);
+        assert_eq!(e.len(), 15);
         assert!(e.iter().all(|x| x.api_name.starts_with("chrome__")));
         let ro: Vec<&str> = e.iter().filter(|x| x.read_only).map(|x| x.tool()).collect();
         assert_eq!(
@@ -269,6 +364,46 @@ mod tests {
         assert_eq!(nav.grant_key(), "builtin/chrome__navigate");
         assert_eq!(nav.schema["required"], json!(["url"]));
         assert!(e.iter().any(|x| x.destructive && x.tool() == "tabs_close"));
+        let play = e.iter().find(|x| x.tool() == "play").expect("play");
+        assert!(!play.read_only && !play.destructive);
+        assert_eq!(play.schema["required"], json!(["steps"]));
+        assert_eq!(play.schema["properties"]["watch"]["maxItems"], json!(8));
+        assert!(play.description.contains("Local pages only"));
+    }
+
+    #[test]
+    fn play_label_and_old_extension_hint() {
+        let input = json!({"steps": [
+            {"down": "KeyD"}, {"wait": 300}, {"press": "Space", "ms": 150}, {"press": "w"},
+            {"drag": [0, 0, 5, 5]}, {"up": "KeyD"}
+        ]});
+        assert_eq!(
+            chrome_label(CHROME_PLAY, &input).as_deref(),
+            Some("6 steps, 0.8 s")
+        );
+        assert_eq!(chrome_label(CHROME_PLAY, &json!({})), None);
+
+        let play = chrome_entry(CHROME_PLAY);
+        let old = super::super::ToolOutput {
+            content: vec![oxide_core::ContentBlock::text("Unknown tool play.")],
+            is_error: true,
+            duration_ms: 0,
+        };
+        let out = with_old_extension_hint(Some(&play), old.clone());
+        assert_eq!(out.content.len(), 2);
+        // Only for play's own refusal.
+        let click = chrome_entry(CHROME_CLICK);
+        assert_eq!(
+            with_old_extension_hint(Some(&click), old.clone())
+                .content
+                .len(),
+            1
+        );
+        let fine = super::super::ToolOutput {
+            is_error: false,
+            ..old
+        };
+        assert_eq!(with_old_extension_hint(Some(&play), fine).content.len(), 1);
     }
 
     #[test]

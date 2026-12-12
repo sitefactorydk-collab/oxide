@@ -6,7 +6,7 @@ import { translate, type T } from "@/i18n";
 import { fakeState, finishReplyWith } from "@/test/fakeBackend";
 import { renderApp } from "@/test/renderApp";
 import { groupItems, summarizeSteps, summaryText } from "./toolGroups";
-import { callHeadline, previewUrl, toolKind } from "./toolView";
+import { callHeadline, playDetail, previewUrl, toolKind } from "./toolView";
 
 const URL = "http://127.0.0.1:51234/p/AbCd_123/index.html";
 const RESULT = `Preview of C:\\AI Apps\\ThreeJS\\index.html (the page):\n${URL}\n\nThe folder …`;
@@ -93,5 +93,28 @@ describe("open_preview in the transcript", () => {
     expect(within(article).getByText("Previewed")).toBeInTheDocument();
     fireEvent.click(within(article).getByRole("button", { name: /Open the preview/ }));
     await waitFor(() => expect(fakeState().opened).toContain(URL));
+  });
+});
+
+describe("chrome__play in the transcript", () => {
+  it("reads as a playtest with its steps and length", () => {
+    const play = preview({
+      name: "chrome__play",
+      server: "chrome",
+      tool: "play",
+      inputJson: JSON.stringify({
+        steps: [{ down: "KeyD" }, { wait: 300 }, { press: "Space", ms: 150 }, { up: "KeyD" }],
+      }),
+    });
+    expect(toolKind(play)).toBe("chrome");
+    expect(callHeadline(play)).toEqual({
+      action: "Playtested in Chrome",
+      detail: "4 steps · 0.5 s",
+    });
+    expect(callHeadline({ ...play, status: "running", result: null }).action).toBe(
+      "Playtesting in Chrome",
+    );
+    expect(playDetail({})).toBe("");
+    expect(playDetail({ steps: [{ drag: [0, 0, 1, 1] }] })).toBe("1 step · 0.3 s");
   });
 });

@@ -1,5 +1,8 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+
+// Page-heavy tests: a busy Windows run took over the default 5 s (Phase 39 run 1).
+vi.setConfig({ testTimeout: 15_000 });
 import { appPreviewRequest, fakeState } from "@/test/fakeBackend";
 import {
   draftFile,
@@ -35,7 +38,8 @@ async function openNewApp() {
   const view = renderApp("/apps");
   fireEvent.click(await screen.findByRole("button", { name: /New app/ }));
   await waitFor(() => expect(view.location.pathname).toBe("/apps/new-app/build"));
-  await screen.findByRole("region", { name: "Builder chat" });
+  // The builder page can take more than findBy's 1 s on a busy Windows run.
+  await screen.findByRole("region", { name: "Builder chat" }, { timeout: 5_000 });
   return view;
 }
 

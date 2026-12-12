@@ -31,9 +31,11 @@ pub const CHROME_SCROLL: &str = "scroll";
 pub const CHROME_FORM_INPUT: &str = "form_input";
 pub const CHROME_SCREENSHOT: &str = "screenshot";
 pub const CHROME_GET_CONSOLE: &str = "get_console";
+/// Real keyboard and mouse input with timed frames, on local pages only (Phase 39).
+pub const CHROME_PLAY: &str = "play";
 
 /// The extension's tools, in the order models get them.
-pub const CHROME_TOOLS: [&str; 14] = [
+pub const CHROME_TOOLS: [&str; 15] = [
     CHROME_TABS_LIST,
     CHROME_TABS_CREATE,
     CHROME_TABS_SELECT,
@@ -48,6 +50,7 @@ pub const CHROME_TOOLS: [&str; 14] = [
     CHROME_FORM_INPUT,
     CHROME_SCREENSHOT,
     CHROME_GET_CONSOLE,
+    CHROME_PLAY,
 ];
 
 /// Whether a Chrome tool only looks (lists tabs, reads, finds, scrolls, takes a screenshot,
@@ -203,10 +206,11 @@ mod tests {
             "press_key",
             "form_input",
             "tabs_close",
+            "play",
         ] {
             assert!(!chrome_tool_reads_only(t), "{t}");
         }
-        assert_eq!(CHROME_TOOLS.len(), 14);
+        assert_eq!(CHROME_TOOLS.len(), 15);
     }
 
     #[test]

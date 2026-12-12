@@ -385,3 +385,233 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
     let _ = d.stdin.write_all(b"quit\n").await;
     let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
 }
+
+/// A tiny "game" for `play` (Phase 39): a box that moves while D is held, and a summary of
+/// what the page saw (trusted keys with their keyCode, how long D was held, the mouse).
+const GAME: &str = r#"<!doctype html><html><head><title>Box game</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#123}
+canvas{display:block}#out{position:fixed;left:8px;top:8px;color:#fff;font:14px monospace}</style>
+</head><body><canvas id="c"></canvas><pre id="out">waiting</pre><script>
+const c = document.getElementById('c'), g = c.getContext('2d'), out = document.getElementById('out');
+c.width = innerWidth; c.height = innerHeight;
+let x = 20, dHeld = false, dDown = 0, dMs = 0, last = performance.now();
+const seen = { d: '', space: '', down: '', moves: 0, up: '', typed: '', untrusted: 0 };
+function show() {
+  out.textContent = `D ${seen.d} held ${Math.round(dMs)} | SPACE ${seen.space} | DOWN ${seen.down} | MOVES ${seen.moves} | UP ${seen.up} | TYPED ${seen.typed} | UNTRUSTED ${seen.untrusted}`;
+}
+addEventListener('keydown', e => {
+  if (!e.isTrusted) seen.untrusted++;
+  if (e.code === 'KeyD' && !e.repeat) { dHeld = true; dDown = performance.now(); seen.d = e.keyCode + (e.isTrusted ? 'T' : 'U'); }
+  if (e.code === 'Space') seen.space = e.keyCode + (e.isTrusted ? 'T' : 'U');
+  show();
+});
+addEventListener('keyup', e => { if (e.code === 'KeyD') { dHeld = false; dMs = performance.now() - dDown; } show(); });
+addEventListener('keypress', e => { if (e.key.length === 1 && e.key !== ' ') { seen.typed += e.key; show(); } });
+c.addEventListener('mousedown', e => { seen.down = e.clientX + ',' + e.clientY + (e.isTrusted ? 'T' : 'U'); show(); });
+c.addEventListener('mousemove', e => { if (e.buttons & 1) seen.moves++; });
+c.addEventListener('mouseup', e => { seen.up = e.clientX + ',' + e.clientY; show(); });
+function frame(now) {
+  if (dHeld) x += (now - last) * 0.5;
+  last = now;
+  g.fillStyle = '#123'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#fc3'; g.fillRect(x, 200, 60, 60);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>"#;
+
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
+    let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let ext = root.join("extension/dist");
+    assert!(
+        ext.join("manifest.json").exists(),
+        "build the extension first (npm run extension)"
+    );
+    let chrome = std::env::var("OXIDE_TEST_CHROME").unwrap_or_else(|_| "google-chrome".into());
+    let python = std::env::var("OXIDE_TEST_PYTHON").unwrap_or_else(|_| "python3".into());
+
+    // Serve the game.
+    let l = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
+    let site = l.local_addr().expect("addr").port();
+    tokio::spawn(async move {
+        loop {
+            let Ok((mut s, _)) = l.accept().await else {
+                continue;
+            };
+            tokio::spawn(async move {
+                let mut buf = vec![0u8; 8192];
+                let _ = s.read(&mut buf).await;
+                let resp = format!(
+                    "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{GAME}",
+                    GAME.len()
+                );
+                let _ = s.write_all(resp.as_bytes()).await;
+            });
+        }
+    });
+    let origin = format!("http://127.0.0.1:{site}");
+
+    let dir = tempfile::tempdir().expect("tempdir");
+    let bridge = Bridge::open(
+        dir.path().join("chrome.json"),
+        Arc::new(MemorySecrets::default()),
+        Arc::new(Stops::default()),
+    )
+    .await;
+    let port = {
+        let l = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
+        l.local_addr().expect("addr").port()
+    };
+    bridge
+        .configure(&ChromeSettings {
+            enabled: true,
+            port,
+            ask: false,
+            close_tabs: true,
+        })
+        .await;
+    let code = bridge.start_pairing().code;
+    let mut child = Command::new(python)
+        .arg(root.join("extension/tests/drive_chrome.py"))
+        .args([
+            chrome.as_str(),
+            &ext.to_string_lossy(),
+            &port.to_string(),
+            &code,
+            &origin,
+        ])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .kill_on_drop(true)
+        .spawn()
+        .expect("starts the driver");
+    let stdin = child.stdin.take().expect("stdin");
+    let out = BufReader::new(child.stdout.take().expect("stdout")).lines();
+    let mut d = Driver { child, stdin, out };
+    let ready = d.line().await;
+    assert!(ready.starts_with("READY"), "{ready}");
+    assert!(bridge.wait_connected(Duration::from_secs(5)).await);
+
+    let s = "chat-play";
+    // Not on a page that isn't local.
+    let r = call(&bridge, s, "tabs_create", json!({})).await;
+    assert!(!r.is_error);
+    let r = call(&bridge, s, "play", json!({"steps": [{"wait": 10}]})).await;
+    assert!(
+        r.is_error && text(&r).contains("only works on local pages"),
+        "{}",
+        text(&r)
+    );
+
+    let r = call(&bridge, s, "navigate", json!({"url": format!("{origin}/")})).await;
+    assert!(!r.is_error && text(&r).contains("waiting"), "{}", text(&r));
+
+    // Bad steps are refused with their number.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"wait": 10}, {"down": "Nope"}]}),
+    )
+    .await;
+    assert!(r.is_error && text(&r).contains("Step 2"), "{}", text(&r));
+
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"down": "KeyD"}, {"wait": 300}, {"up": "KeyD"},
+                {"press": "Space", "ms": 60},
+                {"drag": [100, 300, 200, 340], "ms": 200},
+                {"type": "Hi"}
+            ],
+            "frames": {"max": 6},
+            "watch": ["Math.round(x)", "nope.y"]
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("Played 6 steps") && t.contains("Timeline:"),
+        "{t}"
+    );
+    assert!(t.contains("2 failed: ReferenceError"), "{t}");
+    assert!(t.contains("Console during the run: no errors"), "{t}");
+    let images: Vec<usize> = r
+        .content
+        .iter()
+        .filter_map(|c| match c {
+            McpContent::Image { data, mime_type } if mime_type == "image/jpeg" => Some(data.len()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        images.len(),
+        2,
+        "a contact sheet and the last frame: {images:?}"
+    );
+    // OXIDE_TEST_DUMP=<folder> saves the pictures, to look at them.
+    if let Ok(dump) = std::env::var("OXIDE_TEST_DUMP") {
+        use base64::Engine as _;
+        for (i, c) in r.content.iter().enumerate() {
+            if let McpContent::Image { data, .. } = c {
+                let bytes = base64::engine::general_purpose::STANDARD
+                    .decode(data)
+                    .expect("base64");
+                std::fs::write(format!("{dump}/play-{i}.jpg"), bytes).expect("writes");
+            }
+        }
+    }
+    assert!(images.iter().all(|n| *n > 1_000), "{images:?}");
+
+    // The watched x grew while D was held (first reading 20, later more).
+    let xs: Vec<f64> = t
+        .lines()
+        .skip_while(|l| !l.starts_with("Watched"))
+        .skip(2)
+        .take_while(|l| l.contains('|'))
+        .filter_map(|l| l.split('|').nth(1)?.trim().parse().ok())
+        .collect();
+    assert!(xs.len() >= 3, "{t}");
+    assert_eq!(xs[0], 20.0, "{t}");
+    assert!(*xs.last().expect("x") > 100.0, "the box moved: {xs:?}");
+
+    // What the page saw: trusted keys with keyCodes, D held about 300 ms, the drag, typing.
+    let r = call(&bridge, s, "read_page", json!({})).await;
+    let page = text(&r);
+    assert!(page.contains("D 68T held"), "{page}");
+    let held: u64 = page
+        .split("held ")
+        .nth(1)
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .expect("held ms");
+    assert!((250..700).contains(&held), "D held {held} ms: {page}");
+    assert!(page.contains("SPACE 32T"), "{page}");
+    assert!(page.contains("DOWN 100,300T"), "{page}");
+    assert!(page.contains("UP 200,340"), "{page}");
+    assert!(!page.contains("MOVES 0 "), "{page}");
+    // Holding D typed a "d" too, as a real keyboard does.
+    assert!(page.contains("TYPED dHi"), "{page}");
+    assert!(page.contains("UNTRUSTED 0"), "{page}");
+
+    // The debugger was let go: a second call attaches again.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"press": "d", "ms": 50}], "frames": {"max": 1}}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text(&r));
+
+    bridge.release(s, true).await;
+    let _ = d.stdin.write_all(b"quit\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
+}

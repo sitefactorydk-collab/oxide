@@ -494,6 +494,22 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              with run_command or run_python: it never ends and blocks the tool.",
         );
     }
+    if ctx.chrome {
+        s.push_str(
+            "\n\nTo playtest a game or an interactive page on a local address (an open_preview \
+             address or a dev server on 127.0.0.1 / localhost), use chrome__play, not \
+             chrome__press_key with screenshots: chrome__press_key sends script-made events that \
+             games ignore and can't hold a key, while chrome__play sends real input, holds keys \
+             for as long as you say and takes frames while it runs. Put a whole move in one call \
+             (hold a direction, tap jump halfway, wait for the landing) and add watch \
+             expressions for the numbers that matter (the player's position, score, lives), \
+             found by reading the game's code. A playtest: open the page and check the console; \
+             try each control on its own; then try to reach the goal; then report what works, \
+             what's broken and how it feels, pointing to frames and watched numbers as \
+             evidence. If a control seems to do nothing, check the watched numbers before \
+             blaming the game, and say what you couldn't test.",
+        );
+    }
     if ctx.web_search || ctx.web_fetch || ctx.browser || ctx.chrome {
         s.push_str(
             "\n\nWhen you look things up and the tools don't give you what you need (errors, \
@@ -1226,8 +1242,21 @@ mod tests {
         };
         assert!(with(false, true, true).contains("call open_preview"));
         assert!(with(true, false, true).contains("never start a web server"));
-        assert!(!with(false, true, false).contains("open_preview"));
+        assert!(!with(false, true, false).contains("call open_preview"));
         assert!(!with(false, false, true).contains("open_preview"));
+    }
+
+    #[test]
+    fn system_prompt_points_to_play_for_playtests() {
+        let with = |chrome| {
+            system_prompt(&PromptContext {
+                chrome,
+                ..PromptContext::default()
+            })
+        };
+        assert!(with(true).contains("use chrome__play"));
+        assert!(with(true).contains("watch"));
+        assert!(!with(false).contains("chrome__play"));
     }
 
     #[test]

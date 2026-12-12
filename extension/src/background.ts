@@ -18,6 +18,7 @@ import {
   type SiteChoice,
   type Stored,
 } from "./protocol.js";
+import { isLocalPage, play } from "./play.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 interface ToolResult {
@@ -611,6 +612,7 @@ const WHAT: Record<string, string> = {
   form_input: "fill in a form on this page",
   screenshot: "take a screenshot of this page",
   get_console: "read this page's console messages",
+  play: "playtest this page with real keyboard and mouse input",
 };
 
 let builtinOverlays: Promise<string> | null = null;
@@ -995,6 +997,25 @@ async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
           },
         ],
       };
+    }
+    case "play": {
+      const tab = await currentTab(s);
+      const url = tab.url ?? "";
+      if (!isLocalPage(url)) {
+        throw new ToolError(
+          `play only works on local pages (127.0.0.1, localhost): an open_preview address or a dev server. This tab is ${url.slice(0, 120) || "empty"}. Open the page with open_preview and chrome__navigate first.`,
+        );
+      }
+      await prepare(s, tab, name);
+      const id = tab.id as number;
+      await chrome.tabs.update(id, { active: true });
+      await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
+      await page(id, "banner", { on: false });
+      try {
+        return await play(id, a, { stopped: () => s.stopped });
+      } finally {
+        if (!s.stopped) await page(id, "banner", { on: true }).catch(() => undefined);
+      }
     }
     case "get_console": {
       const tab = await currentTab(s);

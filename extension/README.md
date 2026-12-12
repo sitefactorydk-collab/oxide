@@ -44,6 +44,7 @@ Oxide's models get these tools (as `chrome__<tool>`) while a paired Chrome is co
 | `form_input` | Sets a select, checkbox, radio button or field. |
 | `screenshot` | A JPEG of the visible part of the tab (`chrome.tabs.captureVisibleTab`). |
 | `get_console` | Console messages and uncaught errors of the page. |
+| `play` | Playtests a **local** page (`127.0.0.1`, `localhost`: an `open_preview` address or a dev server) with real keyboard and mouse input through Chrome's debugger interface: keys held and released on a timeline, clicks, drags, wheel and typing, with frames taken while it runs (one contact sheet plus the last frame) and JavaScript expressions read at every frame. |
 
 Tabs Oxide opens go into an orange **Oxide** tab group.
 
@@ -60,8 +61,10 @@ Tabs Oxide opens go into an orange **Oxide** tab group.
   card fields; the model is told to ask you.
 - **Browser pages are off limits.** `chrome://` pages and the Chrome Web Store can't be read or
   scripted by any extension.
-- Oxide can also ask before each action (opening, clicking, typing): Settings → Chrome →
+- Oxide can also ask before each action (opening, clicking, typing, playing): Settings → Chrome →
   approvals (off by default).
+- **`play` is for local pages only.** Real input and reading values from the page run only on
+  `127.0.0.1` and `localhost`, never on sites you're signed in to.
 - The prompt and the banner live in closed shadow roots and only react to real clicks, so a page
   can't press them for you.
 
@@ -78,9 +81,14 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
 
 ## Limits
 
-- Clicks and keys are synthetic DOM events: they work on nearly all sites, but a page can tell them
-  from real input, and keys have no default action except the ones the extension carries out
-  (Enter submits, Tab moves focus, PageUp/PageDown/Home/End scroll).
+- Clicks and keys (`click`, `type`, `press_key`) are synthetic DOM events: they work on nearly all
+  sites, but a page can tell them from real input (no `keyCode`, `isTrusted` false), and keys
+  have no default action except the ones the extension carries out (Enter submits, Tab moves
+  focus, PageUp/PageDown/Home/End scroll). Games ignore them; `play` sends real input instead.
+- `play` attaches Chrome's debugger (the `debugger` permission, from version 0.1.3) to the tab
+  for the length of the call, so Chrome shows its "started debugging this browser" bar meanwhile.
+  Closing that bar ends the call. It only runs on local pages, at most 300 steps and 20 seconds a
+  call. If the tab's DevTools are open, Chrome may refuse it.
 - Only the top frame of a page is read and acted on (not iframes).
 - Console messages are recorded on the sites a chat works on, from the start of each page load
   while it works there (a small script in the page's own world). Messages from before that are

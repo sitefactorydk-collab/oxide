@@ -1,0 +1,808 @@
+// The `play` tool (Phase 39): real keyboard and mouse input on a local page through Chrome's
+// debugger interface (the Chrome DevTools Protocol), with timed frames and watched values, so a
+// model can playtest a game or an interactive page. Script-made events (content.ts) are
+// untrusted, carry no keyCode and can't be held; these are what a real keyboard sends.
+
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
+export interface PlayResult {
+  content: Content[];
+}
+type Args = Record<string, unknown>;
+
+interface Debuggee {
+  tabId?: number;
+}
+interface Dbg {
+  attach(target: Debuggee, requiredVersion: string): Promise<void>;
+  detach(target: Debuggee): Promise<void>;
+  sendCommand<T = unknown>(
+    target: Debuggee,
+    method: string,
+    params?: Record<string, unknown>,
+  ): Promise<T>;
+  onEvent: {
+    addListener(cb: (source: Debuggee, method: string, params?: unknown) => void): void;
+    removeListener(cb: (source: Debuggee, method: string, params?: unknown) => void): void;
+  };
+  onDetach: {
+    addListener(cb: (source: Debuggee, reason: string) => void): void;
+    removeListener(cb: (source: Debuggee, reason: string) => void): void;
+  };
+}
+// `debugger` is a reserved word, so chrome.d.ts can't declare it as a namespace.
+const dbg = (): Dbg => (chrome as unknown as { debugger: Dbg }).debugger;
+
+export const MAX_STEPS = 300;
+export const MAX_MS = 20_000;
+const MAX_WAIT = 10_000;
+const MAX_WATCH = 8;
+const SHEET_CELL = 320;
+const FINAL_WIDTH = 1024;
+
+/** Whether `play` may run on an address: local pages only (previews and dev servers). */
+export function isLocalPage(url: string): boolean {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== "http:" && u.protocol !== "https:") return false;
+    return ["127.0.0.1", "localhost", "[::1]"].includes(u.hostname);
+  } catch {
+    return false;
+  }
+}
+
+// ---- Keys ---------------------------------------------------------------------------------------
+
+export interface KeyInfo {
+  key: string;
+  code: string;
+  keyCode: number;
+  text?: string;
+  /** The modifier bit a modifier key sets (Alt 1, Control 2, Meta 4, Shift 8). */
+  mod?: number;
+  location?: number;
+}
+
+const NAMED: Record<string, KeyInfo> = {
+  Space: { key: " ", code: "Space", keyCode: 32, text: " " },
+  Enter: { key: "Enter", code: "Enter", keyCode: 13, text: "\r" },
+  Tab: { key: "Tab", code: "Tab", keyCode: 9 },
+  Escape: { key: "Escape", code: "Escape", keyCode: 27 },
+  Backspace: { key: "Backspace", code: "Backspace", keyCode: 8 },
+  Delete: { key: "Delete", code: "Delete", keyCode: 46 },
+  Insert: { key: "Insert", code: "Insert", keyCode: 45 },
+  Home: { key: "Home", code: "Home", keyCode: 36 },
+  End: { key: "End", code: "End", keyCode: 35 },
+  PageUp: { key: "PageUp", code: "PageUp", keyCode: 33 },
+  PageDown: { key: "PageDown", code: "PageDown", keyCode: 34 },
+  ArrowLeft: { key: "ArrowLeft", code: "ArrowLeft", keyCode: 37 },
+  ArrowUp: { key: "ArrowUp", code: "ArrowUp", keyCode: 38 },
+  ArrowRight: { key: "ArrowRight", code: "ArrowRight", keyCode: 39 },
+  ArrowDown: { key: "ArrowDown", code: "ArrowDown", keyCode: 40 },
+  ShiftLeft: { key: "Shift", code: "ShiftLeft", keyCode: 16, mod: 8, location: 1 },
+  ShiftRight: { key: "Shift", code: "ShiftRight", keyCode: 16, mod: 8, location: 2 },
+  ControlLeft: { key: "Control", code: "ControlLeft", keyCode: 17, mod: 2, location: 1 },
+  ControlRight: { key: "Control", code: "ControlRight", keyCode: 17, mod: 2, location: 2 },
+  AltLeft: { key: "Alt", code: "AltLeft", keyCode: 18, mod: 1, location: 1 },
+  AltRight: { key: "Alt", code: "AltRight", keyCode: 18, mod: 1, location: 2 },
+  MetaLeft: { key: "Meta", code: "MetaLeft", keyCode: 91, mod: 4, location: 1 },
+  MetaRight: { key: "Meta", code: "MetaRight", keyCode: 92, mod: 4, location: 2 },
+};
+
+const ALIASES: Record<string, string> = {
+  space: "Space",
+  spacebar: "Space",
+  " ": "Space",
+  enter: "Enter",
+  return: "Enter",
+  tab: "Tab",
+  esc: "Escape",
+  escape: "Escape",
+  backspace: "Backspace",
+  delete: "Delete",
+  del: "Delete",
+  insert: "Insert",
+  home: "Home",
+  end: "End",
+  pageup: "PageUp",
+  pagedown: "PageDown",
+  left: "ArrowLeft",
+  up: "ArrowUp",
+  right: "ArrowRight",
+  down: "ArrowDown",
+  arrowleft: "ArrowLeft",
+  arrowup: "ArrowUp",
+  arrowright: "ArrowRight",
+  arrowdown: "ArrowDown",
+  shift: "ShiftLeft",
+  shiftleft: "ShiftLeft",
+  shiftright: "ShiftRight",
+  ctrl: "ControlLeft",
+  control: "ControlLeft",
+  controlleft: "ControlLeft",
+  controlright: "ControlRight",
+  alt: "AltLeft",
+  option: "AltLeft",
+  altleft: "AltLeft",
+  altright: "AltRight",
+  meta: "MetaLeft",
+  cmd: "MetaLeft",
+  command: "MetaLeft",
+  win: "MetaLeft",
+  metaleft: "MetaLeft",
+  metaright: "MetaRight",
+};
+
+const PUNCT: Record<string, [string, number, string]> = {
+  // char: [code, keyCode, shifted char]
+  "-": ["Minus", 189, "_"],
+  "=": ["Equal", 187, "+"],
+  ",": ["Comma", 188, "<"],
+  ".": ["Period", 190, ">"],
+  "/": ["Slash", 191, "?"],
+  ";": ["Semicolon", 186, ":"],
+  "'": ["Quote", 222, '"'],
+  "[": ["BracketLeft", 219, "{"],
+  "]": ["BracketRight", 221, "}"],
+  "\\": ["Backslash", 220, "|"],
+  "`": ["Backquote", 192, "~"],
+};
+const SHIFTED_DIGITS = ")!@#$%^&*(";
+
+/** What a key name stands for (`KeyW`, `w`, `Space`, `Up`, `Shift`, `F5`, `Digit1`, `-` …). */
+export function keyInfo(name: string): KeyInfo | null {
+  const raw = name;
+  const n = raw.length === 1 ? raw : raw.trim();
+  if (!n) return null;
+  const alias = ALIASES[n.toLowerCase()];
+  if (alias) return NAMED[alias] ?? null;
+  if (NAMED[n]) return NAMED[n];
+  let m = /^Key([A-Za-z])$/.exec(n);
+  if (m || /^[a-z]$/i.test(n)) {
+    const ch = m ? (m[1] as string) : n;
+    const up = ch.toUpperCase();
+    const key = m ? ch.toLowerCase() : ch;
+    return { key, code: `Key${up}`, keyCode: up.charCodeAt(0), text: key };
+  }
+  m = /^Digit([0-9])$/.exec(n);
+  if (m || /^[0-9]$/.test(n)) {
+    const d = m ? (m[1] as string) : n;
+    return { key: d, code: `Digit${d}`, keyCode: 48 + Number(d), text: d };
+  }
+  m = /^F([1-9]|1[0-2])$/i.exec(n);
+  if (m) {
+    const f = Number(m[1]);
+    return { key: `F${f}`, code: `F${f}`, keyCode: 111 + f };
+  }
+  const p = PUNCT[n];
+  if (p) return { key: n, code: p[0], keyCode: p[1], text: n };
+  for (const [ch, [code, keyCode, shifted]] of Object.entries(PUNCT)) {
+    if (n === code) return { key: ch, code, keyCode, text: ch };
+    if (n === shifted) return { key: shifted, code, keyCode, text: shifted, mod: 0 };
+  }
+  return null;
+}
+
+/** The key events for typing one character: a key with Shift where needed, else none. */
+function charKey(ch: string): { info: KeyInfo; shift: boolean } | null {
+  if (/^[A-Z]$/.test(ch)) {
+    return {
+      info: { key: ch, code: `Key${ch}`, keyCode: ch.charCodeAt(0), text: ch },
+      shift: true,
+    };
+  }
+  const d = SHIFTED_DIGITS.indexOf(ch);
+  if (d >= 0)
+    return { info: { key: ch, code: `Digit${d}`, keyCode: 48 + d, text: ch }, shift: true };
+  for (const [, [code, keyCode, shifted]] of Object.entries(PUNCT)) {
+    if (ch === shifted) return { info: { key: ch, code, keyCode, text: ch }, shift: true };
+  }
+  const info = keyInfo(ch);
+  if (!info || info.mod) return null;
+  return { info, shift: false };
+}
+
+// ---- Steps --------------------------------------------------------------------------------------
+
+type Point = [number, number];
+export type Step =
+  | { kind: "down" | "up"; key: KeyInfo; name: string }
+  | { kind: "press"; key: KeyInfo; name: string; ms: number }
+  | { kind: "wait"; ms: number }
+  | { kind: "move"; at: Point }
+  | { kind: "mouse_down" | "mouse_up"; at: Point; button: string }
+  | { kind: "click"; at: Point; button: string; count: number }
+  | { kind: "drag"; from: Point; to: Point; ms: number; button: string }
+  | { kind: "wheel"; at: Point; dx: number; dy: number }
+  | { kind: "type"; text: string }
+  | { kind: "frame" };
+
+const clampMs = (v: unknown, dflt: number, max = MAX_WAIT) => {
+  const n = Number(v ?? dflt);
+  if (!Number.isFinite(n) || n < 0) return dflt;
+  return Math.min(max, Math.round(n));
+};
+
+function point(v: unknown, what: string): Point {
+  if (Array.isArray(v) && v.length >= 2 && v.every((x) => typeof x === "number" && isFinite(x)))
+    return [v[0] as number, v[1] as number];
+  throw new Error(`${what} needs [x, y] in screenshot pixels.`);
+}
+
+function button(v: unknown): string {
+  const b = typeof v === "string" ? v.toLowerCase() : "left";
+  if (!["left", "right", "middle"].includes(b)) throw new Error(`Unknown mouse button “${b}”.`);
+  return b;
+}
+
+/** Reads the model's steps; throws with the step's number on anything wrong. */
+export function parseSteps(raw: unknown): Step[] {
+  if (!Array.isArray(raw) || raw.length === 0)
+    throw new Error(
+      'play needs steps, e.g. [{"down":"KeyD"},{"wait":400},{"press":"Space"},{"wait":600},{"up":"KeyD"}].',
+    );
+  if (raw.length > MAX_STEPS) throw new Error(`At most ${MAX_STEPS} steps in one play call.`);
+  return raw.map((r, i) => {
+    const n = i + 1;
+    if (!r || typeof r !== "object") throw new Error(`Step ${n} isn't an object.`);
+    const s = r as Args;
+    const key = (k: unknown) => {
+      const name = String(k ?? "");
+      const info = keyInfo(name);
+      if (!info)
+        throw new Error(
+          `Step ${n}: unknown key “${name}” (use e.g. KeyW, Space, ArrowUp, Shift, Enter).`,
+        );
+      return { key: info, name };
+    };
+    try {
+      if ("down" in s) return { kind: "down", ...key(s.down) };
+      if ("up" in s) return { kind: "up", ...key(s.up) };
+      if ("press" in s) return { kind: "press", ...key(s.press), ms: clampMs(s.ms, 80) };
+      if ("wait" in s) return { kind: "wait", ms: clampMs(s.wait, 0) };
+      if ("move" in s) return { kind: "move", at: point(s.move, "move") };
+      if ("mouse_down" in s)
+        return {
+          kind: "mouse_down",
+          at: point(s.mouse_down, "mouse_down"),
+          button: button(s.button),
+        };
+      if ("mouse_up" in s)
+        return { kind: "mouse_up", at: point(s.mouse_up, "mouse_up"), button: button(s.button) };
+      if ("click" in s)
+        return {
+          kind: "click",
+          at: point(s.click, "click"),
+          button: button(s.button),
+          count: Math.min(3, Math.max(1, Math.round(Number(s.count ?? 1)) || 1)),
+        };
+      if ("drag" in s) {
+        const d = s.drag;
+        if (!Array.isArray(d) || d.length < 4 || !d.slice(0, 4).every((x) => typeof x === "number"))
+          throw new Error("drag needs [x1, y1, x2, y2] in screenshot pixels.");
+        return {
+          kind: "drag",
+          from: [d[0] as number, d[1] as number],
+          to: [d[2] as number, d[3] as number],
+          ms: clampMs(s.ms, 300),
+          button: button(s.button),
+        };
+      }
+      if ("wheel" in s)
+        return {
+          kind: "wheel",
+          at: point(s.wheel, "wheel"),
+          dx: Number(s.dx ?? 0) || 0,
+          dy: Number(s.dy ?? 0) || 0,
+        };
+      if ("type" in s) return { kind: "type", text: String(s.type ?? "").slice(0, 2_000) };
+      if ("frame" in s) return { kind: "frame" };
+    } catch (e) {
+      const msg = e instanceof Error ? e.message : String(e);
+      throw new Error(msg.startsWith("Step ") ? msg : `Step ${n}: ${msg}`);
+    }
+    throw new Error(
+      `Step ${n}: unknown step ${JSON.stringify(s).slice(0, 80)} (use down, up, press, wait, move, mouse_down, mouse_up, click, drag, wheel, type or frame).`,
+    );
+  });
+}
+
+/** How long the steps take, in ms (waits, presses, drags and typing). */
+export function plannedMs(steps: Step[]): number {
+  let t = 0;
+  for (const s of steps) {
+    if (s.kind === "wait" || s.kind === "press" || s.kind === "drag") t += s.ms;
+    else if (s.kind === "type") t += s.text.length * 20;
+  }
+  return t;
+}
+
+function describeStep(s: Step): string {
+  switch (s.kind) {
+    case "down":
+    case "up":
+      return `${s.kind} ${s.key.code}`;
+    case "press":
+      return `press ${s.key.code} for ${s.ms} ms`;
+    case "wait":
+      return `wait ${s.ms} ms`;
+    case "move":
+      return `move to ${s.at.join(",")}`;
+    case "mouse_down":
+    case "mouse_up":
+      return `${s.kind.replace("_", " ")} ${s.button} at ${s.at.join(",")}`;
+    case "click":
+      return `${s.count > 1 ? `${s.count}× ` : ""}click ${s.button === "left" ? "" : `${s.button} `}at ${s.at.join(",")}`;
+    case "drag":
+      return `drag ${s.from.join(",")} → ${s.to.join(",")} in ${s.ms} ms`;
+    case "wheel":
+      return `wheel at ${s.at.join(",")} (dx ${s.dx}, dy ${s.dy})`;
+    case "type":
+      return `type “${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}”`;
+    case "frame":
+      return "frame";
+  }
+}
+
+// ---- Running ------------------------------------------------------------------------------------
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const BUTTON_BITS: Record<string, number> = { left: 1, right: 2, middle: 4 };
+
+interface Frame {
+  t: number;
+  data: string;
+}
+
+interface PlayOptions {
+  /** True once the user pressed Stop in Chrome. */
+  stopped: () => boolean;
+}
+
+function fmtValue(v: unknown): string {
+  if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(3);
+  if (v === undefined) return "undefined";
+  const s = typeof v === "string" ? JSON.stringify(v) : (JSON.stringify(v) ?? String(v));
+  return s.length > 60 ? `${s.slice(0, 59)}…` : s;
+}
+
+const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
+
+function base64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let bin = "";
+  for (let i = 0; i < bytes.length; i += 0x8000)
+    bin += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(bin);
+}
+
+async function bitmap(data: string): Promise<ImageBitmap> {
+  const bin = atob(data);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return createImageBitmap(new Blob([bytes], { type: "image/jpeg" }));
+}
+
+async function jpeg(canvas: OffscreenCanvas, quality = 0.72): Promise<string> {
+  const blob = await canvas.convertToBlob({ type: "image/jpeg", quality });
+  return base64(await blob.arrayBuffer());
+}
+
+/** One picture of all frames, each labelled with its time (up to 4 columns). */
+export async function contactSheet(frames: Frame[]): Promise<string | null> {
+  if (frames.length === 0) return null;
+  const imgs = await Promise.all(frames.map((f) => bitmap(f.data)));
+  const first = imgs[0] as ImageBitmap;
+  const cols = Math.min(4, imgs.length);
+  const rows = Math.ceil(imgs.length / cols);
+  const cw = SHEET_CELL;
+  const ch = Math.max(1, Math.round((cw * first.height) / Math.max(1, first.width)));
+  const gap = 4;
+  const canvas = new OffscreenCanvas(cols * cw + (cols - 1) * gap, rows * ch + (rows - 1) * gap);
+  const g = canvas.getContext("2d") as OffscreenCanvasRenderingContext2D;
+  g.fillStyle = "#000";
+  g.fillRect(0, 0, canvas.width, canvas.height);
+  imgs.forEach((img, i) => {
+    const x = (i % cols) * (cw + gap);
+    const y = Math.floor(i / cols) * (ch + gap);
+    // Each frame keeps its own shape inside its cell.
+    const scale = Math.min(cw / Math.max(1, img.width), ch / Math.max(1, img.height));
+    const fw = Math.round(img.width * scale);
+    const fh = Math.round(img.height * scale);
+    g.drawImage(img, x + Math.round((cw - fw) / 2), y + Math.round((ch - fh) / 2), fw, fh);
+    const label = `${i + 1} · ${secs((frames[i] as Frame).t)}`;
+    g.font = "bold 14px sans-serif";
+    const w = g.measureText(label).width + 10;
+    g.fillStyle = "rgba(0,0,0,0.75)";
+    g.fillRect(x, y, w, 20);
+    g.fillStyle = "#fff";
+    g.fillText(label, x + 5, y + 15);
+  });
+  for (const img of imgs) img.close();
+  return jpeg(canvas);
+}
+
+async function scaled(data: string, maxWidth: number): Promise<string> {
+  const img = await bitmap(data);
+  const w = Math.min(maxWidth, img.width);
+  const h = Math.max(1, Math.round((w * img.height) / Math.max(1, img.width)));
+  const canvas = new OffscreenCanvas(w, h);
+  (canvas.getContext("2d") as OffscreenCanvasRenderingContext2D).drawImage(img, 0, 0, w, h);
+  img.close();
+  return jpeg(canvas, 0.8);
+}
+
+/** Runs a play call in a tab (already checked to be local and allowed). */
+export async function play(tabId: number, args: Args, opts: PlayOptions): Promise<PlayResult> {
+  const steps = parseSteps(args.steps);
+  const planned = plannedMs(steps);
+  if (planned > MAX_MS)
+    throw new Error(
+      `These steps take ${secs(planned)}; one play call may take at most ${MAX_MS / 1000} s. Split them over several calls.`,
+    );
+  const fr = (args.frames ?? {}) as Args;
+  const maxFrames = Math.min(16, Math.max(1, Math.round(Number(fr.max ?? 8)) || 8));
+  const askedEvery = Math.min(2_000, Math.max(50, Math.round(Number(fr.every_ms ?? 200)) || 200));
+  // Spread the frames over the whole run (the last one is taken at the end).
+  const every = maxFrames > 1 ? Math.max(askedEvery, Math.ceil(planned / (maxFrames - 1))) : 0;
+  const watch = (Array.isArray(args.watch) ? args.watch : [])
+    .map((w) => String(w ?? "").trim())
+    .filter(Boolean)
+    .slice(0, MAX_WATCH);
+
+  const target = { tabId };
+  const d = dbg();
+  const send = <T = unknown>(method: string, params?: Record<string, unknown>) =>
+    d.sendCommand<T>(target, method, params);
+
+  let detached: string | null = null;
+  const onDetach = (src: Debuggee, reason: string) => {
+    if (src.tabId === tabId) detached = reason;
+  };
+  const logs: string[] = [];
+  const startedAt = Date.now();
+  const onEvent = (src: Debuggee, method: string, params?: unknown) => {
+    if (src.tabId !== tabId || logs.length >= 30) return;
+    const p = (params ?? {}) as Args;
+    if (method === "Runtime.exceptionThrown") {
+      const det = (p.exceptionDetails ?? {}) as Args;
+      const ex = (det.exception ?? {}) as Args;
+      const ts = Number(p.timestamp ?? 0);
+      if (ts && ts < startedAt - 50) return;
+      const where = det.url
+        ? ` (${String(det.url).split("/").pop()}:${Number(det.lineNumber ?? 0) + 1})`
+        : "";
+      logs.push(
+        `[uncaught] ${String(ex.description ?? det.text ?? "error").split("\n")[0]}${where}`,
+      );
+    } else if (method === "Runtime.consoleAPICalled") {
+      const type = String(p.type ?? "");
+      if (type !== "error" && type !== "warning" && type !== "assert") return;
+      const ts = Number(p.timestamp ?? 0);
+      if (ts && ts < startedAt - 50) return;
+      const text = ((p.args ?? []) as Args[])
+        .map((a) =>
+          a.value !== undefined ? String(a.value) : String(a.description ?? a.type ?? ""),
+        )
+        .join(" ");
+      logs.push(`[${type === "warning" ? "warn" : "error"}] ${text.slice(0, 300)}`);
+    }
+  };
+
+  try {
+    await d.attach(target, "1.3");
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    throw new Error(
+      `Chrome didn't let Oxide play on this tab (${msg}). If the tab's DevTools or another debugger is open, close it and try again.`,
+    );
+  }
+  d.onDetach.addListener(onDetach);
+  d.onEvent.addListener(onEvent);
+
+  const held = new Map<string, KeyInfo>();
+  let mods = 0;
+  let mouse: Point = [0, 0];
+  let buttons = 0;
+  const frames: Frame[] = [];
+  const rows: { t: number; values: string[] }[] = [];
+  const failed = new Map<number, string>();
+  const timeline: string[] = [];
+  let dpr = 1;
+  let view = { w: 0, h: 0 };
+  let t0 = 0;
+  let running = true;
+
+  const check = () => {
+    if (detached)
+      throw new Error(
+        detached === "canceled_by_user"
+          ? "The user closed Chrome's debugging bar, which ended the playtest. Don't start it again unless they ask."
+          : `Chrome ended the playtest (${detached}).`,
+      );
+    if (opts.stopped()) throw new Error("The user pressed Stop in Chrome.");
+  };
+
+  const css = (p: Point) => ({ x: p[0] / dpr, y: p[1] / dpr });
+
+  const key = async (type: "down" | "up", k: KeyInfo, extraMods = 0) => {
+    if (type === "down") {
+      if (k.mod) mods |= k.mod;
+      held.set(k.code, k);
+    }
+    const m = mods | extraMods;
+    const text = type === "down" && k.text && !(m & 0b0111) ? k.text : undefined;
+    await send("Input.dispatchKeyEvent", {
+      type: type === "up" ? "keyUp" : text ? "keyDown" : "rawKeyDown",
+      key: k.key,
+      code: k.code,
+      windowsVirtualKeyCode: k.keyCode,
+      nativeVirtualKeyCode: k.keyCode,
+      modifiers: m,
+      location: k.location ?? 0,
+      ...(text ? { text, unmodifiedText: text } : {}),
+    });
+    if (type === "up") {
+      if (k.mod) mods &= ~k.mod;
+      held.delete(k.code);
+    }
+  };
+
+  const mouseEvent = async (
+    type: "mouseMoved" | "mousePressed" | "mouseReleased",
+    at: Point,
+    btn = "none",
+    clickCount = 0,
+  ) => {
+    mouse = at;
+    await send("Input.dispatchMouseEvent", {
+      type,
+      ...css(at),
+      button: btn,
+      buttons,
+      clickCount,
+      modifiers: mods,
+    });
+  };
+
+  const snap = async () => {
+    const t = Math.round(performance.now() - t0);
+    if (watch.length) {
+      const values: string[] = [];
+      for (let i = 0; i < watch.length; i++) {
+        if (failed.has(i)) {
+          values.push("—");
+          continue;
+        }
+        try {
+          const r = await send<{
+            result?: { value?: unknown; type?: string; description?: string };
+            exceptionDetails?: { exception?: { description?: string }; text?: string };
+          }>("Runtime.evaluate", {
+            expression: watch[i],
+            returnByValue: true,
+            timeout: 250,
+            silent: true,
+          });
+          if (r.exceptionDetails) {
+            failed.set(
+              i,
+              String(
+                r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "error",
+              ).split("\n")[0] ?? "error",
+            );
+            values.push("—");
+          } else values.push(fmtValue(r.result?.value ?? r.result?.description));
+        } catch (e) {
+          failed.set(i, e instanceof Error ? e.message : String(e));
+          values.push("—");
+        }
+      }
+      rows.push({ t, values });
+    }
+    try {
+      const shot = await send<{ data: string }>("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 70,
+        captureBeyondViewport: false,
+        fromSurface: true,
+      });
+      frames.push({ t, data: shot.data });
+    } catch {
+      // A frame that couldn't be taken (the page navigating): skip it.
+    }
+  };
+
+  try {
+    await send("Runtime.enable").catch(() => undefined);
+    await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
+    // Chrome's debugging bar appears just after attaching and makes the page shorter: wait
+    // until the viewport stops changing, so the frames (and the game) don't change size.
+    const viewport = async () =>
+      (
+        await send<{ result?: { value?: { dpr: number; w: number; h: number } } }>(
+          "Runtime.evaluate",
+          {
+            expression: "({dpr: window.devicePixelRatio || 1, w: innerWidth, h: innerHeight})",
+            returnByValue: true,
+          },
+        )
+      ).result?.value;
+    let v = await viewport();
+    for (let i = 0, same = 0; i < 15 && same < 3; i++) {
+      await sleep(60);
+      const now = await viewport();
+      same = now && v && now.w === v.w && now.h === v.h ? same + 1 : 0;
+      v = now;
+    }
+    if (v) {
+      dpr = v.dpr || 1;
+      view = { w: Math.round(v.w * dpr), h: Math.round(v.h * dpr) };
+    }
+    check();
+
+    t0 = performance.now();
+    // Timed frames, alongside the steps (the last one is taken after them).
+    const ticker = (async () => {
+      if (maxFrames < 2) return;
+      let next = 0;
+      while (running && frames.length < maxFrames - 1) {
+        const wait = next - (performance.now() - t0);
+        if (wait > 0) await sleep(wait);
+        if (!running) break;
+        await snap();
+        next += every;
+      }
+    })();
+
+    for (const s of steps) {
+      check();
+      timeline.push(`${secs(performance.now() - t0)} ${describeStep(s)}`);
+      switch (s.kind) {
+        case "down":
+          await key("down", s.key);
+          break;
+        case "up":
+          await key("up", s.key);
+          break;
+        case "press":
+          await key("down", s.key);
+          await sleep(s.ms);
+          await key("up", s.key);
+          break;
+        case "wait": {
+          const end = performance.now() + s.ms;
+          while (performance.now() < end) {
+            check();
+            await sleep(Math.min(100, end - performance.now()));
+          }
+          break;
+        }
+        case "move":
+          await mouseEvent("mouseMoved", s.at);
+          break;
+        case "mouse_down":
+          await mouseEvent("mouseMoved", s.at);
+          buttons |= BUTTON_BITS[s.button] ?? 1;
+          await mouseEvent("mousePressed", s.at, s.button, 1);
+          break;
+        case "mouse_up":
+          buttons &= ~(BUTTON_BITS[s.button] ?? 1);
+          await mouseEvent("mouseReleased", s.at, s.button, 1);
+          break;
+        case "click":
+          await mouseEvent("mouseMoved", s.at);
+          for (let c = 1; c <= s.count; c++) {
+            buttons |= BUTTON_BITS[s.button] ?? 1;
+            await mouseEvent("mousePressed", s.at, s.button, c);
+            buttons &= ~(BUTTON_BITS[s.button] ?? 1);
+            await mouseEvent("mouseReleased", s.at, s.button, c);
+          }
+          break;
+        case "drag": {
+          await mouseEvent("mouseMoved", s.from);
+          buttons |= BUTTON_BITS[s.button] ?? 1;
+          await mouseEvent("mousePressed", s.from, s.button, 1);
+          const n = Math.max(2, Math.round(s.ms / 16));
+          const start = performance.now();
+          for (let i = 1; i <= n; i++) {
+            const f = i / n;
+            const at: Point = [
+              s.from[0] + (s.to[0] - s.from[0]) * f,
+              s.from[1] + (s.to[1] - s.from[1]) * f,
+            ];
+            await mouseEvent("mouseMoved", at);
+            const due = start + s.ms * f - performance.now();
+            if (due > 0) await sleep(due);
+          }
+          buttons &= ~(BUTTON_BITS[s.button] ?? 1);
+          await mouseEvent("mouseReleased", s.to, s.button, 1);
+          break;
+        }
+        case "wheel":
+          await send("Input.dispatchMouseEvent", {
+            type: "mouseWheel",
+            ...css(s.at),
+            deltaX: s.dx,
+            deltaY: s.dy,
+            modifiers: mods,
+          });
+          mouse = s.at;
+          break;
+        case "type":
+          for (const ch of s.text) {
+            const k = charKey(ch);
+            if (!k) {
+              await send("Input.insertText", { text: ch });
+            } else {
+              await key("down", k.info, k.shift ? 8 : 0);
+              await key("up", k.info, k.shift ? 8 : 0);
+            }
+            await sleep(20);
+          }
+          break;
+        case "frame":
+          await snap();
+          break;
+      }
+    }
+    running = false;
+    await ticker;
+    check();
+    await snap();
+  } finally {
+    running = false;
+    // Never leave a key or a button held down.
+    for (const k of [...held.values()]) await key("up", k).catch(() => undefined);
+    if (buttons) {
+      for (const [b, bit] of Object.entries(BUTTON_BITS)) {
+        if (buttons & bit) {
+          buttons &= ~bit;
+          await mouseEvent("mouseReleased", mouse, b, 1).catch(() => undefined);
+        }
+      }
+    }
+    d.onEvent.removeListener(onEvent);
+    d.onDetach.removeListener(onDetach);
+    if (!detached) await d.detach(target).catch(() => undefined);
+  }
+
+  const total = performance.now() - t0;
+  const tab = await chrome.tabs.get(tabId).catch(() => null);
+  const lines: string[] = [];
+  lines.push(
+    `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels (x and y in steps use these).`,
+  );
+  lines.push("", "Timeline:", ...timeline.map((l) => `  ${l}`));
+  if (watch.length) {
+    lines.push("", `Watched (${rows.length} readings):`);
+    lines.push(
+      `  t       | ${watch.map((w, i) => `${i + 1}: ${w.length > 40 ? `${w.slice(0, 39)}…` : w}`).join(" | ")}`,
+    );
+    for (const r of rows) lines.push(`  ${secs(r.t).padEnd(7)} | ${r.values.join(" | ")}`);
+    for (const [i, err] of failed) lines.push(`  ${i + 1} failed: ${err}`);
+  }
+  lines.push(
+    "",
+    logs.length
+      ? `Console during the run (${logs.length}):\n${logs.map((c) => `  ${c}`).join("\n")}`
+      : "Console during the run: no errors or warnings.",
+  );
+  const content: Content[] = [];
+  const sheet = await contactSheet(frames).catch(() => null);
+  const last = frames[frames.length - 1];
+  if (sheet) {
+    lines.push(
+      "",
+      `Frames: ${frames.length}${maxFrames > 1 ? ` (about every ${every} ms, the last at the end)` : ""}. The first picture is a contact sheet, each frame labelled with its number and time; the second is the last frame larger.`,
+    );
+  } else {
+    lines.push("", "No frames could be taken.");
+  }
+  content.push({ type: "text", text: lines.join("\n") });
+  if (sheet) content.push({ type: "image", data: sheet, mimeType: "image/jpeg" });
+  if (last) {
+    const big = await scaled(last.data, FINAL_WIDTH).catch(() => null);
+    if (big) content.push({ type: "image", data: big, mimeType: "image/jpeg" });
+  }
+  return { content };
+}
