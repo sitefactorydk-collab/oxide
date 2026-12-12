@@ -1,0 +1,722 @@
+//! Local previews (Phase 38): a small static web server inside Oxide, so models (and the user)
+//! can open a local web page over `http://` in Chrome, the browser agent or a browser.
+//!
+//! `file://` pages can't be opened by Oxide's Chrome extension, and ES modules and `fetch()`
+//! don't work there anyway; a server a model starts with `run_command` never ends and blocks
+//! the shell tool. Instead, Oxide serves the folders shared with a chat:
+//!
+//! - One server for the whole app, started on first use, bound to `127.0.0.1` on a free port.
+//! - A **mount** is one folder shared with a chat, under an unguessable token:
+//!   `http://127.0.0.1:<port>/p/<token>/<path>`. The same chat and folder keep their token
+//!   while Oxide runs; [`Previews::forget_chat`] removes a chat's mounts.
+//! - GET and HEAD only; nothing is ever written. Paths are percent-decoded, `..` and the like
+//!   refused, the result resolved and kept inside the mount (symlinks out are refused), and
+//!   Oxide's own folders are never served. The `Host` header must be the server's own address
+//!   (against DNS rebinding).
+
+use std::collections::HashMap;
+use std::io::SeekFrom;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
+
+use base64::Engine as _;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use rand::RngCore as _;
+use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
+use tokio::sync::OnceCell;
+
+/// The most bytes a request's head may have.
+const MAX_HEAD: usize = 16 * 1024;
+/// How long a client may take to send its request.
+const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
+/// The most entries a folder listing shows.
+const MAX_LISTING: usize = 2000;
+
+/// One folder served under a token.
+#[derive(Debug, Clone)]
+struct Mount {
+    root: PathBuf,
+    conversation_id: String,
+}
+
+struct Inner {
+    port: OnceCell<u16>,
+    mounts: Mutex<HashMap<String, Mount>>,
+    /// Folders never served (Oxide's data, config and logs), resolved where they exist.
+    protected: Vec<PathBuf>,
+}
+
+/// Local previews. Cheap to clone.
+#[derive(Clone)]
+pub struct Previews(Arc<Inner>);
+
+impl Default for Previews {
+    fn default() -> Self {
+        Self::new(&[])
+    }
+}
+
+impl std::fmt::Debug for Previews {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Previews")
+            .field("port", &self.0.port.get())
+            .finish_non_exhaustive()
+    }
+}
+
+/// A folder's preview: where it is served.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PreviewMount {
+    /// `http://127.0.0.1:<port>/p/<token>/` (ends with `/`).
+    pub base_url: String,
+    /// The folder served (resolved).
+    pub root: PathBuf,
+}
+
+impl PreviewMount {
+    /// The address of `rel` (a path inside the folder, `/`-separated) under this mount.
+    pub fn url_of(&self, rel: &str) -> String {
+        let encoded: Vec<String> = rel
+            .split('/')
+            .filter(|s| !s.is_empty())
+            .map(encode_segment)
+            .collect();
+        format!("{}{}", self.base_url, encoded.join("/"))
+    }
+}
+
+fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
+    m.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+fn new_token() -> String {
+    let mut b = [0u8; 18];
+    rand::thread_rng().fill_bytes(&mut b);
+    URL_SAFE_NO_PAD.encode(b)
+}
+
+/// Percent-encodes one path segment.
+fn encode_segment(s: &str) -> String {
+    let mut out = String::new();
+    for b in s.bytes() {
+        if b.is_ascii_alphanumeric() || b"-._~!$&'()*+,;=@".contains(&b) {
+            out.push(char::from(b));
+        } else {
+            out.push_str(&format!("%{b:02X}"));
+        }
+    }
+    out
+}
+
+/// Percent-decodes one path segment (`None`: bad escapes or not UTF-8).
+fn decode_segment(s: &str) -> Option<String> {
+    let bytes = s.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'%' {
+            let hex = s.get(i + 1..i + 3)?;
+            out.push(u8::from_str_radix(hex, 16).ok()?);
+            i += 3;
+        } else {
+            out.push(bytes[i]);
+            i += 1;
+        }
+    }
+    String::from_utf8(out).ok()
+}
+
+impl Previews {
+    /// `protected`: folders never served (Oxide's data, config and log folders).
+    pub fn new(protected: &[PathBuf]) -> Self {
+        let protected = protected
+            .iter()
+            .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
+            .collect();
+        Self(Arc::new(Inner {
+            port: OnceCell::new(),
+            mounts: Mutex::new(HashMap::new()),
+            protected,
+        }))
+    }
+
+    fn is_protected(&self, p: &Path) -> bool {
+        self.0.protected.iter().any(|x| p.starts_with(x))
+    }
+
+    /// The server's port, starting it on first use.
+    pub async fn port(&self) -> Result<u16, String> {
+        let this = self.clone();
+        self.0
+            .port
+            .get_or_try_init(|| async move {
+                let listener = TcpListener::bind(("127.0.0.1", 0))
+                    .await
+                    .map_err(|e| format!("The preview server couldn't start: {e}"))?;
+                let port = listener
+                    .local_addr()
+                    .map_err(|e| format!("The preview server couldn't start: {e}"))?
+                    .port();
+                tracing::info!(port, "preview server listening on 127.0.0.1");
+                tokio::spawn(async move { this.serve(listener, port).await });
+                Ok(port)
+            })
+            .await
+            .copied()
+    }
+
+    /// Serves `root` (a folder shared with the chat, already resolved) for `conversation_id`.
+    /// The same chat and folder get the same address while Oxide runs.
+    pub async fn mount(&self, conversation_id: &str, root: &Path) -> Result<PreviewMount, String> {
+        let r = root.to_path_buf();
+        let root = tokio::task::spawn_blocking(move || std::fs::canonicalize(&r))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("“{}” can't be previewed: {e}", root.display()))?;
+        if self.is_protected(&root) {
+            return Err("Oxide's own folders can't be previewed.".into());
+        }
+        let port = self.port().await?;
+        let token = {
+            let mut mounts = lock(&self.0.mounts);
+            let found = mounts
+                .iter()
+                .find(|(_, m)| m.conversation_id == conversation_id && m.root == root)
+                .map(|(t, _)| t.clone());
+            match found {
+                Some(t) => t,
+                None => {
+                    let t = new_token();
+                    mounts.insert(
+                        t.clone(),
+                        Mount {
+                            root: root.clone(),
+                            conversation_id: conversation_id.to_owned(),
+                        },
+                    );
+                    t
+                }
+            }
+        };
+        Ok(PreviewMount {
+            base_url: format!("http://127.0.0.1:{port}/p/{token}/"),
+            root,
+        })
+    }
+
+    /// Stops serving a chat's folders (the chat was deleted).
+    pub fn forget_chat(&self, conversation_id: &str) {
+        lock(&self.0.mounts).retain(|_, m| m.conversation_id != conversation_id);
+    }
+
+    async fn serve(self, listener: TcpListener, port: u16) {
+        loop {
+            match listener.accept().await {
+                Ok((stream, _)) => {
+                    let this = self.clone();
+                    tokio::spawn(async move {
+                        if let Err(e) = this.handle(stream, port).await {
+                            tracing::debug!("preview request ended: {e}");
+                        }
+                    });
+                }
+                Err(e) => {
+                    tracing::warn!("preview server: {e}");
+                    tokio::time::sleep(Duration::from_millis(200)).await;
+                }
+            }
+        }
+    }
+
+    async fn handle(&self, mut stream: TcpStream, port: u16) -> std::io::Result<()> {
+        let head = match tokio::time::timeout(HEAD_TIMEOUT, read_head(&mut stream)).await {
+            Ok(Ok(Some(h))) => h,
+            Ok(Ok(None)) => return respond(&mut stream, 400, "Bad request", false).await,
+            Ok(Err(e)) => return Err(e),
+            Err(_) => return Ok(()),
+        };
+        let req = match Request::parse(&head) {
+            Some(r) => r,
+            None => return respond(&mut stream, 400, "Bad request", false).await,
+        };
+        let head_only = req.method == "HEAD";
+        if req.method != "GET" && !head_only {
+            return respond(&mut stream, 405, "Only GET and HEAD", head_only).await;
+        }
+        let host_ok = req.header("host").is_some_and(|h| {
+            let h = h.to_ascii_lowercase();
+            h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}")
+        });
+        if !host_ok {
+            return respond(&mut stream, 400, "Bad host", head_only).await;
+        }
+        let (this, path) = (self.clone(), req.path.clone());
+        let resolved = tokio::task::spawn_blocking(move || this.resolve(&path))
+            .await
+            .unwrap_or(Resolved::Missing);
+        match resolved {
+            Resolved::File(path) => {
+                serve_file(&mut stream, &path, req.header("range"), head_only).await
+            }
+            Resolved::Folder(path, url_path) => {
+                if !url_path.ends_with('/') {
+                    // So relative addresses in the page resolve inside the folder.
+                    let location = format!("{url_path}/");
+                    return redirect(&mut stream, &location).await;
+                }
+                let index = path.join("index.html");
+                if tokio::fs::metadata(&index).await.is_ok_and(|m| m.is_file()) {
+                    return serve_file(&mut stream, &index, None, head_only).await;
+                }
+                let body = listing(&path, &url_path).await;
+                send(
+                    &mut stream,
+                    200,
+                    "OK",
+                    "text/html; charset=utf-8",
+                    body.as_bytes(),
+                    head_only,
+                )
+                .await
+            }
+            Resolved::Missing => respond(&mut stream, 404, "Not found", head_only).await,
+            Resolved::Bad => respond(&mut stream, 400, "Bad path", head_only).await,
+        }
+    }
+
+    /// Maps `/p/<token>/<path>` to a file or folder inside its mount. Blocking.
+    fn resolve(&self, url_path: &str) -> Resolved {
+        let path = url_path.split(['?', '#']).next().unwrap_or_default();
+        let Some(rest) = path.strip_prefix("/p/") else {
+            return Resolved::Missing;
+        };
+        let (token, tail) = rest.split_once('/').unwrap_or((rest, ""));
+        let Some(mount) = lock(&self.0.mounts).get(token).cloned() else {
+            return Resolved::Missing;
+        };
+        let mut target = mount.root.clone();
+        for seg in tail.split('/').filter(|s| !s.is_empty()) {
+            let Some(seg) = decode_segment(seg) else {
+                return Resolved::Bad;
+            };
+            if seg == ".."
+                || seg == "."
+                || seg.contains(['\\', '/', ':', '\0'])
+                || Path::new(&seg).is_absolute()
+            {
+                return Resolved::Bad;
+            }
+            target.push(seg);
+        }
+        let Ok(real) = std::fs::canonicalize(&target) else {
+            return Resolved::Missing;
+        };
+        if !real.starts_with(&mount.root) || self.is_protected(&real) {
+            return Resolved::Missing;
+        }
+        if real.is_dir() {
+            Resolved::Folder(real, path.to_owned())
+        } else if real.is_file() {
+            Resolved::File(real)
+        } else {
+            Resolved::Missing
+        }
+    }
+}
+
+enum Resolved {
+    File(PathBuf),
+    /// The folder and the address path it was asked for.
+    Folder(PathBuf, String),
+    Missing,
+    Bad,
+}
+
+/// Reads up to the blank line ending a request's head (`None`: too long or closed early).
+async fn read_head(stream: &mut TcpStream) -> std::io::Result<Option<String>> {
+    let mut buf = Vec::with_capacity(1024);
+    let mut chunk = [0u8; 2048];
+    loop {
+        let n = stream.read(&mut chunk).await?;
+        if n == 0 {
+            return Ok(None);
+        }
+        buf.extend_from_slice(&chunk[..n]);
+        if let Some(end) = buf.windows(4).position(|w| w == b"\r\n\r\n") {
+            buf.truncate(end);
+            return Ok(String::from_utf8(buf).ok());
+        }
+        if buf.len() > MAX_HEAD {
+            return Ok(None);
+        }
+    }
+}
+
+struct Request {
+    method: String,
+    path: String,
+    headers: Vec<(String, String)>,
+}
+
+impl Request {
+    fn parse(head: &str) -> Option<Self> {
+        let mut lines = head.split("\r\n");
+        let mut first = lines.next()?.split(' ');
+        let method = first.next()?.to_owned();
+        let path = first.next()?.to_owned();
+        let version = first.next()?;
+        if !version.starts_with("HTTP/1.") || !path.starts_with('/') {
+            return None;
+        }
+        let headers = lines
+            .filter_map(|l| l.split_once(':'))
+            .map(|(k, v)| (k.trim().to_ascii_lowercase(), v.trim().to_owned()))
+            .collect();
+        Some(Self {
+            method,
+            path,
+            headers,
+        })
+    }
+
+    fn header(&self, name: &str) -> Option<&str> {
+        self.headers
+            .iter()
+            .find(|(k, _)| k == name)
+            .map(|(_, v)| v.as_str())
+    }
+}
+
+/// The `Content-Type` for a file name.
+pub fn content_type(path: &Path) -> &'static str {
+    let ext = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .unwrap_or_default()
+        .to_ascii_lowercase();
+    match ext.as_str() {
+        "html" | "htm" => "text/html; charset=utf-8",
+        "js" | "mjs" | "cjs" => "text/javascript; charset=utf-8",
+        "css" => "text/css; charset=utf-8",
+        "json" | "map" => "application/json; charset=utf-8",
+        "webmanifest" => "application/manifest+json",
+        "txt" | "log" | "csv" => "text/plain; charset=utf-8",
+        "md" => "text/markdown; charset=utf-8",
+        "xml" => "application/xml",
+        "svg" => "image/svg+xml",
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "avif" => "image/avif",
+        "ico" => "image/x-icon",
+        "bmp" => "image/bmp",
+        "wasm" => "application/wasm",
+        "glb" => "model/gltf-binary",
+        "gltf" => "model/gltf+json",
+        "mp3" => "audio/mpeg",
+        "ogg" | "oga" => "audio/ogg",
+        "wav" => "audio/wav",
+        "m4a" => "audio/mp4",
+        "mp4" | "m4v" => "video/mp4",
+        "webm" => "video/webm",
+        "woff" => "font/woff",
+        "woff2" => "font/woff2",
+        "ttf" => "font/ttf",
+        "otf" => "font/otf",
+        "pdf" => "application/pdf",
+        _ => "application/octet-stream",
+    }
+}
+
+const COMMON_HEADERS: &str = "Cache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\n\
+                              Connection: close\r\n";
+
+async fn send(
+    stream: &mut TcpStream,
+    status: u16,
+    reason: &str,
+    content_type: &str,
+    body: &[u8],
+    head_only: bool,
+) -> std::io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 {status} {reason}\r\nContent-Type: {content_type}\r\nContent-Length: {}\r\n\
+         {COMMON_HEADERS}\r\n",
+        body.len()
+    );
+    stream.write_all(head.as_bytes()).await?;
+    if !head_only {
+        stream.write_all(body).await?;
+    }
+    stream.shutdown().await
+}
+
+async fn respond(
+    stream: &mut TcpStream,
+    status: u16,
+    text: &str,
+    head_only: bool,
+) -> std::io::Result<()> {
+    send(
+        stream,
+        status,
+        text,
+        "text/plain; charset=utf-8",
+        format!("{status} {text}\n").as_bytes(),
+        head_only,
+    )
+    .await
+}
+
+async fn redirect(stream: &mut TcpStream, location: &str) -> std::io::Result<()> {
+    let head = format!(
+        "HTTP/1.1 301 Moved Permanently\r\nLocation: {location}\r\nContent-Length: 0\r\n\
+         {COMMON_HEADERS}\r\n"
+    );
+    stream.write_all(head.as_bytes()).await?;
+    stream.shutdown().await
+}
+
+/// Parses a single `bytes=` range against a file of `len` bytes: `(start, end)` inclusive.
+/// `Err(())` when it can't be satisfied.
+fn parse_range(h: &str, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let spec = h.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None; // several ranges: send the whole file
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let r = if a.is_empty() {
+        let n: u64 = b.parse().ok()?;
+        if n == 0 || len == 0 {
+            return Some(Err(()));
+        }
+        (len.saturating_sub(n), len - 1)
+    } else {
+        let start: u64 = a.parse().ok()?;
+        let end = if b.is_empty() {
+            len.saturating_sub(1)
+        } else {
+            b.parse::<u64>().ok()?.min(len.saturating_sub(1))
+        };
+        if start >= len || start > end {
+            return Some(Err(()));
+        }
+        (start, end)
+    };
+    Some(Ok(r))
+}
+
+async fn serve_file(
+    stream: &mut TcpStream,
+    path: &Path,
+    range: Option<&str>,
+    head_only: bool,
+) -> std::io::Result<()> {
+    let mut file = match tokio::fs::File::open(path).await {
+        Ok(f) => f,
+        Err(_) => return respond(stream, 404, "Not found", head_only).await,
+    };
+    let len = file.metadata().await?.len();
+    let ctype = content_type(path);
+    let (status, start, count, extra) = match range.and_then(|r| parse_range(r, len)) {
+        Some(Ok((s, e))) => (
+            "206 Partial Content",
+            s,
+            e - s + 1,
+            format!("Content-Range: bytes {s}-{e}/{len}\r\n"),
+        ),
+        Some(Err(())) => {
+            let head = format!(
+                "HTTP/1.1 416 Range Not Satisfiable\r\nContent-Range: bytes */{len}\r\n\
+                 Content-Length: 0\r\n{COMMON_HEADERS}\r\n"
+            );
+            stream.write_all(head.as_bytes()).await?;
+            return stream.shutdown().await;
+        }
+        None => ("200 OK", 0, len, String::new()),
+    };
+    let head = format!(
+        "HTTP/1.1 {status}\r\nContent-Type: {ctype}\r\nContent-Length: {count}\r\n\
+         Accept-Ranges: bytes\r\n{extra}{COMMON_HEADERS}\r\n"
+    );
+    stream.write_all(head.as_bytes()).await?;
+    if !head_only {
+        if start > 0 {
+            file.seek(SeekFrom::Start(start)).await?;
+        }
+        let mut limited = file.take(count);
+        tokio::io::copy(&mut limited, stream).await?;
+    }
+    stream.shutdown().await
+}
+
+fn escape_html(s: &str) -> String {
+    s.replace('&', "&amp;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
+        .replace('"', "&quot;")
+}
+
+async fn listing(dir: &Path, url_path: &str) -> String {
+    let mut names: Vec<(String, bool)> = Vec::new();
+    if let Ok(mut rd) = tokio::fs::read_dir(dir).await {
+        while let Ok(Some(e)) = rd.next_entry().await {
+            if names.len() >= MAX_LISTING {
+                break;
+            }
+            let is_dir = e.file_type().await.is_ok_and(|t| t.is_dir());
+            names.push((e.file_name().to_string_lossy().into_owned(), is_dir));
+        }
+    }
+    names.sort_by(|a, b| {
+        b.1.cmp(&a.1)
+            .then(a.0.to_lowercase().cmp(&b.0.to_lowercase()))
+    });
+    let items: String = names
+        .iter()
+        .map(|(n, d)| {
+            let href = format!("{}{}", encode_segment(n), if *d { "/" } else { "" });
+            format!(
+                "<li><a href=\"{}\">{}{}</a></li>",
+                escape_html(&href),
+                escape_html(n),
+                if *d { "/" } else { "" }
+            )
+        })
+        .collect();
+    format!(
+        "<!doctype html><meta charset=\"utf-8\"><title>{0}</title>\
+         <h1>{0}</h1><ul>{items}</ul>",
+        escape_html(url_path)
+    )
+}
+
+/// Added to a browser tool's error when it was given a `file://` address.
+pub const FILE_URL_HINT: &str = "Local files can't be opened by their file:// address. Call \
+     open_preview with the file's path: it serves the shared folder over http://127.0.0.1 and \
+     returns an address to open instead.";
+
+/// The `open_preview` tool.
+pub fn preview_entry() -> crate::tools::ToolEntry {
+    crate::tools::ToolEntry {
+        api_name: oxide_core::workspace::OPEN_PREVIEW.into(),
+        kind: crate::tools::ToolKind::Builtin(crate::tools::Builtin::Preview),
+        title: Some("Preview a local page".into()),
+        description: "Serve a web page from a folder shared with this chat over \
+             http://127.0.0.1, so it can be opened in a browser (chrome__navigate, \
+             browser__navigate) or by the user. Use it to look at, test or screenshot local \
+             HTML (games, sites, demos): file:// addresses can't be opened, and never start \
+             a web server yourself with run_command or run_python (it never ends). Returns the \
+             page's address and the folder's address; other files in the folder are under the \
+             same address. Read-only; the addresses work while Oxide runs."
+            .into(),
+        schema: serde_json::json!({
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string",
+                    "description": "The page (an .html file) or a folder in the shared \
+                        folders. A folder opens its index.html. Default: the first shared \
+                        folder."
+                }
+            }
+        }),
+        read_only: true,
+        destructive: false,
+    }
+}
+
+/// Runs `open_preview` for a chat: mounts the shared folder holding `path` and says where the
+/// page is.
+pub async fn open_preview(
+    previews: &Previews,
+    conversation_id: &str,
+    sandbox: &crate::tools::files::Sandbox,
+    input: &serde_json::Value,
+) -> Result<String, String> {
+    let raw = input
+        .get("path")
+        .and_then(serde_json::Value::as_str)
+        .unwrap_or_default()
+        .to_owned();
+    let sb = sandbox.clone();
+    let (root, page, is_dir) = tokio::task::spawn_blocking(move || {
+        let p = sb.resolve(&raw)?;
+        let meta =
+            std::fs::metadata(&p).map_err(|_| format!("“{}” doesn't exist.", p.display()))?;
+        let root = sb
+            .root_for(&p)
+            .ok_or_else(|| "That path is outside the shared folders.".to_owned())?;
+        if meta.is_dir() && p.join("index.html").is_file() {
+            Ok::<_, String>((root, p.join("index.html"), false))
+        } else {
+            Ok((root, p.clone(), meta.is_dir()))
+        }
+    })
+    .await
+    .map_err(|e| e.to_string())??;
+    let mount = previews.mount(conversation_id, &root).await?;
+    let rel = page
+        .strip_prefix(&mount.root)
+        .ok()
+        .map(|r| {
+            r.components()
+                .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                .collect::<Vec<_>>()
+                .join("/")
+        })
+        .unwrap_or_default();
+    let mut url = mount.url_of(&rel);
+    if is_dir && !url.ends_with('/') {
+        url.push('/');
+    }
+    let shown = crate::tools::files::display_path(&page);
+    let folder = crate::tools::files::display_path(&mount.root);
+    let what = if is_dir {
+        "a listing of the folder (it has no index.html)"
+    } else {
+        "the page"
+    };
+    Ok(format!(
+        "Preview of {shown} ({what}):\n{url}\n\nThe folder {folder} is served read-only at \
+         {base} — other files in it are under that address. Open the page with \
+         chrome__navigate or browser__navigate to see it; take a screenshot and read the \
+         console to check it works. Give the user the address as a link too. It works while \
+         Oxide runs.",
+        base = mount.base_url
+    ))
+}
+
+/// A browser tool that refused a `file://` address gets a pointer to `open_preview`
+/// (Phase 38).
+pub(crate) fn with_file_url_hint(
+    entry: Option<&crate::tools::ToolEntry>,
+    input: &serde_json::Value,
+    mut out: crate::tools::ToolOutput,
+) -> crate::tools::ToolOutput {
+    let browser = entry.is_some_and(|e| {
+        matches!(
+            e.kind,
+            crate::tools::ToolKind::Chrome { .. } | crate::tools::ToolKind::Browser { .. }
+        )
+    });
+    let file_url = input.as_object().is_some_and(|o| {
+        o.values().any(|v| {
+            v.as_str()
+                .is_some_and(|s| s.trim_start().to_ascii_lowercase().starts_with("file:"))
+        })
+    });
+    if browser && file_url && out.is_error {
+        out.content
+            .push(oxide_core::ContentBlock::text(FILE_URL_HINT));
+    }
+    out
+}
+
+#[cfg(test)]
+#[path = "preview_tests.rs"]
+mod tests;

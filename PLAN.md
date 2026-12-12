@@ -1157,6 +1157,33 @@ Requested by the user on 2026-12-07, after comparing Oxide's Settings with the C
 
 *Built 2026-12-11* (see PROGRESS.md). Deviations: **Import results…** picks the folder in Rust (no `folder` argument; `benchmark_current` added for the page); exit step 4 asks the model (with a note while it runs) to write a file outside the workspace, since `run_python` isn't offered in runs; deleting a run deletes its chat too; Auto's "calls without an Auto mark" finding leaves out `task_list` and `artifact` (Auto never marks them); runs get no system-prompt note about scheduled tasks and learn no memory.
 
+### Phase 38 — Local previews: models open local web pages over http
+Requested by the user on 2026-12-12, after the chat "Improving Storm Runner platformer gameplay" (Strata `qwen4-35b-a3b-ud-iq3_xxs`): the model rebuilt a PlayCanvas game in `C:\AI Apps\ThreeJS` and wanted to test it, but `chrome__navigate` and `chrome__tabs_create` refused `file:///C:/AI%20Apps/ThreeJS/index.html` ("Oxide only opens http and https addresses"), and its fallbacks — `python -m http.server` and a hand-written PowerShell `HttpListener` loop through `run_command` — never end, so they block the shell tool until its timeout; the user refused them. The model then told the user to open the file by hand, untested. **Decided with the user:** a built-in preview server, not `file://` in Chrome (that needs the user's "Allow access to file URLs" switch, and ES modules and `fetch()` fail on `file://` anyway).
+
+**Clean-room:** Oxide's own feature and wording.
+
+**Tasks:**
+- **Preview server (`oxide-agent/src/preview.rs`):** one small static HTTP/1.1 server inside Oxide, started on first use, bound to `127.0.0.1` on a free port, for the whole app.
+  - It serves **mounts**: a mount is one folder shared with a chat (its granted folders or its project's linked folders, Phases 11 and 33), under an unguessable token: `http://127.0.0.1:<port>/p/<token>/<path>`. The same chat and folder keep their token while Oxide runs; deleting the chat removes its mounts.
+  - **GET and HEAD only**; a folder serves its `index.html` (else a plain listing); `Content-Type` by extension (html, js/mjs, css, json, svg, png, jpg, gif, webp, ico, wasm, glb/gltf, mp3, ogg, wav, mp4, webm, woff/woff2, ttf, txt, md, …); `Cache-Control: no-store`; `X-Content-Type-Options: nosniff`; `Connection: close`; `Range` requests for audio and video.
+  - **Safety:** paths are percent-decoded, `..` and absolute parts refused, the result is canonicalized and must stay inside the mount (symlinks out are refused); an unknown token, a wrong `Host` header (anything but `127.0.0.1:<port>` / `localhost:<port>`, against DNS rebinding) or a bad request gets 404/400; request heads are capped (16 KB) and slow clients time out; nothing is ever written; Oxide's own data, config and log folders can't be mounted.
+- **The `open_preview` tool** (a built-in, `Builtin::Preview`): `path` — a file or folder in the chat's shared folders (default: the first folder's `index.html`, else the folder). It mounts the containing shared folder and returns the page's address, the folder's address, and how to use them: open it with `chrome__navigate` / `browser__navigate` (or `chrome__tabs_create`), take a screenshot, read the console (`chrome__get_console`); the address works only while Oxide runs. Read-only: runs without a check in Auto and without a card in Manual. Offered whenever the chat's file tools are (it's part of the Files switch); not in benchmark runs.
+- **System prompt and errors:** when file tools and a browser (Chrome or the browser agent) are on, the prompt says to use `open_preview` to view a local page and never to start a web server with `run_command` or `run_python` (it never ends). A `file://` address refused by Chrome or the browser agent comes back with a hint to call `open_preview` instead (added on Oxide's side, so the extension needn't change).
+- **UI:** the tool line reads "Previewed `index.html`" with the address as a link (opens in the system browser while Oxide runs); the compact summary counts previews (`toolsum.preview`, en/da); **Used in this session** lists previews with their folder.
+- **Tests:**
+  - **Rust (server):** a file and a folder's `index.html` are served with the right types; HEAD; Range; 404 for an unknown token and a missing file; `..`, `%2e%2e`, backslashes and absolute paths refused; a symlink out of the folder refused; a wrong `Host` refused; POST refused; mounts reused per chat and folder and removed with the chat.
+  - **Rust (tool and chat):** `open_preview` returns working addresses for a file and a folder, refuses paths outside the shared folders and Oxide's own folders, is offered with shared folders and not without, runs without a check in Auto; the prompt line; the `file://` hint on a refused Chrome call.
+  - **Vitest:** the tool line's label and link, the summary wording (en/da).
+
+**Exit (manual, on Windows):**
+1. In a chat with `C:\AI Apps\ThreeJS` shared and Chrome connected, "open the game in Chrome and check that it runs": the model calls `open_preview`, opens the address in Chrome, takes a screenshot of the running game, and reads the console — no `file://` attempts, no `run_command` server.
+2. The tool line's link opens the same page in your browser.
+3. The same with the browser agent instead of Chrome.
+4. A `file://` address given by hand to `chrome__navigate` comes back with the `open_preview` hint.
+5. An address with a wrong token, or with `../`, gives 404/400; after deleting the chat, its preview address gives 404.
+
+**Built (2026-12-12):** as planned; see PROGRESS.md's Phase 38 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

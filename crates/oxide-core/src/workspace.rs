@@ -24,6 +24,8 @@ pub const DELETE_FILE: &str = "delete_file";
 pub const TASK_LIST: &str = "task_list";
 /// Runs a shell command in a granted folder.
 pub const RUN_COMMAND: &str = "run_command";
+/// Serves a shared folder over `http://127.0.0.1` so a browser can open its pages (Phase 38).
+pub const OPEN_PREVIEW: &str = "open_preview";
 
 /// `ChatTools::disabled_builtins` entry that switches all file tools off in a chat.
 pub const FILES_SWITCH: &str = "files";

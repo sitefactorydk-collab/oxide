@@ -227,7 +227,13 @@ impl AppState {
         .with_sandboxes(sandboxes.clone())
         .with_browser(browser.clone())
         .with_chrome(chrome.clone())
-        .with_generation(generation.clone());
+        .with_generation(generation.clone())
+        // Local previews (Phase 38) never serve Oxide's own data, config or logs.
+        .with_previews(oxide_agent::preview::Previews::new(&[
+            dirs.data.clone(),
+            dirs.config.clone(),
+            dirs.logs.clone(),
+        ]));
         // Utility Apps (Phase 20) and their builder (Phase 21), whose chats get its tools.
         // Apps' own folders (`oxide.folder`) never reach Oxide's data, config or logs.
         let utility_apps = UtilityApps::new(data_dir.join("apps"), store.clone(), secrets.clone())

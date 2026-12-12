@@ -191,6 +191,8 @@ export const en = {
   "toolsum.artifact.many": "wrote {n} artifacts",
   "toolsum.report.one": "filed a report",
   "toolsum.report.many": "filed {n} reports",
+  "toolsum.preview.one": "opened a preview",
+  "toolsum.preview.many": "opened {n} previews",
   "toolsum.connector.one": "used {name}",
   "toolsum.connector.many": "used {name} {n} times",
   "toolsum.failed": "{n} failed",

@@ -22,6 +22,8 @@ import {
   Music,
   Film,
   ImageIcon,
+  MonitorPlay,
+  ExternalLink,
 } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router";
@@ -42,6 +44,7 @@ import { useMcpUi } from "@/features/mcp/store";
 import { usePythonInstalling } from "@/features/python/queries";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
+import { openExternal } from "@/lib/links";
 import { formatDuration } from "@/lib/time";
 import { AutoMarkBadge } from "@/features/permissions/AutoMarkBadge";
 import { EditDiff } from "./EditDiff";
@@ -53,6 +56,7 @@ import {
   callHeadline,
   prettyJson,
   pythonCode,
+  previewUrl,
   sandboxCommand,
   savedSkillFolder,
   toolKind,
@@ -101,7 +105,9 @@ export function KindIcon({
                                     : ImageIcon
                                 : kind === "report"
                                   ? Bug
-                                  : Plug;
+                                  : kind === "preview"
+                                    ? MonitorPlay
+                                    : Plug;
   return <Icon aria-hidden className={cn("shrink-0", className)} />;
 }
 
@@ -512,6 +518,7 @@ function ToolLine({ call }: { call: ToolCallView }) {
         call.status === "done" &&
         !call.isError && <SavedSkillLink folder={savedSkillFolder(call.inputJson)} />}
       {toolKind(call) === "report" && <FiledReportLink call={call} />}
+      {toolKind(call) === "preview" && <PreviewLink call={call} />}
       {waiting && call.approval && <ApprovalCard request={call.approval} />}
     </div>
   );
@@ -613,6 +620,25 @@ function PythonOutputs({ content }: { content: ContentBlock[] }) {
   return (
     <div className="border-t border-line px-3 py-3">
       <ToolResultView content={shown} isError={false} />
+    </div>
+  );
+}
+
+/** A preview's address, opened in the system browser (it works while Oxide runs). */
+function PreviewLink({ call }: { call: ToolCallView }) {
+  const url = previewUrl(call);
+  if (!url) return null;
+  return (
+    <div className="border-t border-line px-3 py-2">
+      <button
+        type="button"
+        onClick={() => openExternal(url)}
+        title={url}
+        className="inline-flex max-w-full items-center gap-1.5 text-sm text-accent hover:underline"
+      >
+        <ExternalLink aria-hidden className="size-3.5 shrink-0" />
+        <span className="truncate">Open the preview in your browser</span>
+      </button>
     </div>
   );
 }

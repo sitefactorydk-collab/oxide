@@ -15,6 +15,7 @@ import {
   Globe,
   Lightbulb,
   Link2,
+  MonitorPlay,
   MonitorSmartphone,
   PanelTop,
   Plug,
@@ -295,6 +296,7 @@ function UsageIcon({ kind }: { kind: UsageRow["kind"] }) {
     browser: Compass,
     chrome: PanelTop,
     computer: MonitorSmartphone,
+    preview: MonitorPlay,
   };
   const Icon = icons[kind] ?? Plug;
   return <Icon aria-hidden className="size-4" />;

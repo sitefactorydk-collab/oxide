@@ -25,7 +25,7 @@ use oxide_core::message::plain_text;
 use oxide_core::model::split_model_id;
 use oxide_core::sandbox::SANDBOX_SWITCH;
 use oxide_core::tools::PROVIDER_SERVER;
-use oxide_core::workspace::{FILES_SWITCH, RUN_COMMAND, TASK_LIST, command_allowed};
+use oxide_core::workspace::{FILES_SWITCH, OPEN_PREVIEW, RUN_COMMAND, TASK_LIST, command_allowed};
 use oxide_core::{
     AppSettings, ApprovalDecision, ChatStreamEvent, Compaction, CompactionTrigger, ContentBlock,
     ContextSettings, ContextUsage, Conversation, GenerateOptions, Message, ModelCapabilities,
@@ -439,6 +439,7 @@ fn restrict_chat_tools(chat: &mut oxide_core::ChatTools, only: &[String]) {
         TASK_LIST,
         RUN_COMMAND,
         RUN_PYTHON,
+        OPEN_PREVIEW,
         SANDBOX_SWITCH,
         BROWSER_SWITCH,
         CHROME_SWITCH,
@@ -659,6 +660,8 @@ impl ChatService {
     /// so nothing keeps asking for a chat that's gone.
     pub fn forget(&self, conversation_id: &str) {
         self.stop(conversation_id);
+        // Its local previews stop being served (Phase 38).
+        self.tools.previews().forget_chat(conversation_id);
         lock(&self.pending_notes).remove(conversation_id);
         lock(&self.approvals).retain(|_, p| p.request.conversation_id != conversation_id);
         // Its Python working folder goes too.
@@ -1408,6 +1411,10 @@ impl ChatService {
                         own.push(file_entry(op, sandbox.allows_delete()));
                     }
                 }
+                // Local previews of the shared folders' pages (Phase 38).
+                if chat_tools.allows_builtin(OPEN_PREVIEW) {
+                    own.push(crate::preview::preview_entry());
+                }
             }
             if settings.shell.enabled
                 && !sandbox.is_empty()
@@ -1614,6 +1621,7 @@ impl ChatService {
             sandbox: sandbox_prompt,
             browser: browser_on,
             chrome: chrome_on,
+            preview: tool_set.entries.iter().any(|e| e.api_name == OPEN_PREVIEW),
             chrome_closes_tabs: settings.chrome.close_tabs,
             computer: computer_prompt,
             save_skill: tool_set
@@ -2723,6 +2731,8 @@ impl ChatService {
             ToolKind::Builtin(Builtin::AppBuild(_)) => false,
             // Skills are Oxide's own files, only read.
             ToolKind::Builtin(Builtin::LoadSkill) => false,
+            // A read-only preview of a folder the user shared, on this computer only.
+            ToolKind::Builtin(Builtin::Preview) => false,
             ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue) => true,
             // The user granted the folder: looking is fine, changing asks.
             ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
@@ -3386,7 +3396,8 @@ impl ChatService {
                     b @ (Builtin::File(_)
                     | Builtin::TaskList
                     | Builtin::RunCommand
-                    | Builtin::RunPython),
+                    | Builtin::RunPython
+                    | Builtin::Preview),
                 ) = r.entry.kind
                 {
                     let started = Instant::now();
@@ -3618,6 +3629,13 @@ impl ChatService {
             duration_ms: 0,
         };
         match tool {
+            Builtin::Preview => {
+                match crate::preview::open_preview(self.tools.previews(), cid, sandbox, input).await
+                {
+                    Ok(t) => text(t),
+                    Err(e) => ToolOutput::error(e),
+                }
+            }
             Builtin::File(op) => {
                 let (sb, input) = (sandbox.clone(), input.clone());
                 match tokio::task::spawn_blocking(move || sb.run(op, &input)).await {
@@ -3933,6 +3951,7 @@ impl ChatService {
         out: ToolOutput,
         reply: &mut ReplyBuilder,
     ) {
+        let out = crate::preview::with_file_url_hint(entry, input, out);
         self.report(cid, reply_id, call, entry, input, &out).await;
         reply.push_result(&call.id, out);
     }
@@ -6668,6 +6687,7 @@ pub(crate) mod tests {
             "read_file",
             "move_file",
             "delete_file",
+            "open_preview",
         ] {
             assert!(names.contains(&t), "{t} in {names:?}");
         }
@@ -6736,7 +6756,9 @@ pub(crate) mod tests {
             .collect();
         assert!(names.contains(&"task_list".to_owned()));
         assert!(
-            !names.iter().any(|n| n == "list_dir" || n == "run_command"),
+            !names
+                .iter()
+                .any(|n| n == "list_dir" || n == "run_command" || n == "open_preview"),
             "{names:?}"
         );
 

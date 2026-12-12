@@ -37,6 +37,7 @@ pub mod markdown_html;
 pub mod memory;
 mod permissions;
 pub mod plugins;
+pub mod preview;
 mod registry;
 pub mod reports;
 pub mod sampling;

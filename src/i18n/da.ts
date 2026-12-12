@@ -177,6 +177,8 @@ export const da: Catalog = {
   "toolsum.artifact.many": "skrev {n} artefakter",
   "toolsum.report.one": "indsendte en rapport",
   "toolsum.report.many": "indsendte {n} rapporter",
+  "toolsum.preview.one": "åbnede en forhåndsvisning",
+  "toolsum.preview.many": "åbnede {n} forhåndsvisninger",
   "toolsum.connector.one": "brugte {name}",
   "toolsum.connector.many": "brugte {name} {n} gange",
   "toolsum.failed": "{n} mislykkedes",

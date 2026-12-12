@@ -115,7 +115,11 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
     // 2. Reads, Oxide's own bookkeeping, and Allow always.
     let reads = match &entry.kind {
         ToolKind::Builtin(
-            Builtin::WebSearch | Builtin::WebFetch | Builtin::ProjectSearch | Builtin::LoadSkill,
+            Builtin::WebSearch
+            | Builtin::WebFetch
+            | Builtin::ProjectSearch
+            | Builtin::LoadSkill
+            | Builtin::Preview,
         ) => true,
         ToolKind::Builtin(Builtin::File(op)) => op.read_only(),
         ToolKind::Browser { tool } => browser_tool_reads_only(tool),
@@ -782,6 +786,14 @@ mod tests {
                 json!({})
             ),
             Route::Ask(Some(REASON_WEB.into()))
+        );
+        // A local preview is a read, also with asking before web tools on.
+        assert_eq!(
+            c.route(
+                &entry(ToolKind::Builtin(Builtin::Preview), true),
+                json!({"path": "index.html"})
+            ),
+            Route::Run(Some(AutoMark::ReadOnly))
         );
     }
 

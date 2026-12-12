@@ -1,0 +1,381 @@
+//! The preview server over real sockets.
+
+use tokio::net::TcpStream;
+
+use super::*;
+
+struct Resp {
+    status: u16,
+    head: String,
+    body: Vec<u8>,
+}
+
+impl Resp {
+    fn header(&self, name: &str) -> Option<String> {
+        self.head.lines().find_map(|l| {
+            let (k, v) = l.split_once(':')?;
+            k.trim()
+                .eq_ignore_ascii_case(name)
+                .then(|| v.trim().to_owned())
+        })
+    }
+    fn text(&self) -> String {
+        String::from_utf8_lossy(&self.body).into_owned()
+    }
+}
+
+async fn raw(port: u16, request: &str) -> Resp {
+    let mut s = TcpStream::connect(("127.0.0.1", port))
+        .await
+        .expect("connects");
+    s.write_all(request.as_bytes()).await.expect("writes");
+    let mut buf = Vec::new();
+    s.read_to_end(&mut buf).await.expect("reads");
+    let end = buf
+        .windows(4)
+        .position(|w| w == b"\r\n\r\n")
+        .expect("a head");
+    let head = String::from_utf8_lossy(&buf[..end]).into_owned();
+    let status = head
+        .split(' ')
+        .nth(1)
+        .and_then(|s| s.parse().ok())
+        .expect("a status");
+    Resp {
+        status,
+        head,
+        body: buf[end + 4..].to_vec(),
+    }
+}
+
+async fn get(port: u16, path: &str) -> Resp {
+    raw(
+        port,
+        &format!("GET {path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\n\r\n"),
+    )
+    .await
+}
+
+fn path_of(url: &str) -> String {
+    let after = url.split_once("://").map_or(url, |(_, r)| r);
+    after[after.find('/').unwrap_or(after.len())..].to_owned()
+}
+
+fn site() -> tempfile::TempDir {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let root = tmp.path().join("game");
+    std::fs::create_dir_all(root.join("assets/sub dir")).expect("dirs");
+    std::fs::write(root.join("index.html"), "<h1>Storm Runner</h1>").expect("file");
+    std::fs::write(root.join("script.js"), "console.log(1)").expect("file");
+    std::fs::write(root.join("assets/sub dir/a b.json"), "{\"ok\":true}").expect("file");
+    std::fs::write(root.join("assets/clip.mp4"), b"0123456789").expect("file");
+    std::fs::write(tmp.path().join("secret.txt"), "outside").expect("file");
+    tmp
+}
+
+#[tokio::test]
+async fn serves_files_folders_and_types() {
+    let tmp = site();
+    let previews = Previews::default();
+    let m = previews
+        .mount("chat1", &tmp.path().join("game"))
+        .await
+        .expect("mounts");
+    let port = previews.port().await.expect("port");
+    assert!(
+        m.base_url
+            .starts_with(&format!("http://127.0.0.1:{port}/p/"))
+    );
+    assert!(m.base_url.ends_with('/'));
+
+    let r = get(port, &path_of(&m.base_url)).await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.text(), "<h1>Storm Runner</h1>");
+    assert_eq!(
+        r.header("content-type").as_deref(),
+        Some("text/html; charset=utf-8")
+    );
+    assert_eq!(r.header("cache-control").as_deref(), Some("no-store"));
+
+    let r = get(port, &path_of(&m.url_of("script.js"))).await;
+    assert_eq!(r.status, 200);
+    assert!(
+        r.header("content-type")
+            .is_some_and(|c| c.starts_with("text/javascript"))
+    );
+
+    // Spaces are encoded, and decoded again.
+    let url = m.url_of("assets/sub dir/a b.json");
+    assert!(url.ends_with("assets/sub%20dir/a%20b.json"), "{url}");
+    let r = get(port, &path_of(&url)).await;
+    assert_eq!((r.status, r.text().as_str()), (200, "{\"ok\":true}"));
+
+    // A folder without a slash is redirected; with one it's listed (no index.html).
+    let r = get(port, &path_of(&m.url_of("assets"))).await;
+    assert_eq!(r.status, 301);
+    assert!(
+        r.header("location")
+            .is_some_and(|l| l.ends_with("/assets/"))
+    );
+    let token_root = path_of(&m.base_url);
+    let r = get(port, token_root.trim_end_matches('/')).await;
+    assert_eq!(r.status, 301);
+    let r = get(port, &format!("{}assets/", path_of(&m.base_url))).await;
+    assert_eq!(r.status, 200);
+    assert!(r.text().contains("clip.mp4") && r.text().contains("sub dir/"));
+
+    // HEAD: headers only.
+    let r = raw(
+        port,
+        &format!(
+            "HEAD {} HTTP/1.1\r\nHost: localhost:{port}\r\n\r\n",
+            path_of(&m.url_of("script.js"))
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 200);
+    assert_eq!(r.header("content-length").as_deref(), Some("14"));
+    assert!(r.body.is_empty());
+
+    // Range.
+    let r = raw(
+        port,
+        &format!(
+            "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nRange: bytes=2-5\r\n\r\n",
+            path_of(&m.url_of("assets/clip.mp4"))
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 206);
+    assert_eq!(r.text(), "2345");
+    assert_eq!(r.header("content-range").as_deref(), Some("bytes 2-5/10"));
+    assert_eq!(r.header("content-type").as_deref(), Some("video/mp4"));
+    let r = raw(
+        port,
+        &format!(
+            "GET {} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nRange: bytes=50-\r\n\r\n",
+            path_of(&m.url_of("assets/clip.mp4"))
+        ),
+    )
+    .await;
+    assert_eq!(r.status, 416);
+}
+
+#[tokio::test]
+async fn refuses_escapes_bad_hosts_and_other_methods() {
+    let tmp = site();
+    let previews = Previews::default();
+    let m = previews
+        .mount("chat1", &tmp.path().join("game"))
+        .await
+        .expect("mounts");
+    let port = previews.port().await.expect("port");
+    let base = path_of(&m.base_url);
+    for bad in [
+        format!("{base}../secret.txt"),
+        format!("{base}%2e%2e/secret.txt"),
+        format!("{base}%2E%2E%2Fsecret.txt"),
+        format!("{base}assets%5c..%5c..%5csecret.txt"),
+        format!("{base}C:%5cWindows"),
+        format!("{base}%zz"),
+    ] {
+        let r = get(port, &bad).await;
+        assert!(r.status == 400 || r.status == 404, "{bad}: {}", r.status);
+        assert!(!r.text().contains("outside"), "{bad}");
+    }
+    // Missing files and unknown tokens.
+    assert_eq!(get(port, &format!("{base}nope.html")).await.status, 404);
+    assert_eq!(get(port, "/p/not-a-token/index.html").await.status, 404);
+    assert_eq!(get(port, "/").await.status, 404);
+    // Another host name (DNS rebinding) and other methods.
+    let r = raw(
+        port,
+        &format!("GET {base} HTTP/1.1\r\nHost: evil.example:{port}\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(r.status, 400);
+    let r = raw(port, &format!("GET {base} HTTP/1.1\r\n\r\n")).await;
+    assert_eq!(r.status, 400);
+    let r = raw(
+        port,
+        &format!("POST {base} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nContent-Length: 0\r\n\r\n"),
+    )
+    .await;
+    assert_eq!(r.status, 405);
+    let r = raw(port, "nonsense\r\n\r\n").await;
+    assert_eq!(r.status, 400);
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_symlink_out_of_the_folder_is_refused() {
+    let tmp = site();
+    std::os::unix::fs::symlink(
+        tmp.path().join("secret.txt"),
+        tmp.path().join("game/link.txt"),
+    )
+    .expect("links");
+    let previews = Previews::default();
+    let m = previews
+        .mount("chat1", &tmp.path().join("game"))
+        .await
+        .expect("mounts");
+    let port = previews.port().await.expect("port");
+    let r = get(port, &path_of(&m.url_of("link.txt"))).await;
+    assert_eq!(r.status, 404);
+}
+
+#[tokio::test]
+async fn mounts_are_kept_per_chat_and_folder_and_forgotten_with_the_chat() {
+    let tmp = site();
+    let protected = tmp.path().join("game/assets");
+    let previews = Previews::new(std::slice::from_ref(&protected));
+    let root = tmp.path().join("game");
+    let a = previews.mount("chat1", &root).await.expect("mounts");
+    let again = previews.mount("chat1", &root).await.expect("mounts");
+    let other = previews.mount("chat2", &root).await.expect("mounts");
+    assert_eq!(a.base_url, again.base_url);
+    assert_ne!(a.base_url, other.base_url);
+    let port = previews.port().await.expect("port");
+    // Oxide's own folders are never served, nor mounted.
+    assert_eq!(
+        get(port, &path_of(&a.url_of("assets/clip.mp4")))
+            .await
+            .status,
+        404
+    );
+    assert!(previews.mount("chat1", &protected).await.is_err());
+    previews.forget_chat("chat1");
+    assert_eq!(get(port, &path_of(&a.base_url)).await.status, 404);
+    assert_eq!(get(port, &path_of(&other.base_url)).await.status, 200);
+}
+
+#[test]
+fn helpers() {
+    assert_eq!(decode_segment("a%20b"), Some("a b".into()));
+    assert_eq!(decode_segment("%e2%9c%93"), Some("✓".into()));
+    assert_eq!(decode_segment("%ff"), None);
+    assert_eq!(decode_segment("%2"), None);
+    assert_eq!(encode_segment("a b#?.js"), "a%20b%23%3F.js");
+    assert_eq!(parse_range("bytes=-3", 10), Some(Ok((7, 9))));
+    assert_eq!(parse_range("bytes=4-", 10), Some(Ok((4, 9))));
+    assert_eq!(parse_range("bytes=0-99", 10), Some(Ok((0, 9))));
+    assert_eq!(parse_range("bytes=0-1,4-5", 10), None);
+    assert_eq!(parse_range("bytes=9-2", 10), Some(Err(())));
+    assert_eq!(content_type(Path::new("x.WASM")), "application/wasm");
+    assert_eq!(content_type(Path::new("model.glb")), "model/gltf-binary");
+}
+
+#[tokio::test]
+async fn the_tool_serves_a_page_or_a_folder_of_the_shared_folders() {
+    let tmp = site();
+    let root = tmp.path().join("game");
+    let folders = vec![oxide_core::workspace::ChatFolder {
+        path: root.to_string_lossy().into_owned(),
+        name: "game".into(),
+        added_at: 0,
+        from_project: false,
+    }];
+    let sandbox = crate::tools::files::Sandbox::from_folders(&folders, false);
+    let previews = Previews::default();
+    let port = previews.port().await.expect("port");
+    let url_in = |text: &str| {
+        text.split_whitespace()
+            .find(|w| w.starts_with("http://127.0.0.1"))
+            .map(str::to_owned)
+            .expect("an address")
+    };
+    // Nothing given: the first folder's index.html.
+    let t = open_preview(&previews, "c1", &sandbox, &serde_json::json!({}))
+        .await
+        .expect("previews");
+    let url = url_in(&t);
+    assert!(url.ends_with("/index.html"), "{t}");
+    assert!(t.contains("chrome__navigate"));
+    let r = get(port, &path_of(&url)).await;
+    assert_eq!(
+        (r.status, r.text().as_str()),
+        (200, "<h1>Storm Runner</h1>")
+    );
+    // A file by its path.
+    let t = open_preview(
+        &previews,
+        "c1",
+        &sandbox,
+        &serde_json::json!({"path": "assets/sub dir/a b.json"}),
+    )
+    .await
+    .expect("previews");
+    assert_eq!(get(port, &path_of(&url_in(&t))).await.status, 200);
+    // A folder without index.html: its listing.
+    let t = open_preview(
+        &previews,
+        "c1",
+        &sandbox,
+        &serde_json::json!({"path": "assets"}),
+    )
+    .await
+    .expect("previews");
+    let url = url_in(&t);
+    assert!(url.ends_with("/assets/"), "{url}");
+    assert!(get(port, &path_of(&url)).await.text().contains("clip.mp4"));
+    // Outside the shared folders, missing, or no folders at all.
+    let outside = tmp.path().join("secret.txt");
+    for bad in [
+        outside.to_string_lossy().into_owned(),
+        "../secret.txt".into(),
+        "nope.html".into(),
+    ] {
+        assert!(
+            open_preview(&previews, "c1", &sandbox, &serde_json::json!({"path": bad}))
+                .await
+                .is_err(),
+            "{bad}"
+        );
+    }
+    let none = crate::tools::files::Sandbox::from_folders(&[], false);
+    assert!(
+        open_preview(&previews, "c1", &none, &serde_json::json!({}))
+            .await
+            .is_err()
+    );
+}
+
+#[test]
+fn a_refused_file_address_gets_the_preview_hint() {
+    use crate::tools::{ToolEntry, ToolKind, ToolOutput};
+    let chrome = ToolEntry {
+        api_name: "chrome__navigate".into(),
+        kind: ToolKind::Chrome {
+            tool: "navigate".into(),
+        },
+        title: None,
+        description: String::new(),
+        schema: serde_json::json!({}),
+        read_only: false,
+        destructive: false,
+    };
+    let refused =
+        || ToolOutput::error("Oxide only opens http and https addresses, not “file:///C:/x.html”.");
+    let input = serde_json::json!({"url": "file:///C:/AI%20Apps/ThreeJS/index.html"});
+    let out = with_file_url_hint(Some(&chrome), &input, refused());
+    assert_eq!(out.content.len(), 2);
+    // Not for other addresses, other tools, or calls that worked.
+    let web = serde_json::json!({"url": "https://example.com"});
+    assert_eq!(
+        with_file_url_hint(Some(&chrome), &web, refused())
+            .content
+            .len(),
+        1
+    );
+    assert_eq!(with_file_url_hint(None, &input, refused()).content.len(), 1);
+    let ok = ToolOutput {
+        content: vec![oxide_core::ContentBlock::text("ok")],
+        is_error: false,
+        duration_ms: 0,
+    };
+    assert_eq!(
+        with_file_url_hint(Some(&chrome), &input, ok).content.len(),
+        1
+    );
+}

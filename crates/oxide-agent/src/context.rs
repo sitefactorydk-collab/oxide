@@ -229,6 +229,8 @@ pub struct PromptContext<'a> {
     pub chrome: bool,
     /// Oxide closes the tabs the model opened in Chrome when the reply ends.
     pub chrome_closes_tabs: bool,
+    /// `open_preview` is offered (Phase 38).
+    pub preview: bool,
     /// The `computer` tool is on (Settings → Capabilities → Computer use).
     pub computer: Option<ComputerPrompt>,
     /// The `save_skill` tool is on.
@@ -483,6 +485,14 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
         } else {
             " Close tabs you opened with chrome__tabs_close when you're done with them."
         });
+    }
+    if ctx.preview && (ctx.browser || ctx.chrome) {
+        s.push_str(
+            "\n\nTo look at, test or screenshot a web page in the shared folders (a game, a \
+             site, a demo), call open_preview with its path and open the address it returns in \
+             the browser. Never open file:// addresses, and never start a web server yourself \
+             with run_command or run_python: it never ends and blocks the tool.",
+        );
     }
     if ctx.web_search || ctx.web_fetch || ctx.browser || ctx.chrome {
         s.push_str(
@@ -1202,6 +1212,22 @@ mod tests {
             ..PromptContext::default()
         });
         assert!(manual.contains("Close tabs you opened with chrome__tabs_close"));
+    }
+
+    #[test]
+    fn system_prompt_points_to_previews_when_a_browser_is_on() {
+        let with = |browser, chrome, preview| {
+            system_prompt(&PromptContext {
+                browser,
+                chrome,
+                preview,
+                ..PromptContext::default()
+            })
+        };
+        assert!(with(false, true, true).contains("call open_preview"));
+        assert!(with(true, false, true).contains("never start a web server"));
+        assert!(!with(false, true, false).contains("open_preview"));
+        assert!(!with(false, false, true).contains("open_preview"));
     }
 
     #[test]

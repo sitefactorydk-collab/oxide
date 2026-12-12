@@ -425,6 +425,7 @@ export type ToolKind =
   | "computer"
   | "generation"
   | "report"
+  | "preview"
   | "connector";
 
 export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind {
@@ -446,6 +447,7 @@ export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind 
   if (call.server === "computer" && call.tool === "computer") return "computer";
   if (isGenerationCall(call)) return "generation";
   if (call.server === null && call.tool === "report_issue") return "report";
+  if (call.server === null && call.tool === "open_preview") return "preview";
   return "connector";
 }
 
@@ -524,6 +526,12 @@ export function callHeadline(call: ToolCallView): { action: string; detail: stri
       const n = filedNumber(call);
       return { action: n ? `Filed report #${n}` : "Report", detail };
     }
+    case "preview": {
+      const page = detail ? (detail.split(/[\\/]/).filter(Boolean).pop() ?? detail) : "";
+      if (busy) return { action: "Opening a preview of", detail: page || "the shared folder" };
+      if (call.status === "error") return { action: "Couldn't preview", detail: page };
+      return { action: "Previewed", detail: page || "the shared folder" };
+    }
     case "connector": {
       const name = call.title ?? call.tool;
       return { action: call.server ? `${name}` : name, detail };
@@ -590,7 +598,9 @@ export function usageRows(usage: ToolUsage[]): UsageRow[] {
                                   ? "Generated media"
                                   : u.kind === "report"
                                     ? "Reports"
-                                    : (u.server ?? "Connector");
+                                    : u.kind === "preview"
+                                      ? "Local previews"
+                                      : (u.server ?? "Connector");
     const row = rows.get(key) ?? {
       key,
       kind: u.kind,
@@ -713,6 +723,17 @@ export function filedUrl(call: Pick<ToolCallView, "result" | "isError">): string
     if (b.type !== "text") continue;
     const m = /(https:\/\/github\.com\/\S+\/issues\/\d+)/.exec(b.text);
     if (m?.[1]) return m[1];
+  }
+  return null;
+}
+
+/** The address `open_preview` returned (`null`: none yet, or it failed). */
+export function previewUrl(call: Pick<ToolCallView, "result" | "isError">): string | null {
+  if (call.isError || !call.result) return null;
+  for (const b of call.result) {
+    if (b.type !== "text") continue;
+    const m = /http:\/\/127\.0\.0\.1:\d+\/p\/[^\s]+/.exec(b.text);
+    if (m) return m[0];
   }
   return null;
 }

@@ -115,6 +115,9 @@ pub enum Builtin {
     /// File a bug report or feature request on Oxide's repository (Phase 31; always asks;
     /// run by the chat service, which shows the whole issue first).
     ReportIssue,
+    /// Serve a shared folder's page over http for a browser (Phase 38; run by the chat
+    /// service, which knows the chat's folders).
+    Preview,
 }
 
 impl Builtin {
@@ -136,6 +139,7 @@ impl Builtin {
             Builtin::Generate(kind) => kind.tool(),
             Builtin::AppBuild(op) => op.name(),
             Builtin::ReportIssue => oxide_core::REPORT_ISSUE,
+            Builtin::Preview => oxide_core::workspace::OPEN_PREVIEW,
         }
     }
 }
@@ -229,6 +233,7 @@ impl ToolEntry {
             ToolKind::Builtin(Builtin::RunPython) => ToolUsageKind::Python,
             ToolKind::Builtin(Builtin::Generate(_)) => ToolUsageKind::Generation,
             ToolKind::Builtin(Builtin::ReportIssue) => ToolUsageKind::Report,
+            ToolKind::Builtin(Builtin::Preview) => ToolUsageKind::Preview,
             ToolKind::Builtin(
                 Builtin::SandboxExec | Builtin::SandboxCopyIn | Builtin::SandboxCopyOut,
             )
@@ -343,6 +348,7 @@ pub struct Tools {
     generation: Option<crate::generation::Generation>,
     builder: Option<crate::apps::builder::AppBuilder>,
     reports: Option<crate::reports::Reports>,
+    previews: crate::preview::Previews,
 }
 
 impl Tools {
@@ -364,7 +370,18 @@ impl Tools {
             generation: None,
             builder: None,
             reports: None,
+            previews: crate::preview::Previews::default(),
         }
+    }
+
+    /// Local previews (Phase 38), with Oxide's own folders protected.
+    pub fn with_previews(mut self, previews: crate::preview::Previews) -> Self {
+        self.previews = previews;
+        self
+    }
+
+    pub fn previews(&self) -> &crate::preview::Previews {
+        &self.previews
     }
 
     /// Gives chats `report_issue` (Phase 31).
@@ -605,7 +622,8 @@ impl Tools {
                 | Builtin::SandboxCopyOut
                 | Builtin::Generate(_)
                 | Builtin::AppBuild(_)
-                | Builtin::ReportIssue,
+                | Builtin::ReportIssue
+                | Builtin::Preview,
             )
             | ToolKind::SandboxFile { .. }
             | ToolKind::Browser { .. }
@@ -868,6 +886,7 @@ pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
         Builtin::LoadSkill => return crate::skills::load_skill_entry(),
         Builtin::SaveSkill => return crate::skills::save_skill_entry(&[]),
         Builtin::ReportIssue => return crate::reports::report_entry(oxide_core::ISSUES_REPO),
+        Builtin::Preview => return crate::preview::preview_entry(),
         Builtin::File(op) => return files::file_entry(op, false),
         Builtin::TaskList => return crate::tasks::task_list_entry(),
         Builtin::RunCommand => return shell::shell_entry(&shell::Shell::detect()),

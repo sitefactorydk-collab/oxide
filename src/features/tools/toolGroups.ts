@@ -9,7 +9,7 @@ import type { Compaction, ContentBlock } from "@/bindings";
 import type { ToolCallView } from "@/features/chat/streams";
 import { isPlayable } from "@/features/generation/media";
 import type { MessageKey, T } from "@/i18n";
-import { callHeadline, filedNumber, toolKind } from "./toolView";
+import { callHeadline, filedNumber, previewUrl, toolKind } from "./toolView";
 
 /** One piece of a reply, saved or live, in order. */
 export type TranscriptItem =
@@ -66,6 +66,9 @@ export function staysOutside(call: ToolCallView): boolean {
     case "report":
       // A filed issue's link stays in view.
       return filedNumber(call) !== null;
+    case "preview":
+      // So is a preview's address.
+      return previewUrl(call) !== null;
     default:
       return false;
   }
@@ -140,6 +143,7 @@ type SumKind =
   | "music"
   | "artifact"
   | "report"
+  | "preview"
   | "connector";
 
 const FILE_KINDS: Record<string, SumKind> = {
@@ -188,6 +192,8 @@ function sumKind(call: ToolCallView): SumKind {
       return "artifact";
     case "report":
       return "report";
+    case "preview":
+      return "preview";
     case "connector":
       return "connector";
   }

@@ -150,6 +150,11 @@ impl Sandbox {
         self.roots.iter().map(|(p, _)| display_path(p)).collect()
     }
 
+    /// The shared folder `p` (a resolved path) lies in.
+    pub fn root_for(&self, p: &Path) -> Option<PathBuf> {
+        self.root_of(p).map(Path::to_path_buf)
+    }
+
     fn root_of(&self, p: &Path) -> Option<&Path> {
         self.roots
             .iter()

@@ -106,6 +106,9 @@ pub enum ToolUsageKind {
     /// `report_issue`: a bug report or feature request filed on GitHub (Phase 31; the label
     /// is its title).
     Report,
+    /// `open_preview`: a shared folder's page served over http (Phase 38; the label is the
+    /// path).
+    Preview,
 }
 
 /// One tool call, logged per chat.
