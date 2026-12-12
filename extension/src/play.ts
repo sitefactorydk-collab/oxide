@@ -36,6 +36,10 @@ export const MAX_STEPS = 300;
 export const MAX_MS = 20_000;
 const MAX_WAIT = 10_000;
 const MAX_WATCH = 8;
+const MAX_READINGS = 400;
+const MAX_UNTIL = 10_000;
+/** A watch reading whose expression failed. */
+const FAILED = Symbol("failed");
 const SHEET_CELL = 320;
 const FINAL_WIDTH = 1024;
 
@@ -214,7 +218,45 @@ export type Step =
   | { kind: "drag"; from: Point; to: Point; ms: number; button: string }
   | { kind: "wheel"; at: Point; dx: number; dy: number }
   | { kind: "type"; text: string }
+  | { kind: "eval"; code: string }
+  | { kind: "until"; expr: string; timeout: number; stop: boolean }
   | { kind: "frame" };
+
+/** An argument the model may pass as JSON text instead of JSON ("[{...}]"). */
+export function asJson(raw: unknown, what: string): unknown {
+  if (typeof raw !== "string") return raw;
+  const t = raw.trim();
+  if (!t) return undefined;
+  try {
+    return JSON.parse(t);
+  } catch (e) {
+    throw new Error(
+      `${what} must be JSON, not text that looks like it: ${e instanceof Error ? e.message : String(e)}. Pass ${what} as a real array/object (not inside quotes), and check every key has both quotes ("wait": 500).`,
+    );
+  }
+}
+
+/** Removes string literals, so the read-only check looks at code only. */
+function codeOnly(expr: string): string {
+  return expr.replace(/(["'`])(?:\\.|(?!\1)[^\\])*\1/g, '""');
+}
+
+/**
+ * Why an expression can't be a watch or until expression (it looks like it changes the page),
+ * or null. Watch runs at every reading, so a change there would run again and again.
+ */
+export function readOnlyProblem(expr: string): string | null {
+  const c = codeOnly(expr);
+  const hit =
+    /(^|[^=!<>+\-*/%&|^])=(?![=>])/.test(c) ||
+    /\+\+|--/.test(c) ||
+    /\bdelete\s/.test(c) ||
+    /(^|[.\s(])(set[A-Z]\w*|push|pop|shift|unshift|splice|dispatchEvent|click)\s*\(/.test(c) ||
+    /[-+*/%&|^]=/.test(c);
+  return hit
+    ? `“${expr.length > 60 ? `${expr.slice(0, 59)}…` : expr}” looks like it changes the page. watch and until must only read (they run again at every reading); do changes once with an {"eval": "..."} step.`
+    : null;
+}
 
 const clampMs = (v: unknown, dflt: number, max = MAX_WAIT) => {
   const n = Number(v ?? dflt);
@@ -235,7 +277,8 @@ function button(v: unknown): string {
 }
 
 /** Reads the model's steps; throws with the step's number on anything wrong. */
-export function parseSteps(raw: unknown): Step[] {
+export function parseSteps(input: unknown): Step[] {
+  const raw = asJson(input, "steps");
   if (!Array.isArray(raw) || raw.length === 0)
     throw new Error(
       'play needs steps, e.g. [{"down":"KeyD"},{"wait":400},{"press":"Space"},{"wait":600},{"up":"KeyD"}].',
@@ -296,12 +339,29 @@ export function parseSteps(raw: unknown): Step[] {
         };
       if ("type" in s) return { kind: "type", text: String(s.type ?? "").slice(0, 2_000) };
       if ("frame" in s) return { kind: "frame" };
+      if ("eval" in s) {
+        const code = String(s.eval ?? "").trim();
+        if (!code) throw new Error("eval needs JavaScript to run.");
+        return { kind: "eval", code: code.slice(0, 10_000) };
+      }
+      if ("until" in s) {
+        const expr = String(s.until ?? "").trim();
+        if (!expr) throw new Error("until needs an expression to wait for.");
+        const bad = readOnlyProblem(expr);
+        if (bad) throw new Error(bad);
+        return {
+          kind: "until",
+          expr,
+          timeout: Math.max(50, clampMs(s.timeout, 2_000)),
+          stop: s.stop === true,
+        };
+      }
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       throw new Error(msg.startsWith("Step ") ? msg : `Step ${n}: ${msg}`);
     }
     throw new Error(
-      `Step ${n}: unknown step ${JSON.stringify(s).slice(0, 80)} (use down, up, press, wait, move, mouse_down, mouse_up, click, drag, wheel, type or frame).`,
+      `Step ${n}: unknown step ${JSON.stringify(s).slice(0, 80)} (use down, up, press, wait, until, eval, move, mouse_down, mouse_up, click, drag, wheel, type or frame).`,
     );
   });
 }
@@ -311,6 +371,7 @@ export function plannedMs(steps: Step[]): number {
   let t = 0;
   for (const s of steps) {
     if (s.kind === "wait" || s.kind === "press" || s.kind === "drag") t += s.ms;
+    else if (s.kind === "until") t += s.timeout;
     else if (s.kind === "type") t += s.text.length * 20;
   }
   return t;
@@ -338,9 +399,80 @@ function describeStep(s: Step): string {
       return `wheel at ${s.at.join(",")} (dx ${s.dx}, dy ${s.dy})`;
     case "type":
       return `type “${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}”`;
+    case "eval":
+      return `eval ${s.code.length > 60 ? `${s.code.slice(0, 59)}…` : s.code}`;
+    case "until":
+      return `until ${s.expr.length > 60 ? `${s.expr.slice(0, 59)}…` : s.expr} (up to ${s.timeout} ms${s.stop ? ", else stop" : ""})`;
     case "frame":
       return "frame";
   }
+}
+
+// ---- Watch summaries ----------------------------------------------------------------------------
+
+const asNumber = (v: unknown): number | null => {
+  if (typeof v === "number" && Number.isFinite(v)) return v;
+  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+  return null;
+};
+
+/** Up to `n` items spread evenly over a list, always with the first and the last. */
+function spread<T>(items: T[], n: number): T[] {
+  if (items.length <= n) return items;
+  const out: T[] = [];
+  for (let k = 0; k < n; k++) out.push(items[Math.round((k * (items.length - 1)) / (n - 1))] as T);
+  return out;
+}
+
+/**
+ * The lines for one watch expression: for numbers the start, end, min and max with their times
+ * and readings spread over the run; for anything else each change with its time.
+ */
+export function summarizeWatch(
+  n: number,
+  expr: string,
+  readings: { t: number; v: unknown }[],
+  error?: string,
+): string[] {
+  const head = `  ${n}: ${expr.length > 80 ? `${expr.slice(0, 79)}…` : expr}`;
+  if (readings.length === 0) return [`${head}\n     failed: ${error ?? "no readings"}`];
+  const out: string[] = [];
+  const nums = readings.map((r) => asNumber(r.v));
+  if (nums.every((x) => x !== null)) {
+    const pts = readings.map((r, k) => ({ t: r.t, x: nums[k] as number }));
+    let lo = pts[0] as { t: number; x: number };
+    let hi = lo;
+    for (const p of pts) {
+      if (p.x < lo.x) lo = p;
+      if (p.x > hi.x) hi = p;
+    }
+    const first = pts[0] as { t: number; x: number };
+    const last = pts[pts.length - 1] as { t: number; x: number };
+    out.push(
+      `${head}\n     start ${fmtValue(first.x)}, end ${fmtValue(last.x)}, min ${fmtValue(lo.x)} at ${secs(lo.t)}, max ${fmtValue(hi.x)} at ${secs(hi.t)}`,
+      `     readings: ${spread(pts, 16)
+        .map((p) => `${secs(p.t)} ${fmtValue(p.x)}`)
+        .join(" · ")}`,
+    );
+  } else {
+    const changes: { t: number; v: unknown }[] = [];
+    let prev = "\u0000";
+    for (const r of readings) {
+      const key = JSON.stringify(r.v) ?? String(r.v);
+      if (key !== prev) changes.push(r);
+      prev = key;
+    }
+    const shown = changes.slice(0, 16);
+    out.push(
+      `${head}\n     ${changes.length === 1 ? "stayed" : "changes"}: ${shown
+        .map((c) => `${secs(c.t)} ${fmtValue(c.v)}`)
+        .join(
+          " · ",
+        )}${changes.length > shown.length ? ` · (+${changes.length - shown.length} more)` : ""}`,
+    );
+  }
+  if (error) out.push(`     then failed: ${error}`);
+  return out;
 }
 
 // ---- Running ------------------------------------------------------------------------------------
@@ -439,15 +571,27 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     throw new Error(
       `These steps take ${secs(planned)}; one play call may take at most ${MAX_MS / 1000} s. Split them over several calls.`,
     );
-  const fr = (args.frames ?? {}) as Args;
-  const maxFrames = Math.min(16, Math.max(1, Math.round(Number(fr.max ?? 8)) || 8));
+  const fr = (asJson(args.frames, "frames") ?? {}) as Args;
+  const askedMax = Math.round(Number(fr.max ?? 8));
+  const maxFrames = Math.min(16, Math.max(0, Number.isFinite(askedMax) ? askedMax : 8));
   const askedEvery = Math.min(2_000, Math.max(50, Math.round(Number(fr.every_ms ?? 200)) || 200));
   // Spread the frames over the whole run (the last one is taken at the end).
   const every = maxFrames > 1 ? Math.max(askedEvery, Math.ceil(planned / (maxFrames - 1))) : 0;
-  const watch = (Array.isArray(args.watch) ? args.watch : [])
+  const rawWatch = asJson(args.watch, "watch");
+  const watch = (
+    Array.isArray(rawWatch) ? rawWatch : typeof rawWatch === "string" ? [rawWatch] : []
+  )
     .map((w) => String(w ?? "").trim())
     .filter(Boolean)
     .slice(0, MAX_WATCH);
+  for (const w of watch) {
+    const bad = readOnlyProblem(w);
+    if (bad) throw new Error(bad);
+  }
+  const watchEvery = Math.min(
+    2_000,
+    Math.max(30, Math.round(Number(args.watch_every_ms ?? 100)) || 100),
+  );
 
   const target = { tabId };
   const d = dbg();
@@ -504,13 +648,14 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   let mouse: Point = [0, 0];
   let buttons = 0;
   const frames: Frame[] = [];
-  const rows: { t: number; values: string[] }[] = [];
+  const rows: { t: number; values: unknown[] }[] = [];
   const failed = new Map<number, string>();
   const timeline: string[] = [];
   let dpr = 1;
   let view = { w: 0, h: 0 };
   let t0 = 0;
   let running = true;
+  let stoppedNote: string | null = null;
 
   const check = () => {
     if (detached)
@@ -564,41 +709,57 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     });
   };
 
+  /** Evaluates an expression on the page: its value, or an error message. */
+  const evaluate = async (
+    expression: string,
+    timeout: number,
+  ): Promise<{ value?: unknown; error?: string }> => {
+    try {
+      const r = await send<{
+        result?: { value?: unknown; type?: string; description?: string };
+        exceptionDetails?: { exception?: { description?: string }; text?: string };
+      }>("Runtime.evaluate", {
+        expression,
+        returnByValue: true,
+        awaitPromise: true,
+        timeout,
+        silent: true,
+      });
+      if (r.exceptionDetails)
+        return {
+          error:
+            String(
+              r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "error",
+            ).split("\n")[0] ?? "error",
+        };
+      const res = r.result;
+      return { value: res?.type === "undefined" ? undefined : (res?.value ?? res?.description) };
+    } catch (e) {
+      return { error: e instanceof Error ? e.message : String(e) };
+    }
+  };
+
+  /** One reading of every watch expression. */
+  const sample = async () => {
+    if (!watch.length || rows.length >= MAX_READINGS) return;
+    const t = Math.round(performance.now() - t0);
+    const values: unknown[] = [];
+    for (let i = 0; i < watch.length; i++) {
+      if (failed.has(i)) {
+        values.push(FAILED);
+        continue;
+      }
+      const r = await evaluate(watch[i] as string, 250);
+      if (r.error !== undefined) {
+        failed.set(i, r.error);
+        values.push(FAILED);
+      } else values.push(r.value);
+    }
+    rows.push({ t, values });
+  };
+
   const snap = async () => {
     const t = Math.round(performance.now() - t0);
-    if (watch.length) {
-      const values: string[] = [];
-      for (let i = 0; i < watch.length; i++) {
-        if (failed.has(i)) {
-          values.push("—");
-          continue;
-        }
-        try {
-          const r = await send<{
-            result?: { value?: unknown; type?: string; description?: string };
-            exceptionDetails?: { exception?: { description?: string }; text?: string };
-          }>("Runtime.evaluate", {
-            expression: watch[i],
-            returnByValue: true,
-            timeout: 250,
-            silent: true,
-          });
-          if (r.exceptionDetails) {
-            failed.set(
-              i,
-              String(
-                r.exceptionDetails.exception?.description ?? r.exceptionDetails.text ?? "error",
-              ).split("\n")[0] ?? "error",
-            );
-            values.push("—");
-          } else values.push(fmtValue(r.result?.value ?? r.result?.description));
-        } catch (e) {
-          failed.set(i, e instanceof Error ? e.message : String(e));
-          values.push("—");
-        }
-      }
-      rows.push({ t, values });
-    }
     try {
       const shot = await send<{ data: string }>("Page.captureScreenshot", {
         format: "jpeg",
@@ -653,11 +814,55 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
         next += every;
       }
     })();
+    // Watch readings on their own clock.
+    const sampler = (async () => {
+      if (!watch.length) return;
+      let next = 0;
+      while (running && rows.length < MAX_READINGS) {
+        const wait = next - (performance.now() - t0);
+        if (wait > 0) await sleep(wait);
+        if (!running) break;
+        await sample();
+        next += watchEvery;
+      }
+    })();
+    let endedEarly: string | null = null;
 
-    for (const s of steps) {
+    for (const [i, s] of steps.entries()) {
       check();
-      timeline.push(`${secs(performance.now() - t0)} ${describeStep(s)}`);
+      const line = timeline.push(`${secs(performance.now() - t0)} ${describeStep(s)}`) - 1;
+      const note = (extra: string) => {
+        timeline[line] += ` → ${extra}`;
+      };
       switch (s.kind) {
+        case "eval": {
+          const r = await evaluate(s.code, 2_000);
+          note(r.error !== undefined ? `error: ${r.error}` : fmtValue(r.value));
+          break;
+        }
+        case "until": {
+          const start = performance.now();
+          const end = start + Math.min(s.timeout, MAX_UNTIL);
+          let last: { value?: unknown; error?: string } = {};
+          let met = false;
+          while (performance.now() < end) {
+            check();
+            last = await evaluate(s.expr, 250);
+            if (last.error !== undefined) break;
+            if (last.value) {
+              met = true;
+              break;
+            }
+            await sleep(30);
+          }
+          if (met) note(`met after ${Math.round(performance.now() - start)} ms`);
+          else if (last.error !== undefined) note(`error: ${last.error}`);
+          else note(`TIMED OUT (last value ${fmtValue(last.value)})`);
+          if (!met && s.stop) {
+            endedEarly = `Step ${i + 1} (until) ${last.error !== undefined ? "failed" : "timed out"}, so the run stopped there; ${steps.length - i - 1} later step${steps.length - i - 1 === 1 ? "" : "s"} didn't run.`;
+          }
+          break;
+        }
         case "down":
           await key("down", s.key);
           break;
@@ -744,11 +949,15 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
           await snap();
           break;
       }
+      if (endedEarly) break;
     }
     running = false;
     await ticker;
+    await sampler;
     check();
-    await snap();
+    if (maxFrames > 0) await snap();
+    await sample();
+    stoppedNote = endedEarly;
   } finally {
     running = false;
     // Never leave a key or a button held down.
@@ -772,14 +981,15 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   lines.push(
     `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels (x and y in steps use these).`,
   );
+  if (stoppedNote) lines.push(stoppedNote);
   lines.push("", "Timeline:", ...timeline.map((l) => `  ${l}`));
   if (watch.length) {
-    lines.push("", `Watched (${rows.length} readings):`);
-    lines.push(
-      `  t       | ${watch.map((w, i) => `${i + 1}: ${w.length > 40 ? `${w.slice(0, 39)}…` : w}`).join(" | ")}`,
-    );
-    for (const r of rows) lines.push(`  ${secs(r.t).padEnd(7)} | ${r.values.join(" | ")}`);
-    for (const [i, err] of failed) lines.push(`  ${i + 1} failed: ${err}`);
+    lines.push("", `Watched (${rows.length} readings, every ${watchEvery} ms):`);
+    watch.forEach((w, i) => {
+      const err = failed.get(i);
+      const readings = rows.map((r) => ({ t: r.t, v: r.values[i] })).filter((r) => r.v !== FAILED);
+      lines.push(...summarizeWatch(i + 1, w, readings, err));
+    });
   }
   lines.push(
     "",
@@ -795,6 +1005,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       "",
       `Frames: ${frames.length}${maxFrames > 1 ? ` (about every ${every} ms, the last at the end)` : ""}. The first picture is a contact sheet, each frame labelled with its number and time; the second is the last frame larger.`,
     );
+  } else if (maxFrames === 0) {
+    lines.push("", "Frames: none (frames.max 0). Ask for frames when you need to see the page.");
   } else {
     lines.push("", "No frames could be taken.");
   }

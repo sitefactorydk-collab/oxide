@@ -500,14 +500,20 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              address or a dev server on 127.0.0.1 / localhost), use chrome__play, not \
              chrome__press_key with screenshots: chrome__press_key sends script-made events that \
              games ignore and can't hold a key, while chrome__play sends real input, holds keys \
-             for as long as you say and takes frames while it runs. Put a whole move in one call \
-             (hold a direction, tap jump halfway, wait for the landing) and add watch \
-             expressions for the numbers that matter (the player's position, score, lives), \
-             found by reading the game's code. A playtest: open the page and check the console; \
-             try each control on its own; then try to reach the goal; then report what works, \
-             what's broken and how it feels, pointing to frames and watched numbers as \
-             evidence. If a control seems to do nothing, check the watched numbers before \
-             blaming the game, and say what you couldn't test.",
+             and reads the game's state while it runs. Read the game's code first to find the \
+             variables to watch (the player's position, speed, score, lives, game state). Set up \
+             with an eval step (teleport, give lives, reset), never with type or inside watch: \
+             watch and until only read, and run again at every reading. Move with down → until \
+             → up (e.g. hold KeyW until the player's z passes the platform's edge, then jump) \
+             instead of guessing times. Run with frames.max 0 while you tune moves, and ask for \
+             frames when you need to see the page. Reset between experiments (eval, or \
+             chrome__navigate reload) so earlier state doesn't mislead you. A playtest: open \
+             the page and check the console; try each control on its own; then try to reach the \
+             goal; then report what works, what's broken and how it feels. Call something \
+             verified only when a watched number or a frame in this chat shows it; list \
+             everything else under Not tested. Before you report a bug, rule out your own setup \
+             (a teleport, a cheat, state left from an earlier run) and confirm it with a clean \
+             run.",
         );
     }
     if ctx.web_search || ctx.web_fetch || ctx.browser || ctx.chrome {
@@ -1256,6 +1262,9 @@ mod tests {
         };
         assert!(with(true).contains("use chrome__play"));
         assert!(with(true).contains("watch"));
+        assert!(with(true).contains("eval step") && with(true).contains("down → until → up"));
+        assert!(with(true).contains("frames.max 0"));
+        assert!(with(true).contains("Not tested") && with(true).contains("clean run"));
         assert!(!with(false).contains("chrome__play"));
     }
 

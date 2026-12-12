@@ -750,6 +750,7 @@ export function playDetail(input: Record<string, unknown>): string {
     if (!s || typeof s !== "object") continue;
     const n = (k: string, d: number) => (typeof s[k] === "number" ? (s[k] as number) : d);
     if ("wait" in s) ms += n("wait", 0);
+    else if ("until" in s) ms += n("timeout", 2000);
     else if ("press" in s) ms += n("ms", 80);
     else if ("drag" in s) ms += n("ms", 300);
   }

@@ -116,5 +116,9 @@ describe("chrome__play in the transcript", () => {
     );
     expect(playDetail({})).toBe("");
     expect(playDetail({ steps: [{ drag: [0, 0, 1, 1] }] })).toBe("1 step · 0.3 s");
+    // until counts its timeout (default 2 s).
+    expect(
+      playDetail({ steps: [{ until: "x > 1" }, { until: "y", timeout: 500 }, { eval: "x=0" }] }),
+    ).toBe("3 steps · 2.5 s");
   });
 });

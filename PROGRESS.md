@@ -80,7 +80,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 37** — Benchmarks: run and score models inside Oxide (2026-12-11): **done.** Committed `8161713` (every check green on Windows on the first run of `scripts\win\phase37.cmd`); the user passed every manual exit check in Oxide on 2026-12-11 (step 4 with a note asking for a write outside the workspace). Details in Phase 37's section below.
 - **Release v1.0.19** (2026-12-11, prepared): Phase 37, Benchmarks (`8161713`), and the `search_files` fixes with the command-line benchmark kit (`accd62f`). Version bump 1.0.18 → 1.0.19 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.2). `scripts\win\release-1.0.19.cmd` commits the bump with `logs\commit-msg-release-1.0.19.txt`, pushes `main` and the tag `v1.0.19`; release notes in `logs\release-notes-1.0.19.md`.
 - **Phase 38** — Local previews: models open local web pages over http (2026-12-12): **done.** Committed `d8b4bff` (every check green on Windows on the second run of `scripts\win\phase38.cmd`; run 1 failed only on a redundant test import, see the section). In the user's v2 Storm Runner chat the model called `open_preview`, opened the game in Chrome, read the console and took screenshots (exit steps 1–2 seen in the export). Details in Phase 38's section below.
-- **Phase 39** — Playtesting: real input and timed frames in Chrome (2026-12-12, from the v2 Storm Runner chat, where the game ignored `chrome__press_key`): **built, waiting for the Windows run.** `scripts\win\phase39.cmd` builds the extension, runs every check, commits with `logs\commit-msg-phase39.txt` and starts Oxide; then reload the extension in `chrome://extensions` (0.1.3). Details in Phase 39's section below.
+- **Phase 39** — Playtesting: real input and timed frames in Chrome (2026-12-12): **done.** Committed `27977a9` (every check green on Windows on the second run of `scripts\win\phase39.cmd`; run 1 failed only on slow builder tests, see the section). The user reloaded the extension (0.1.3) and the model playtested Storm Runner with `chrome__play` (the v3 chat). Details in Phase 39's section below.
+- **Phase 40** — Playtesting, round two: setup code, wait-until, finer watch, evidence rules (2026-12-12, from the v3 Storm Runner chat): **built, waiting for the Windows run.** `scripts\win\phase40.cmd` builds the extension (0.1.4), runs every check, commits with `logs\commit-msg-phase40.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 40's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -112,8 +113,64 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 40 — Playtesting, round two: setup code, wait-until, finer watch, evidence rules — 2026-12-12
+Status: built. Every check is green in the cloud container (fmt, clippy, 874 Rust tests, typecheck, lint, Prettier, 511 Vitest tests), and all three real-Chrome tests pass. Waiting for `scripts\win\phase40.cmd` and the manual exit check.
+
+Why: the first real playtest (v3 Storm Runner chat) worked, but:
+- The model reported a **false bug**: platforms not carrying the player. It came from `player.setPosition(5, 7.05, -10)` inside `watch`, which ran at every reading and pinned the player at x = 5.000. Its stated cause also contradicted its own numbers.
+- It claimed the bounce platform, variable jump height and "feel" as verified without evidence.
+- It typed JavaScript with the `type` step six times, which pressed W/A/S/D/R in the game.
+- It played blind with fixed key timings.
+- `watch` was read only at frame times (300–700 ms apart).
+- It got two images per call: 5.5 M input tokens in the turn.
+- It passed `steps` as a JSON string four times.
+
+Done:
+- **Extension 0.1.4 (`extension/src/play.ts`):**
+  - `{"eval": js}` runs once on the page (`Runtime.evaluate`, by value, awaits promises, 2 s). Its result or error goes in the timeline (`→ "reset"`), and the run goes on.
+  - `{"until": expr, "timeout": 2000, "stop": false}` is checked about every 30 ms (timeout at most 10 s) while held keys stay held. The timeline says `→ met after 565 ms`, `→ TIMED OUT (last value …)` or `→ error: …`. With `stop` a timeout ends the run, and the result says how many steps didn't run. The planned length counts the timeout.
+  - `watch` has its own clock: `watch_every_ms`, default 100 (30–2000), at most 400 readings. Each expression gets one summary:
+    - numbers (also numeric strings from `toFixed`): start, end, min and max with times, and up to 16 readings spread over the run;
+    - other values: each change with its time (up to 16).
+    The old table is gone.
+  - `watch` and `until` are read-only (`readOnlyProblem`, checked outside string literals). Assignments (not `==`, `===`, `<=`, `=>`), compound assignment, `++` / `--`, `delete`, and `set…(` / `push` / `pop` / `shift` / `unshift` / `splice` / `dispatchEvent` / `click(` calls are refused before anything runs, with a pointer to `eval`.
+  - `frames.max: 0` means numbers only: no images, and the result says how to ask for frames.
+  - `steps`, `watch` and `frames` sent as JSON text are parsed (`asJson`). Text that isn't valid JSON gets "steps must be JSON, not text that looks like it: <parser message> …".
+- **Oxide:**
+  - `chrome__play`'s description and schema cover `eval`, `until` (+`stop`), `watch_every_ms`, `frames.max` minimum 0, that `type` is never for code, and a worked example.
+  - The label and the tool line's detail count `until` timeouts (default 2 s).
+  - The system prompt's playtest paragraph says:
+    - read the code for the variables to watch;
+    - set up with `eval`, never with `type` or inside `watch`;
+    - move with down → until → up;
+    - use `frames.max` 0 while tuning;
+    - reset between experiments;
+    - the evidence rules: verified only with a watched number or frame in this chat, else Not tested; rule out your own setup and confirm with a clean run before reporting a bug.
+  - The sample skill `docs/samples/skills/playtest` is rewritten the same way, with a step to test each mechanic alone from a clean start.
+- **Tests:**
+  - Rust: the schema, the label with `until`, the prompt paragraph.
+  - Vitest: the detail with `until`.
+  - New real-Chrome test `play_runs_eval_waits_until_and_summarizes_watch`, on the box game:
+    - a watch that assigns and an until that calls `setPosition` are refused (the latter as "Step 1"), while comparisons, arrow functions and `=` inside a string are accepted;
+    - steps as JSON text run, and broken text gets the parse error;
+    - `eval x = 20; 'reset'` → "reset";
+    - D held until `x > 300` was met after 565 ms and the box stopped at 303;
+    - 10 readings at 100 ms, "changes: 0.00s false · 0.60s true";
+    - `frames.max` 0 returns no images;
+    - an `until` with `stop` timed out and skipped the later `eval`.
+  - The Phase 39 real-Chrome test now reads the summary lines (its game setup moved into `game_session()`).
+
+Deviations from PLAN.md: none.
+
+Known issues / TODO carried forward:
+- The browser agent gets the same tools later (decided with the user).
+- The read-only check is a pattern check: a getter with side effects isn't caught, and an `=` inside a regular expression literal is refused (rephrase or use eval).
+- Physics that depends on frame timing still varies a little between identical runs; `until` makes moves react to the game instead of depending on exact times.
+
+**Manual exit check (PLAN.md Phase 40):** the four steps in PLAN.md's Phase 40 Exit.
+
 ## Phase 39 — Playtesting: real input and timed frames in Chrome — 2026-12-12
-Status: built; every check green in the cloud container (fmt, clippy, 874 Rust tests, typecheck, lint, Prettier, 511 Vitest tests) and both real-Chrome tests pass with Chrome for Testing 158; waiting for `scripts\win\phase39.cmd` and the manual exit check.
+Status: done (`27977a9`; every check green on Windows on the second run; the user ran the playtest exit check in the v3 Storm Runner chat).
 
 Why: in the v2 Storm Runner chat the model opened the game over `open_preview` but couldn't play it. `chrome__press_key` dispatches script-made `KeyboardEvent`s (untrusted, no `keyCode`; Space even had an empty `code`), so PlayCanvas ignored them; a press is keydown and keyup at once; and one press plus one screenshot took about 1.6 s, longer than a jump.
 

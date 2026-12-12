@@ -192,21 +192,28 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
         CHROME_PLAY => (
             "Playtest",
             "Playtest a game or an interactive page in this chat's tab with real keyboard and \
-             mouse input (keys can be held), taking frames while it runs. Local pages only: an \
-             open_preview address or a dev server on 127.0.0.1 / localhost. steps run in order \
-             (at most 300, 20 s in all): {\"down\": key} and {\"up\": key} hold and release a \
-             key; {\"press\": key, \"ms\": 80} taps it; {\"wait\": ms}; {\"move\": [x, y]}, \
-             {\"click\": [x, y]}, {\"mouse_down\": [x, y]}, {\"mouse_up\": [x, y]}, \
-             {\"drag\": [x1, y1, x2, y2], \"ms\": 300}, {\"wheel\": [x, y], \"dy\": 300}; \
-             {\"type\": \"text\"}; {\"frame\": true} for an extra frame. Keys: KeyW, w, Space, \
-             ArrowUp, Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot \
-             (the viewport size is in the result). Frames (default 8, spread over the run, the \
-             last at the end) come back as a contact sheet labelled with times, plus the last \
-             frame larger. watch takes JavaScript expressions read at every frame (e.g. \
-             \"player.getPosition().y\", \"score\"), so you see numbers change, not only \
-             pictures. Console errors during the run are listed. Example: \
-             [{\"down\":\"KeyD\"},{\"wait\":300},{\"press\":\"Space\",\"ms\":150},\
-             {\"wait\":700},{\"up\":\"KeyD\"}]. Chrome shows a debugging bar while it runs.",
+             mouse input (keys can be held). Local pages only: an open_preview address or a dev \
+             server on 127.0.0.1 / localhost. steps run in order (at most 300, 20 s in all): \
+             {\"down\": key} / {\"up\": key} hold and release a key; {\"press\": key, \"ms\": 80} \
+             taps it; {\"wait\": ms}; {\"until\": expr, \"timeout\": 2000} waits until a \
+             JavaScript expression is true (held keys stay held, so down → until → up moves \
+             until a position; add \"stop\": true to end the run if it times out); \
+             {\"eval\": js} runs JavaScript once on the page, for setup, teleports, cheats and \
+             resets; {\"move\": [x, y]}, {\"click\": [x, y]}, {\"mouse_down\": [x, y]}, \
+             {\"mouse_up\": [x, y]}, {\"drag\": [x1, y1, x2, y2], \"ms\": 300}, \
+             {\"wheel\": [x, y], \"dy\": 300}; {\"type\": \"text\"} types real keys (never code: \
+             use eval); {\"frame\": true} takes an extra frame. Keys: KeyW, w, Space, ArrowUp, \
+             Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot. watch \
+             takes read-only JavaScript expressions (e.g. \"player.getPosition().y\", \"score\") \
+             read every watch_every_ms (default 100); the result gives start, end, min and max \
+             with times for numbers and each change for other values. watch and until must \
+             only read: anything that changes the page belongs in an eval step. Frames (default \
+             8, spread over the run) come back as a contact sheet plus the last frame larger; \
+             frames.max 0 returns numbers only, which is much cheaper while you tune. Console \
+             errors during the run are listed. Example: [{\"eval\":\"player.setPosition(0,1,0)\"},\
+             {\"down\":\"KeyW\"},{\"until\":\"player.getPosition().z < -5\",\"timeout\":3000},\
+             {\"press\":\"Space\",\"ms\":150},{\"wait\":700},{\"up\":\"KeyW\"}]. Chrome shows a \
+             debugging bar while it runs.",
             json!({
                 "type": "object",
                 "properties": {
@@ -214,13 +221,13 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                         "type": "array",
                         "minItems": 1,
                         "maxItems": 300,
-                        "description": "What to do, in order: down, up, press (+ms), wait, move, click (+button, count), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame.",
+                        "description": "What to do, in order: down, up, press (+ms), wait, until (+timeout, stop), eval, move, click (+button, count), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame.",
                         "items": { "type": "object" }
                     },
                     "frames": {
                         "type": "object",
                         "properties": {
-                            "max": { "type": "integer", "minimum": 1, "maximum": 16, "description": "Most frames (default 8)." },
+                            "max": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Most frames (default 8); 0 for numbers only." },
                             "every_ms": { "type": "integer", "minimum": 50, "maximum": 2000, "description": "Shortest gap between frames (default 200)." }
                         }
                     },
@@ -228,7 +235,13 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                         "type": "array",
                         "maxItems": 8,
                         "items": { "type": "string" },
-                        "description": "JavaScript expressions to read at every frame."
+                        "description": "Read-only JavaScript expressions to read during the run."
+                    },
+                    "watch_every_ms": {
+                        "type": "integer",
+                        "minimum": 30,
+                        "maximum": 2000,
+                        "description": "How often to read watch (default 100)."
                     }
                 },
                 "required": ["steps"]
@@ -297,6 +310,8 @@ fn play_label(input: &Value) -> Option<String> {
             let n = |k: &str| s.get(k).and_then(Value::as_u64).unwrap_or(0);
             if s.get("wait").is_some() {
                 n("wait")
+            } else if s.get("until").is_some() {
+                s.get("timeout").and_then(Value::as_u64).unwrap_or(2_000)
             } else if s.get("press").is_some() {
                 s.get("ms").and_then(Value::as_u64).unwrap_or(80)
             } else if s.get("drag").is_some() {
@@ -369,6 +384,15 @@ mod tests {
         assert_eq!(play.schema["required"], json!(["steps"]));
         assert_eq!(play.schema["properties"]["watch"]["maxItems"], json!(8));
         assert!(play.description.contains("Local pages only"));
+        assert!(play.description.contains("eval") && play.description.contains("until"));
+        assert_eq!(
+            play.schema["properties"]["frames"]["properties"]["max"]["minimum"],
+            json!(0)
+        );
+        assert_eq!(
+            play.schema["properties"]["watch_every_ms"]["minimum"],
+            json!(30)
+        );
     }
 
     #[test]
@@ -380,6 +404,13 @@ mod tests {
         assert_eq!(
             chrome_label(CHROME_PLAY, &input).as_deref(),
             Some("6 steps, 0.8 s")
+        );
+        // until counts its timeout (default 2 s).
+        let until =
+            json!({"steps": [{"until": "x > 1"}, {"until": "y", "timeout": 500}, {"eval": "x=0"}]});
+        assert_eq!(
+            chrome_label(CHROME_PLAY, &until).as_deref(),
+            Some("3 steps, 2.5 s")
         );
         assert_eq!(chrome_label(CHROME_PLAY, &json!({})), None);
 

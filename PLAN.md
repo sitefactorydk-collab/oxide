@@ -1231,6 +1231,60 @@ Requested by the user on 2026-12-12, after the chat "Improving Storm Runner plat
 
 **Built (2026-12-12):** as planned, except that the playtest method lives in the system prompt and `chrome__play`'s description, plus a sample skill (`docs/samples/skills/playtest`), because Oxide has no built-in skills. See PROGRESS.md's Phase 39 section.
 
+### Phase 40 — Playtesting, round two: setup code, wait-until, finer watch, evidence rules
+Requested by the user on 2026-12-12, after the first real playtest with `chrome__play` (chat "Improving Storm Runner platformer gameplay" v3, Strata `qwen4-35b-a3b-ud-iq3_xxs`). It worked: movement, jumps, double jump, gems, the win screen, restart and the crumble platform were checked through `watch` on the game's own variables. **What went wrong:**
+1. **A false bug.** To test the moving platform the model put `player.setPosition(5, 7.05, -10)` in `watch`, which runs at every reading. So it pinned the player, read x = 5.000 every time, and reported that platforms don't carry the player, with a cause that contradicts its own numbers.
+2. **Unproven claims.** The bounce platform, variable jump height and "feel" were reported as verified without a watched number or frame showing them.
+3. **No way to run setup code.** It typed `player.setPosition(...)` with the `type` step six times, which pressed W/A/S/D/R in the game, and then misused `watch` (above).
+4. **Blind play.** About 15 runs of fixed key timings that kept running off the start platform; nothing in a run could react to where the player was.
+5. **Coarse numbers.** `watch` was read only when a frame was taken (every 300–700 ms), missing jump peaks.
+6. **Token cost.** Two images per call, about 35 calls: 5.5 M input tokens in the turn, for runs that mostly needed numbers.
+7. **Small mistakes.** `steps` was passed as a JSON string 4 times (2 malformed) and the error didn't say why.
+
+**Clean-room:** Oxide's own feature and wording; CDP is a public spec.
+
+**Tasks:**
+- **Extension 0.1.4 (`extension/src/play.ts`):**
+  - `{"eval": "js"}`: runs JavaScript once on the page (`Runtime.evaluate`, by value, awaits promises, 2 s limit). For setup, teleports, cheats and resets. Its result or error goes in the timeline, and the run goes on.
+  - `{"until": "expr", "timeout": 2000, "stop": false}`: waits until a read-only expression is true (checked about every 30 ms, timeout default 2000 ms, at most 10 000). The timeline says when it was met, or that it timed out with the last value. With `"stop": true` a timeout ends the run (keys released, a frame taken, the result says so). Held keys stay held while waiting, so `down` → `until` → `up` moves until a position is reached.
+  - **Watch sampled on its own clock:** `watch_every_ms` (default 100, 30–2000), not only at frames, at most 400 readings.
+    - The result gives one line per expression. For numbers (also numeric strings from `toFixed`): start, end, min and max with their times, and up to 16 evenly spaced readings. For other values: each change with its time (up to 16).
+    - The old table goes.
+  - **Watch and until are read-only:** expressions that look like changes are refused before the run, with a pointer to `eval`. That means assignments (not `==`, `=>`), `++` / `--`, `delete`, and calls to `set…(`, `push`, `pop`, `shift`, `unshift`, `splice`, `dispatchEvent` and `click(`, checked outside string literals.
+  - `frames.max: 0`: no frames, numbers only.
+  - `steps`, `watch` and `frames` passed as JSON strings are parsed. A string that isn't valid JSON gets an error that says so, with the parser's message.
+  - The planned length counts `until` timeouts; the 20 s limit stays.
+- **Oxide:**
+  - `chrome__play`'s description and schema: `eval`, `until`, `watch_every_ms`, `frames.max` 0, and that watch is read-only.
+  - The label and the tool line's detail count `until` timeouts.
+  - The system prompt's playtest paragraph:
+    - set up with `eval`;
+    - move with `down` → `until` → `up` instead of guessing times;
+    - run with `frames.max` 0 while tuning, and ask for frames to look;
+    - reset between experiments (`eval` or `chrome__navigate` reload);
+    - **evidence rules:** only call something verified when a watched number or frame in this chat shows it, else list it under Not tested; before reporting a bug, rule out your own setup (teleports, cheats, earlier state) and confirm it with a clean run.
+  - The sample skill `docs/samples/skills/playtest` gets the same.
+- **Tests:**
+  - **Rust:** schema (`eval`, `until`, `watch_every_ms`, `frames.max` minimum 0), label with `until`, prompt paragraph.
+  - **Real Chrome (the box game):**
+    - `eval` moves the box and its result shows;
+    - `down` → `until x > 300` → `up` stops near 300, with the until met in the timeline;
+    - an `until` that times out with `stop` ends the run and skips the rest;
+    - a watch that assigns is refused;
+    - `steps` as a JSON string runs, a malformed one gets the parse error;
+    - `frames.max` 0 returns no images;
+    - watch at 100 ms gives at least 8 readings in a 1 s run, with min/max.
+  - **Vitest:** the tool line's detail with `until`.
+- **Docs:** `extension/README.md`, PROGRESS.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.4).
+2. In the Storm Runner chat, "playtest the game in Chrome again": the model sets up with `eval` (not `type`, not `watch`), moves with `until`, and uses numbers-only runs while tuning.
+3. Its report marks only what a number or frame shows as verified, and lists the rest as not tested.
+4. Ask it to recheck the moving-platform carry with a clean run: it watches without teleporting in `watch`, and says whether the player is carried.
+
+**Built (2026-12-12):** as planned; see PROGRESS.md's Phase 40 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

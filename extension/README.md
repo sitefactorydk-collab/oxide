@@ -44,7 +44,7 @@ Oxide's models get these tools (as `chrome__<tool>`) while a paired Chrome is co
 | `form_input` | Sets a select, checkbox, radio button or field. |
 | `screenshot` | A JPEG of the visible part of the tab (`chrome.tabs.captureVisibleTab`). |
 | `get_console` | Console messages and uncaught errors of the page. |
-| `play` | Playtests a **local** page (`127.0.0.1`, `localhost`: an `open_preview` address or a dev server) with real keyboard and mouse input through Chrome's debugger interface: keys held and released on a timeline, clicks, drags, wheel and typing, with frames taken while it runs (one contact sheet plus the last frame) and JavaScript expressions read at every frame. |
+| `play` | Playtests a **local** page (`127.0.0.1`, `localhost`: an `open_preview` address or a dev server) with real keyboard and mouse input through Chrome's debugger interface: keys held and released on a timeline, clicks, drags, wheel and typing; `eval` steps that run JavaScript once (setup, teleports, resets); `until` steps that wait for an expression to become true (so a held key moves until a position); read-only `watch` expressions read every 100 ms and summarized (start, end, min, max, changes); and frames taken while it runs (one contact sheet plus the last frame, or none with `frames.max: 0`). |
 
 Tabs Oxide opens go into an orange **Oxide** tab group.
 
@@ -88,7 +88,9 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
 - `play` attaches Chrome's debugger (the `debugger` permission, from version 0.1.3) to the tab
   for the length of the call, so Chrome shows its "started debugging this browser" bar meanwhile.
   Closing that bar ends the call. It only runs on local pages, at most 300 steps and 20 seconds a
-  call. If the tab's DevTools are open, Chrome may refuse it.
+  call (an `until` counts its timeout). If the tab's DevTools are open, Chrome may refuse it.
+- `watch` and `until` expressions must only read: ones that look like changes (assignments,
+  `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).
 - Console messages are recorded on the sites a chat works on, from the start of each page load
   while it works there (a small script in the page's own world). Messages from before that are

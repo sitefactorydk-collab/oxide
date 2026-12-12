@@ -420,9 +420,8 @@ function frame(now) {
 requestAnimationFrame(frame);
 </script></body></html>"#;
 
-#[tokio::test]
-#[ignore = "needs Chrome, Python Playwright and the built extension"]
-async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
+/// The box game served on 127.0.0.1, and a Chrome with the extension paired to a bridge.
+async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
     let ext = root.join("extension/dist");
     assert!(
@@ -495,6 +494,14 @@ async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
     assert!(ready.starts_with("READY"), "{ready}");
     assert!(bridge.wait_connected(Duration::from_secs(5)).await);
 
+    (bridge, d, origin, dir)
+}
+
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
+    let (bridge, mut d, origin, _dir) = game_session().await;
+
     let s = "chat-play";
     // Not on a page that isn't local.
     let r = call(&bridge, s, "tabs_create", json!({})).await;
@@ -541,7 +548,7 @@ async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
         t.contains("Played 6 steps") && t.contains("Timeline:"),
         "{t}"
     );
-    assert!(t.contains("2 failed: ReferenceError"), "{t}");
+    assert!(t.contains("2: nope.y\n     failed: ReferenceError"), "{t}");
     assert!(t.contains("Console during the run: no errors"), "{t}");
     let images: Vec<usize> = r
         .content
@@ -570,17 +577,19 @@ async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
     }
     assert!(images.iter().all(|n| *n > 1_000), "{images:?}");
 
-    // The watched x grew while D was held (first reading 20, later more).
-    let xs: Vec<f64> = t
+    // The watched x grew while D was held (started at 20, ended past 100).
+    let line = t
         .lines()
-        .skip_while(|l| !l.starts_with("Watched"))
-        .skip(2)
-        .take_while(|l| l.contains('|'))
-        .filter_map(|l| l.split('|').nth(1)?.trim().parse().ok())
-        .collect();
-    assert!(xs.len() >= 3, "{t}");
-    assert_eq!(xs[0], 20.0, "{t}");
-    assert!(*xs.last().expect("x") > 100.0, "the box moved: {xs:?}");
+        .find(|l| l.trim_start().starts_with("start "))
+        .expect("number summary");
+    assert!(line.contains("start 20"), "{t}");
+    let max: f64 = line
+        .split("max ")
+        .nth(1)
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .expect("max");
+    assert!(max > 100.0, "the box moved: {line}");
 
     // What the page saw: trusted keys with keyCodes, D held about 300 ms, the drag, typing.
     let r = call(&bridge, s, "read_page", json!({})).await;
@@ -610,6 +619,150 @@ async fn play_sends_real_held_keys_and_mouse_and_takes_frames() {
     )
     .await;
     assert!(!r.is_error, "{}", text(&r));
+
+    bridge.release(s, true).await;
+    let _ = d.stdin.write_all(b"quit\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
+}
+
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_runs_eval_waits_until_and_summarizes_watch() {
+    let (bridge, mut d, origin, _dir) = game_session().await;
+    let s = "chat-play-2";
+    let r = call(&bridge, s, "navigate", json!({"url": format!("{origin}/")})).await;
+    assert!(!r.is_error, "{}", text(&r));
+
+    // Watch and until only read; a change is refused before anything runs.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"wait": 10}], "watch": ["x = 5"]}),
+    )
+    .await;
+    assert!(r.is_error && text(&r).contains("eval"), "{}", text(&r));
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"until": "player.setPosition(1)"}]}),
+    )
+    .await;
+    assert!(r.is_error && text(&r).contains("Step 1"), "{}", text(&r));
+    // Comparisons and arrow functions are fine.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"wait": 50}], "frames": {"max": 0},
+               "watch": ["x === 20 && [1].map(v => v >= 1)[0]", "'a=b'"]}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text(&r));
+
+    // Steps as JSON text run; broken JSON text says why.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": "[{\"wait\": 20}]", "frames": {"max": 0}}),
+    )
+    .await;
+    assert!(
+        !r.is_error && text(&r).contains("Played 1 step"),
+        "{}",
+        text(&r)
+    );
+    let r = call(&bridge, s, "play", json!({"steps": "[{\"wait: 20}]"})).await;
+    assert!(
+        r.is_error && text(&r).contains("must be JSON"),
+        "{}",
+        text(&r)
+    );
+
+    // eval sets up, down → until → up moves until a position, numbers only.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"eval": "x = 20; 'reset'"},
+                {"down": "KeyD"},
+                {"until": "x > 300", "timeout": 3000},
+                {"up": "KeyD"},
+                {"wait": 300}
+            ],
+            "frames": {"max": 0},
+            "watch": ["Math.round(x)", "x > 300"]
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("eval x = 20; 'reset' → \"reset\""), "{t}");
+    assert!(t.contains("x > 300 (up to 3000 ms) → met after"), "{t}");
+    assert!(t.contains("Frames: none"), "{t}");
+    assert!(
+        !r.content
+            .iter()
+            .any(|c| matches!(c, McpContent::Image { .. })),
+        "no pictures with frames.max 0"
+    );
+    assert!(t.contains("every 100 ms"), "{t}");
+    let readings: usize = t
+        .split("Watched (")
+        .nth(1)
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .expect("readings");
+    assert!(readings >= 8, "{t}");
+    // The numbers line: started at 20, stopped a little past 300 (one frame of movement).
+    let line = t
+        .lines()
+        .find(|l| l.trim_start().starts_with("start "))
+        .expect("number summary");
+    assert!(line.contains("start 20"), "{line}");
+    let end: f64 = line
+        .split("end ")
+        .nth(1)
+        .and_then(|v| v.split(',').next())
+        .and_then(|v| v.parse().ok())
+        .expect("end");
+    assert!((300.0..420.0).contains(&end), "stopped near 300: {line}");
+    assert!(t.contains("changes: 0.00s false"), "{t}");
+
+    // An until that times out with stop ends the run; the rest doesn't run.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"until": "x < 0", "timeout": 300, "stop": true},
+                {"eval": "x = 999"}
+            ],
+            "frames": {"max": 1},
+            "watch": ["Math.round(x)"]
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("TIMED OUT") && t.contains("1 later step didn't run"),
+        "{t}"
+    );
+    assert!(!t.contains("999"), "{t}");
+    assert_eq!(
+        r.content
+            .iter()
+            .filter(|c| matches!(c, McpContent::Image { .. }))
+            .count(),
+        2,
+        "one frame: the sheet and the last frame"
+    );
 
     bridge.release(s, true).await;
     let _ = d.stdin.write_all(b"quit\n").await;
