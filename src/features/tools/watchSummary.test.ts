@@ -92,4 +92,22 @@ describe("watch summaries", () => {
     expect(changes).toContain("failed in 1 of 3 readings (0.00s–0.00s): ReferenceError");
     expect(changes).toContain('changes: 0.10s "idle" · 0.20s "won"');
   });
+
+  it("doesn't name a fall that speeds up, but still names respawns and teleports (Phase 44)", () => {
+    // The v7 crumble platform: the player stands on it, it shakes, then falls with gravity.
+    const crumble = [
+      9.5, 9.35, 8.94, 8.27, 8.14, 8.22, 8.24, 8.23, 8.08, 8.12, 8.15, 7.9, 7.24, 6.56, 5.3, 4.75,
+    ];
+    expect(suddenChanges(pts(crumble))).toEqual([]);
+    // The v7 run off the start platform: the fall, then the respawn at the start.
+    const v7 = [
+      0.5, 0.5, 0.5, 0.5, 0.17, -2.03, -1.5, -0.82, -0.91, 0.49, -1.39, -5.62, -11.54, 1.43, 0.52,
+      0.5,
+    ];
+    expect(suddenChanges(pts(v7))).toEqual([{ t: 1300, from: -11.54, to: 1.43 }]);
+    // A teleport ahead of a steady movement in the same direction.
+    expect(suddenChanges(pts([0, 0.5, 1, 1.5, 500, 500.5, 501]))).toEqual([
+      { t: 400, from: 1.5, to: 500 },
+    ]);
+  });
 });

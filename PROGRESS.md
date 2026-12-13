@@ -84,7 +84,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 40** — Playtesting, round two: setup code, wait-until, finer watch, evidence rules (2026-12-12): **done.** Committed `144544b`. The user reloaded the extension (0.1.4) and ran the playtest again (the v4 chat). The model used `eval` after the read-only refusal, and the turn took 6 playtest calls and 1.5 M input tokens (was 35 and 5.5 M). Details in Phase 40's section below.
 - **Phase 41** — Playtesting, round three: sudden changes, fewer frames, test-the-test rules (2026-12-13): **done.** Committed `d40323b`. With 0.1.5 the user asked the model to test the carry properly (the v5 chat). It put the player on the platform where it was, watched the gap, found the carry works (0.28-unit sway) and withdrew its wrong fix. Details in Phase 41's section below.
 - **Phase 42** — Playtesting, round four: setup before readings, retried watches, local eval names, stale previews (2026-12-13): **done.** Committed `ccd341f`. The user's next playtest (the v6 chat) couldn't use Chrome at all: the reply started a second before the extension reconnected (Phase 43). Details in Phase 42's section below.
-- **Phase 43** — Chrome joins or leaves during a reply (2026-12-13, from the v6 chat): **built, waiting for the Windows run.** `scripts\win\phase43.cmd` runs every check, commits with `logs\commit-msg-phase43.txt` and starts Oxide. No extension change. Details in Phase 43's section below.
+- **Phase 43** — Chrome joins or leaves during a reply (2026-12-13): **done.** Committed `60dcfe3`. In the next playtest (the v7 chat) Chrome was there and the model ran 5 playtest runs. Details in Phase 43's section below.
+- **Phase 44** — Tool-result hints on every call; sudden changes that ignore speeding falls (2026-12-13, from the v7 chat): **built, waiting for the Windows run.** `scripts\win\phase44.cmd` builds the extension (0.1.7), runs every check, commits with `logs\commit-msg-phase44.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 44's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -116,8 +117,32 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 44 — Tool-result hints on every call; sudden changes that ignore speeding falls — 2026-12-13
+Status: built. Every check is green in the cloud container (fmt, clippy, 879 Rust tests, typecheck, lint, Prettier, 517 Vitest tests), and the three real-Chrome tests pass (`--test-threads=1`). Waiting for `scripts\win\phase44.cmd` and the manual exit check.
+
+Why (the v7 chat):
+- Chrome was there (Phase 43), and the model ran 5 playtest runs.
+- Phase 42 worked: setup `eval`s show as "setup", and a watch on what they created read from the first reading. A list that was still empty at 0.00 s gave "failed in 1 of 32 readings … the readings that worked:".
+- **The hints never ran on calls that actually ran.** `finish_call` adds three hints: the `file://` hint (Phase 38), the old-extension hint (Phase 39) and the old-preview-address hint (Phase 42). But `finish_call` is only used for calls that fail before running (unknown tool, bad arguments, denied). Calls that run store their result in the ready-calls path (`run_ready`), which skipped the hints. So the model's `chrome__navigate` to the old preview address came back bare. The hints' tests called the hint functions directly, so they passed.
+- **A speeding fall was named a "sudden change":** the crumble fall 7.24 → 6.56 → 5.30, with mostly zero steps before it.
+
+Done:
+- **`with_result_hints(entry, input, out)`** (in `ChatService`) applies the three hints. `finish_call` uses it, and so does the ready-calls path: right after a call runs, before the result is fitted to its size cap, reported and stored. The `#[allow(clippy::too_many_arguments)]` stays on `finish_call`.
+- **Extension 0.1.7, `suddenChanges` (`extension/src/watch.ts`):** a step must also be at least 2.5× the steps beside it that go the same way. A respawn reverses direction and a teleport stands out from its neighbours, so both are still named; a fall that speeds up isn't.
+- **Tests:**
+  - Rust `refused_browser_calls_that_ran_get_their_hints`: through a reply, with a fake extension that refuses like the real one, a `file://` navigate gets `FILE_URL_HINT`, an old preview address gets `STALE_PREVIEW_HINT`, and `play` answered "Unknown tool play." gets `UPDATE_EXTENSION_HINT`. The model's next request carries them. Without the fix in the ready-calls path, this test fails.
+  - Vitest: the v7 crumble readings (the 16 that were wrongly flagged) flag nothing; the v7 respawn (−11.54 → 1.43), the v4 respawn and a teleport ahead of a steady movement are still flagged.
+
+Deviations from PLAN.md: none.
+
+Known issues / TODO carried forward:
+- The browser agent gets the same playtest tools later (decided with the user).
+- The model (Strata `qwen4-35b-a3b-ud-iq3_xxs`) still writes no Not tested section and calls the game "fully functional" with the bounce platform never tested, despite the reminder at the end of every `chrome__play` result. It still doesn't use `until`.
+
+**Manual exit check (PLAN.md Phase 44):** the three steps in PLAN.md's Phase 44 Exit.
+
 ## Phase 43 — Chrome joins or leaves during a reply — 2026-12-13
-Status: built. Every check is green in the cloud container (fmt, clippy, 878 Rust tests, typecheck, lint, Prettier, 516 Vitest tests). Waiting for `scripts\win\phase43.cmd` and the manual exit check.
+Status: done (`60dcfe3`; Chrome was available in the user's next playtest, the v7 chat).
 
 Why (the v6 chat, from `logs\dev.log`):
 - Oxide started at 12:42:29.

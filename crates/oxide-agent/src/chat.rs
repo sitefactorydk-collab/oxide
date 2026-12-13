@@ -3603,8 +3603,10 @@ impl ChatService {
                     }
                     out
                 };
+                // The hints for refused browser calls (Phase 44: they used to be added only to
+                // calls that failed before running).
+                let mut out = self.with_result_hints(Some(&r.entry), &r.input, out);
                 // No single result may take more than its share of the context window.
-                let mut out = out;
                 fit_output(&mut out, cap);
                 self.report(cid, reply_id, &r.call, Some(&r.entry), &r.input, &out)
                     .await;
@@ -4033,6 +4035,20 @@ impl ChatService {
         }
     }
 
+    /// The hints a failed browser call gets: a `file://` address (Phase 38), an old preview
+    /// address (Phase 42) and an extension too old for `play` (Phase 39). Used for every result,
+    /// the calls that ran included (Phase 44).
+    fn with_result_hints(
+        &self,
+        entry: Option<&ToolEntry>,
+        input: &Value,
+        out: ToolOutput,
+    ) -> ToolOutput {
+        let out = crate::preview::with_file_url_hint(entry, input, out);
+        let out = crate::preview::with_stale_preview_hint(entry, input, self.tools.previews(), out);
+        chrome_tools::with_old_extension_hint(entry, out)
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn finish_call(
         &self,
@@ -4044,9 +4060,7 @@ impl ChatService {
         out: ToolOutput,
         reply: &mut ReplyBuilder,
     ) {
-        let out = crate::preview::with_file_url_hint(entry, input, out);
-        let out = crate::preview::with_stale_preview_hint(entry, input, self.tools.previews(), out);
-        let out = chrome_tools::with_old_extension_hint(entry, out);
+        let out = self.with_result_hints(entry, input, out);
         self.report(cid, reply_id, call, entry, input, &out).await;
         reply.push_result(&call.id, out);
     }
@@ -7983,6 +7997,70 @@ pub(crate) mod tests {
             matches!(&out.content[0], ContentBlock::Text { text } if text.contains("isn't connected")),
             "{out:?}"
         );
+    }
+
+    /// The hints reach calls that ran (Phase 44): before, only calls that failed before running
+    /// got them, so a refused `file://` address, an old preview address or an old extension's
+    /// "Unknown tool play." came back bare in real chats (the v7 chat).
+    #[tokio::test]
+    async fn refused_browser_calls_that_ran_get_their_hints() {
+        let mut steps = call(
+            "c1",
+            "chrome__navigate",
+            r#"{"url":"file:///C:/AI%20Apps/ThreeJS/index.html"}"#,
+        );
+        steps.extend(call(
+            "c2",
+            "chrome__navigate",
+            r#"{"url":"http://127.0.0.1:57242/p/9XgOOIFw-KpRvezw_3ErfgCy/index.html"}"#,
+        ));
+        steps.extend(call("c3", "chrome__play", r#"{"steps":[{"wait":10}]}"#));
+        let (f, bridge, _calls, _tmp) = fixture_chrome(
+            vec![
+                turn(steps, StopReason::ToolUse),
+                turn(vec![text("ok")], StopReason::EndTurn),
+                title_step(),
+            ],
+            false,
+        )
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.chrome.enabled = true;
+        settings.chrome.ask = false;
+        f.store.save_app_settings(settings).await.expect("saves");
+        // The extension refuses each one the way the real one does.
+        oxide_bridge::testing::fake_extension(&bridge, |_, tool, args| {
+            let url = args.get("url").and_then(Value::as_str).unwrap_or("");
+            let text = match tool {
+                "navigate" if url.starts_with("file:") => {
+                    format!("Oxide only opens http and https addresses, not “{url}”.")
+                }
+                "navigate" => format!(
+                    "Oxide can't work in this tab ({url}): Frame with ID 0 is showing error page"
+                ),
+                _ => format!("Unknown tool {tool}."),
+            };
+            serde_json::json!({"content": [{"type": "text", "text": text}], "isError": true})
+        })
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        let (r, bad) = result_of(&m, "c1");
+        assert!(bad && r.contains(crate::preview::FILE_URL_HINT), "{r}");
+        let (r, bad) = result_of(&m, "c2");
+        assert!(bad && r.contains(crate::preview::STALE_PREVIEW_HINT), "{r}");
+        let (r, bad) = result_of(&m, "c3");
+        assert!(
+            bad && r.contains(chrome_tools::UPDATE_EXTENSION_HINT),
+            "{r}"
+        );
+        // And the model saw them on its next request.
+        let seen = format!("{:?}", f.fake.requests()[1].messages);
+        assert!(seen.contains(crate::preview::STALE_PREVIEW_HINT));
     }
 
     /// Waits until the fake provider has seen `n` requests.

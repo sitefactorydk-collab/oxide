@@ -1,4 +1,4 @@
-// Watch summaries for the `play` tool (Phase 40, sudden changes in Phase 41). Kept free of
+// Watch summaries for the `play` tool (Phase 40, sudden changes in Phase 41 and 44). Kept free of
 // `chrome`, so Vitest can test it (src/features/tools/watchSummary.test.ts).
 
 /** A watched value as text: numbers to 3 decimals, anything else as short JSON. */
@@ -50,6 +50,7 @@ export function suddenChanges(pts: { t: number; x: number }[]): SuddenChange[] {
   const xs = pts.map((p) => p.x);
   const range = Math.max(...xs) - Math.min(...xs);
   if (!(range > 0)) return [];
+  const signed = (i: number) => (pts[i] as { x: number }).x - (pts[i - 1] as { x: number }).x;
   const steps = pts
     .slice(1)
     .map((p, i) => ({ i: i + 1, d: Math.abs(p.x - (pts[i] as { x: number }).x) }));
@@ -62,6 +63,14 @@ export function suddenChanges(pts: { t: number; x: number }[]): SuddenChange[] {
       const b = pts[st.i] as { x: number };
       if (Number.isInteger(a.x) && Number.isInteger(b.x)) continue;
     } else if (st.d < 5 * median(others)) continue;
+    // A fall that speeds up (Phase 44: the v7 crumble platform, 7.24 → 6.56 → 5.30) isn't one:
+    // the step must also be 2.5× its neighbours that go the same way. A respawn reverses
+    // direction, and a teleport stands out from the steps around it.
+    const dir = Math.sign(signed(st.i));
+    const near = [st.i - 1, st.i + 1]
+      .filter((j) => j >= 1 && j < pts.length && Math.sign(signed(j)) === dir)
+      .map((j) => Math.abs(signed(j)));
+    if (near.length && st.d < 2.5 * Math.max(...near)) continue;
     found.push(st);
   }
   return found

@@ -1386,6 +1386,25 @@ Requested by the user on 2026-12-13, after the v6 Storm Runner chat. The user se
 
 **Built (2026-12-13):** as planned; see PROGRESS.md's Phase 43 section.
 
+### Phase 44 — Tool-result hints on every call; sudden changes that ignore speeding falls
+Requested by the user on 2026-12-13, after the v7 Storm Runner chat. With Phase 43, Chrome was there and the model ran 5 playtest runs; Phase 42's setup-first and retried readings worked. **Two problems:**
+1. **The hints never ran on calls that actually run.** `finish_call` adds three hints: the `file://` hint (Phase 38), the old-extension hint (Phase 39) and the old-preview-address hint (Phase 42). But `finish_call` is only used for calls that fail before running (unknown tool, bad arguments, denied). Calls that run store their result in the ready-calls path (`run_ready`), which skipped the hints. So in v7 the model's `chrome__navigate` to the old preview address got only "Frame with ID 0 is showing error page". The hints' tests called the hint functions directly, so they passed.
+2. **A speeding fall was flagged as a "sudden change".** The player's height, standing still and then falling with the crumble platform, went 7.24 → 6.56 → 5.30. The 1.26 step is 5× the typical (mostly zero) step and a fifth of the range, but it is gravity, not a teleport.
+
+**Tasks:**
+- **Hints in one place:** `with_result_hints(entry, input, out)` applies the three hints, and both `finish_call` and the ready-calls path use it. In the ready-calls path the hints go before the result is fitted to its size cap, and before it is reported and stored.
+- **Sudden changes** (`extension/src/watch.ts`, extension 0.1.7): a step must also be at least 2.5× the steps on either side of it that go the same way. A respawn reverses direction and a teleport stands out from its neighbours, so both are still flagged; a fall that speeds up isn't.
+- **Tests:**
+  - **Rust**, through a reply with the fake extension: a `chrome__navigate` to `file:///…` that the extension refuses gets the `file://` hint; one to an old preview address gets the stale hint; a call to `play` answered "Unknown tool play." gets the reload hint.
+  - **Vitest:** the v7 crumble-fall readings flag nothing. The v4 respawn, the v7 respawn (−11.54 → 1.43) and a teleport in flat readings are still flagged, and so is a teleport ahead of a steady movement.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.7).
+2. Restart Oxide, then ask for a playtest in the Storm Runner chat. If the model opens the old preview address, the result says to call `open_preview` again.
+3. A crumble-platform test doesn't name the fall as a sudden change.
+
+**Built (2026-12-13):** as planned; see PROGRESS.md's Phase 44 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
