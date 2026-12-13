@@ -1,4 +1,4 @@
-// Watch summaries for the `play` tool (Phase 40, sudden changes in Phase 41 and 44). Kept free of
+// Watch summaries for the `play` tool (Phase 40, sudden changes in Phases 41, 44 and 45). Kept free of
 // `chrome`, so Vitest can test it (src/features/tools/watchSummary.test.ts).
 
 /** A watched value as text: numbers to 3 decimals, anything else as short JSON. */
@@ -40,48 +40,47 @@ export interface SuddenChange {
 }
 
 /**
- * Steps between readings that are at least 5× the typical step (the median of the other
- * non-zero steps) and at least a fifth of the whole range; at most 3, biggest first, in time
- * order. A lone step in otherwise flat readings counts only when the values aren't whole
- * numbers (a score or a counter going up by one is gameplay).
+ * Steps between readings whose change per second is at least 5× the typical one (the median
+ * of the other non-zero steps) and at least 2.5× the steps beside it that go the same way, and
+ * whose size is at least a fifth of the whole range; at most 3, biggest first, in time order.
+ * Per second (Phase 45): a reading held up by a screenshot makes a bigger step without
+ * anything sudden happening. A lone step in otherwise flat readings counts only when the values
+ * aren't whole numbers (a score or a counter going up by one is gameplay). A fall that speeds up
+ * (Phase 44) isn't one; a respawn reverses direction, and a teleport stands out from the steps
+ * around it.
  */
 export function suddenChanges(pts: { t: number; x: number }[]): SuddenChange[] {
   if (pts.length < 3) return [];
   const xs = pts.map((p) => p.x);
   const range = Math.max(...xs) - Math.min(...xs);
   if (!(range > 0)) return [];
-  const signed = (i: number) => (pts[i] as { x: number }).x - (pts[i - 1] as { x: number }).x;
-  const steps = pts
-    .slice(1)
-    .map((p, i) => ({ i: i + 1, d: Math.abs(p.x - (pts[i] as { x: number }).x) }));
+  const at = (i: number) => pts[i] as { t: number; x: number };
+  // The change from reading i-1 to i, and per millisecond (a gap counts as at least 1 ms).
+  const signed = (i: number) => at(i).x - at(i - 1).x;
+  const rate = (i: number) => signed(i) / Math.max(1, at(i).t - at(i - 1).t);
+  const steps = pts.slice(1).map((_, k) => {
+    const i = k + 1;
+    return { i, d: Math.abs(signed(i)), r: Math.abs(rate(i)) };
+  });
   const found: { i: number; d: number }[] = [];
   for (const st of steps) {
     if (st.d < range / 5) continue;
-    const others = steps.filter((o) => o !== st && o.d > 0).map((o) => o.d);
+    const others = steps.filter((o) => o !== st && o.d > 0).map((o) => o.r);
     if (others.length === 0) {
-      const a = pts[st.i - 1] as { x: number };
-      const b = pts[st.i] as { x: number };
-      if (Number.isInteger(a.x) && Number.isInteger(b.x)) continue;
-    } else if (st.d < 5 * median(others)) continue;
-    // A fall that speeds up (Phase 44: the v7 crumble platform, 7.24 → 6.56 → 5.30) isn't one:
-    // the step must also be 2.5× its neighbours that go the same way. A respawn reverses
-    // direction, and a teleport stands out from the steps around it.
+      if (Number.isInteger(at(st.i - 1).x) && Number.isInteger(at(st.i).x)) continue;
+    } else if (st.r < 5 * median(others)) continue;
     const dir = Math.sign(signed(st.i));
     const near = [st.i - 1, st.i + 1]
       .filter((j) => j >= 1 && j < pts.length && Math.sign(signed(j)) === dir)
-      .map((j) => Math.abs(signed(j)));
-    if (near.length && st.d < 2.5 * Math.max(...near)) continue;
+      .map((j) => Math.abs(rate(j)));
+    if (near.length && st.r < 2.5 * Math.max(...near)) continue;
     found.push(st);
   }
   return found
     .sort((a, b) => b.d - a.d)
     .slice(0, 3)
     .sort((a, b) => a.i - b.i)
-    .map((st) => ({
-      t: (pts[st.i] as { t: number }).t,
-      from: (pts[st.i - 1] as { x: number }).x,
-      to: (pts[st.i] as { x: number }).x,
-    }));
+    .map((st) => ({ t: at(st.i).t, from: at(st.i - 1).x, to: at(st.i).x }));
 }
 
 /**
@@ -123,7 +122,7 @@ export function summarizeWatch(
     );
     for (const c of suddenChanges(pts))
       out.push(
-        `     sudden change at ${secs(c.t)} (${fmtValue(c.from)} → ${fmtValue(c.to)}): a teleport, respawn or reset? Not gameplay; don't use a min or max that comes from it.`,
+        `     sudden change at ${secs(c.t)} (${fmtValue(c.from)} → ${fmtValue(c.to)}): a teleport, respawn or reset, or an instant game event such as a bounce or a hit. Check which before you use a min or max that comes from it.`,
       );
   } else {
     const changes: { t: number; v: unknown }[] = [];

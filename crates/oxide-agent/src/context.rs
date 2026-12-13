@@ -516,8 +516,9 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              bug, and don't assume the outcome. Watch the test's precondition too (e.g. the \
              player's position relative to the platform), and put things where they are now \
              (read the platform's position in the same eval that moves the player). Before you \
-             use a min or max, look at the readings around it: a sudden change is a respawn, \
-             teleport or reset, not gameplay. Before you report a bug, rule out your own setup \
+             use a min or max, look at the readings around it: a sudden change may be a respawn, \
+             teleport or reset, or an instant game event such as a bounce or a hit; check \
+             which. Before you report a bug, rule out your own setup \
              (a teleport, a cheat, state left from an earlier run) and confirm it with a clean \
              run.",
         );
@@ -1273,6 +1274,7 @@ mod tests {
         assert!(with(true).contains("Not tested") && with(true).contains("clean run"));
         assert!(with(true).contains("Test the test") && with(true).contains("precondition"));
         assert!(with(true).contains("sudden change") && with(true).contains("earlier playtest"));
+        assert!(with(true).contains("a bounce or a hit; check"));
         assert!(!with(false).contains("chrome__play"));
     }
 

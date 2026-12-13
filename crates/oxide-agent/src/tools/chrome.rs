@@ -209,7 +209,7 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              takes read-only JavaScript expressions (e.g. \"player.getPosition().y\", \"score\") \
              read every watch_every_ms (default 100); the result gives start, end, min and max \
              with times for numbers and each change for other values, and names sudden changes \
-             (a teleport, respawn or reset), which are not gameplay. watch and until must only \
+             (a teleport, respawn or reset, or an instant event such as a bounce: check which). watch and until must only \
              read: anything that changes the page belongs in an eval step. Frames (default 4 \
              with watch, 8 without, spread over the run) come back as a contact sheet plus the \
              last frame larger; frames.max 0 returns numbers only, which is much cheaper while \
@@ -398,6 +398,7 @@ mod tests {
             json!(30)
         );
         assert!(play.description.contains("sudden changes"));
+        assert!(play.description.contains("such as a bounce: check which"));
         assert!(play.description.contains("default 4 with watch"));
         assert!(play.description.contains("local to each eval step"));
     }

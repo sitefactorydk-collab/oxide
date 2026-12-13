@@ -85,7 +85,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 41** — Playtesting, round three: sudden changes, fewer frames, test-the-test rules (2026-12-13): **done.** Committed `d40323b`. With 0.1.5 the user asked the model to test the carry properly (the v5 chat). It put the player on the platform where it was, watched the gap, found the carry works (0.28-unit sway) and withdrew its wrong fix. Details in Phase 41's section below.
 - **Phase 42** — Playtesting, round four: setup before readings, retried watches, local eval names, stale previews (2026-12-13): **done.** Committed `ccd341f`. The user's next playtest (the v6 chat) couldn't use Chrome at all: the reply started a second before the extension reconnected (Phase 43). Details in Phase 42's section below.
 - **Phase 43** — Chrome joins or leaves during a reply (2026-12-13): **done.** Committed `60dcfe3`. In the next playtest (the v7 chat) Chrome was there and the model ran 5 playtest runs. Details in Phase 43's section below.
-- **Phase 44** — Tool-result hints on every call; sudden changes that ignore speeding falls (2026-12-13, from the v7 chat): **built, waiting for the Windows run.** `scripts\win\phase44.cmd` builds the extension (0.1.7), runs every check, commits with `logs\commit-msg-phase44.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 44's section below.
+- **Phase 44** — Tool-result hints on every call; sudden changes that ignore speeding falls (2026-12-13, from the v7 chat): **done** (`551c941`; the user's v8 playtest ran with it). Details in Phase 44's section below.
+- **Phase 45** — Sudden changes: per second, and bounces count as gameplay (2026-12-13, from the v8 chat): **built, waiting for the Windows run.** `scripts\win\phase45.cmd` builds the extension (0.1.8), runs every check, commits with `logs\commit-msg-phase45.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 45's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -117,8 +118,31 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 45 — Sudden changes: per second, and bounces count as gameplay — 2026-12-13
+Status: built. Every check is green in the cloud container (fmt, clippy, 879 Rust tests, typecheck, lint, Prettier, 518 Vitest tests), and the three real-Chrome tests pass (`--test-threads=1`). Waiting for `scripts\win\phase45.cmd` and the manual exit check.
+
+Why (the v8 chat, the model's best playtest so far):
+- It tested the bounce platform (vertical speed −10.4 → +10.6 on contact, then bouncing on with no keys pressed), the carry (grounded in 30 of 30 readings, sway of at most 0.23), the crumble, the win screen and the restart. The JSON-string error message (Phase 40) helped it fix its own input.
+- **The bounce launches were named "a teleport, respawn or reset? Not gameplay"**, three times. A bounce, a hit or a jump pad is an instant change that is gameplay; the check can't tell them apart.
+- **The crumble fall was flagged again** (5.83 → 2.26), because that reading came 0.26 s after the one before (a screenshot held it up) instead of 0.1 s.
+
+Done:
+- **Extension 0.1.8, `suddenChanges` (`extension/src/watch.ts`):** the "5× the typical step" and "2.5× the steps beside it" tests compare change per second (each step divided by its own gap, at least 1 ms). The "a fifth of the whole range" test stays on the raw step.
+- **New wording:** "sudden change at …: a teleport, respawn or reset, or an instant game event such as a bounce or a hit. Check which before you use a min or max that comes from it." The same idea is in the system prompt's playtest lines, `chrome__play`'s description and the sample playtest skill.
+- **Tests:**
+  - Vitest: the v8 crumble readings with their real times flag nothing (the Phase 44 rule flagged them); a steady movement read at uneven gaps flags nothing; a bounce series is named with the new wording and without "Not gameplay". The v4 and v7 respawns and the teleport are still flagged.
+  - Rust: the prompt and the description carry the new wording.
+
+Deviations from PLAN.md: none.
+
+Known issues / TODO carried forward:
+- The browser agent gets the same playtest tools later (decided with the user).
+- The model (Strata `qwen4-35b-a3b-ud-iq3_xxs`) still writes no Not tested section, doesn't use `until`, and calls the game ready without proof. That is the model, not the tools: next, try one playtest with a stronger model before more tool work.
+
+**Manual exit check (PLAN.md Phase 45):** the two steps in PLAN.md's Phase 45 Exit.
+
 ## Phase 44 — Tool-result hints on every call; sudden changes that ignore speeding falls — 2026-12-13
-Status: built. Every check is green in the cloud container (fmt, clippy, 879 Rust tests, typecheck, lint, Prettier, 517 Vitest tests), and the three real-Chrome tests pass (`--test-threads=1`). Waiting for `scripts\win\phase44.cmd` and the manual exit check.
+Status: done (`551c941`; the user's Windows run was all green, and the v8 playtest ran with it).
 
 Why (the v7 chat):
 - Chrome was there (Phase 43), and the model ran 5 playtest runs.

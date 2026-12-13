@@ -22,7 +22,7 @@ describe("watch summaries", () => {
     ).join("\n");
     expect(lines).toContain("max 1.480 at 1.30s");
     expect(lines).toContain(
-      "sudden change at 1.30s (-6.680 → 1.480): a teleport, respawn or reset? Not gameplay",
+      "sudden change at 1.30s (-6.680 → 1.480): a teleport, respawn or reset, or an instant game event such as a bounce or a hit. Check which",
     );
   });
 
@@ -109,5 +109,42 @@ describe("watch summaries", () => {
     expect(suddenChanges(pts([0, 0.5, 1, 1.5, 500, 500.5, 501]))).toEqual([
       { t: 400, from: 1.5, to: 500 },
     ]);
+  });
+
+  it("compares change per second, so a late reading isn't a sudden change (Phase 45)", () => {
+    // The v8 crumble fall: the last reading came 0.26 s after the one before (a screenshot
+    // held it up), so its step is bigger without anything sudden happening.
+    const crumble = [
+      [0, 9.5],
+      [110, 9.35],
+      [210, 8.94],
+      [310, 8.26],
+      [410, 8.18],
+      [510, 8.21],
+      [610, 8.2],
+      [700, 8.24],
+      [810, 8.05],
+      [910, 8.16],
+      [1010, 8.17],
+      [1100, 7.98],
+      [1200, 7.52],
+      [1310, 6.81],
+      [1410, 5.83],
+      [1670, 2.26],
+    ].map(([t, x]) => ({ t: t as number, x: x as number }));
+    expect(suddenChanges(crumble)).toEqual([]);
+    // A steady movement read at uneven gaps.
+    const steady = [0, 100, 200, 500, 600, 700, 1200, 1300].map((t) => ({ t, x: t / 100 }));
+    expect(suddenChanges(steady)).toEqual([]);
+    // The bounce's launch is still named, with wording that allows for it.
+    const vy = [0, -2.6, -5.2, -7.8, -10.4, 10.6, 3.3, 0.1, -5.1, -7.7, 8.9, 2.6];
+    const lines = summarizeWatch(
+      1,
+      "player.script.movement.velocity.y",
+      vy.map((v, i) => ({ t: i * 100, v })),
+    ).join("\n");
+    expect(lines).toContain("sudden change at 0.50s (-10.400 → 10.600)");
+    expect(lines).toContain("or an instant game event such as a bounce or a hit");
+    expect(lines).not.toContain("Not gameplay");
   });
 });

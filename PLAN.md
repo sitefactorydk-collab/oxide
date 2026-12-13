@@ -1405,6 +1405,30 @@ Requested by the user on 2026-12-13, after the v7 Storm Runner chat. With Phase 
 
 **Built (2026-12-13):** as planned; see PROGRESS.md's Phase 44 section.
 
+### Phase 45 — Sudden changes: per second, and bounces count as gameplay
+Requested by the user on 2026-12-13, after the v8 Storm Runner chat. The model's best playtest so far: it tested the bounce platform (vertical speed −10.4 → +10.6 on contact, then bouncing again with no keys pressed), the carry, the crumble, the win screen and the restart. The sudden-change notes gave four false alarms:
+1. **The bounces themselves**, three times: "−10.400 → 10.600: a teleport, respawn or reset? Not gameplay". A bounce, hit or jump pad is an instant change that is gameplay. The model ignored the note, but its wording claims more than the check can know.
+2. **The crumble fall again**, because two readings came 0.26 s apart instead of 0.1 s (a screenshot held up the reading in between). The step 5.83 → 2.26 looked big only because more time had passed.
+
+**Tasks (extension 0.1.8, `extension/src/watch.ts`):**
+- Compare **change per second**: each step is divided by its own time between readings, for the "5× the typical step" and "2.5× the steps beside it" tests. The "at least a fifth of the whole range" test stays on the raw step.
+- New wording: "sudden change at 0.50s (-10.400 → 10.600): a teleport, respawn or reset, or an instant game event such as a bounce or a hit. Check which before you use a min or max that comes from it."
+- The same idea in the system prompt, `chrome__play`'s description and the sample skill (a sudden change may be either).
+
+**Tests:**
+- **Vitest:**
+  - the v8 crumble readings with their real times flag nothing;
+  - uneven gaps alone don't flag a steady movement;
+  - the v4 and v7 respawns and a teleport are still flagged;
+  - the new wording.
+- **Rust:** the prompt and description wording.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.8).
+2. In a playtest, a bounce shows as a sudden change with the new wording, and the crumble fall isn't flagged.
+
+**Built (2026-12-13):** as planned; see PROGRESS.md's Phase 45 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

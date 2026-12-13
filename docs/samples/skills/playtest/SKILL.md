@@ -36,8 +36,9 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
    platform carries the player, watch the player's position relative to the platform
    (`player.getPosition().x - platform.getPosition().x`), so a failed setup can't look like a bug.
 7. **Read the numbers carefully.** Look at the readings around a min or max before using it. The
-   summary names sudden changes (a respawn, teleport or reset): those aren't gameplay, so a
-   respawn at the start is not a jump height.
+   summary names sudden changes: a respawn, teleport or reset, or an instant game event such as
+   a bounce or a hit. Check which: a respawn at the start is not a jump height, but a bounce's
+   launch speed is the bounce working.
 8. **Play for real.** Try to reach the goal in several calls, reading the numbers between them.
    Try the edges too: falling off, hitting enemies, restarting.
 9. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
