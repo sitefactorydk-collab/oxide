@@ -81,7 +81,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Release v1.0.19** (2026-12-11, prepared): Phase 37, Benchmarks (`8161713`), and the `search_files` fixes with the command-line benchmark kit (`accd62f`). Version bump 1.0.18 → 1.0.19 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.2). `scripts\win\release-1.0.19.cmd` commits the bump with `logs\commit-msg-release-1.0.19.txt`, pushes `main` and the tag `v1.0.19`; release notes in `logs\release-notes-1.0.19.md`.
 - **Phase 38** — Local previews: models open local web pages over http (2026-12-12): **done.** Committed `d8b4bff` (every check green on Windows on the second run of `scripts\win\phase38.cmd`; run 1 failed only on a redundant test import, see the section). In the user's v2 Storm Runner chat the model called `open_preview`, opened the game in Chrome, read the console and took screenshots (exit steps 1–2 seen in the export). Details in Phase 38's section below.
 - **Phase 39** — Playtesting: real input and timed frames in Chrome (2026-12-12): **done.** Committed `27977a9` (every check green on Windows on the second run of `scripts\win\phase39.cmd`; run 1 failed only on slow builder tests, see the section). The user reloaded the extension (0.1.3) and the model playtested Storm Runner with `chrome__play` (the v3 chat). Details in Phase 39's section below.
-- **Phase 40** — Playtesting, round two: setup code, wait-until, finer watch, evidence rules (2026-12-12, from the v3 Storm Runner chat): **built, waiting for the Windows run.** `scripts\win\phase40.cmd` builds the extension (0.1.4), runs every check, commits with `logs\commit-msg-phase40.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 40's section below.
+- **Phase 40** — Playtesting, round two: setup code, wait-until, finer watch, evidence rules (2026-12-12): **done.** Committed `144544b`. The user reloaded the extension (0.1.4) and ran the playtest again (the v4 chat). The model used `eval` after the read-only refusal, and the turn took 6 playtest calls and 1.5 M input tokens (was 35 and 5.5 M). Details in Phase 40's section below.
+- **Phase 41** — Playtesting, round three: sudden changes, fewer frames, test-the-test rules (2026-12-13, from the v4 chat): **built, waiting for the Windows run.** `scripts\win\phase41.cmd` builds the extension (0.1.5), runs every check, commits with `logs\commit-msg-phase41.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 41's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -113,8 +114,54 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 41 — Playtesting, round three: sudden changes, fewer frames, test-the-test rules — 2026-12-13
+Status: built. Every check is green in the cloud container (fmt, clippy, 874 Rust tests, typecheck, lint, Prettier, 515 Vitest tests), and the three real-Chrome tests pass (`--test-threads=1`). Waiting for `scripts\win\phase41.cmd` and the manual exit check.
+
+Why (the v4 chat, the second playtest):
+- The model "confirmed" the moving-platform bug again. It wrote "I expect it to show up again" before testing, then teleported the player to x = 5 while the platform was at 3.6 and moving away.
+- It read the respawn (y −6.68 → 1.48) as a jump height.
+- It repeated the gem-HUD result from the earlier playtest as new.
+- It used no `until`, took frames on every call, and gave no "Not tested".
+
+**The carry, checked on the real game** (the user gave read access to `C:\AI Apps\ThreeJS`): `script.js` was served in the cloud container with PlayCanvas 2.2.2 from npm and driven with Playwright in Chrome for Testing. The player was put on each moving platform at its current position:
+- Platform 0 moved 5.0 units and platform 1 moved 3.7 units in 2 s; the player stayed grounded in 40 of 40 readings on each.
+- Over 12 s the player's distance from the platform's centre sways between −0.57 and +0.10 (platform 0) and between −0.03 and +0.35 (platform 1), and never builds up. This comes from the carry applying the platform's movement one frame late.
+- **There is no carry bug.** Nothing in the user's game folder was changed.
+
+Done:
+- **Extension 0.1.5:**
+  - The watch summary code moved to `extension/src/watch.ts` (no `chrome`), with `fmtValue`, `secs` and `summarizeWatch`.
+  - **`suddenChanges`**: a step between readings that is at least 5× the median of the other non-zero steps and at least a fifth of the whole range; at most 3, the biggest, in time order. A lone step in otherwise flat whole-number readings (a score, a counter) isn't one. Each gets a line: "sudden change at 1.30s (-6.680 → 1.480): a teleport, respawn or reset? Not gameplay; don't use a min or max that comes from it."
+  - `frames.max` defaults to 4 when `watch` is given (8 without).
+- **Oxide:**
+  - `chrome__play`'s description names sudden changes and the default of 4.
+  - The system prompt's playtest paragraph adds:
+    - evidence from this playtest only, earlier results marked as earlier;
+    - always end with Not tested;
+    - **test the test:** say what result would show a suspected bug is not a bug, and don't assume the outcome;
+    - watch the test's precondition (e.g. the player's position relative to the platform), and put things where they are now (read the platform's position in the same eval);
+    - look at the readings around a min or max, because a sudden change isn't gameplay.
+  - The sample skill has the same, as steps 5–7 and 10.
+- **Tests:**
+  - Vitest `src/features/tools/watchSummary.test.ts` (4):
+    - the v4 readings flag only the respawn (not the fall);
+    - smooth, flat, sine and counter readings flag nothing;
+    - a teleport in flat readings is flagged; at most 3, in time order;
+    - number, change and failure summaries keep their wording.
+  - Real Chrome: an `eval x = 900.5` in the middle of a run is named ("311.650 → 900.500"), and `watch` without `frames` gives "Frames: 4".
+  - Rust: the description and the prompt paragraph.
+
+Deviations from PLAN.md: none.
+
+Known issues / TODO carried forward:
+- The browser agent gets the same tools later (decided with the user).
+- The real-Chrome tests can fail to start Chrome when all three run at once in the small cloud container; run them with `--test-threads=1`.
+- The sudden-change rule is a heuristic: a real one-step event in float readings (an instant speed boost) is named too, and the model has to judge.
+
+**Manual exit check (PLAN.md Phase 41):** the four steps in PLAN.md's Phase 41 Exit.
+
 ## Phase 40 — Playtesting, round two: setup code, wait-until, finer watch, evidence rules — 2026-12-12
-Status: built. Every check is green in the cloud container (fmt, clippy, 874 Rust tests, typecheck, lint, Prettier, 511 Vitest tests), and all three real-Chrome tests pass. Waiting for `scripts\win\phase40.cmd` and the manual exit check.
+Status: done (`144544b`; the user ran the playtest again with 0.1.4 in the v4 chat).
 
 Why: the first real playtest (v3 Storm Runner chat) worked, but:
 - The model reported a **false bug**: platforms not carrying the player. It came from `player.setPosition(5, 7.05, -10)` inside `watch`, which ran at every reading and pinned the player at x = 5.000. Its stated cause also contradicted its own numbers.

@@ -27,16 +27,26 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the
    watched numbers: did the player move, how far, how high?
 5. **Each mechanic on its own, from a clean start.** Reset (eval, or `chrome__navigate`
-   "reload") before each experiment. To test a platform, teleport onto it with eval, then watch
+   "reload") before each experiment. To test a platform, teleport onto it where it is _now_:
+   read its position in the same eval that moves the player
+   (`const p = platform.getPosition(); player.setPosition(p.x, p.y + 0.65, p.z)`), then watch
    with nothing else changing the player.
-6. **Play for real.** Try to reach the goal in several calls, reading the numbers between them.
+6. **Test the test.** Before checking a suspected bug, write down what result would show it is
+   _not_ a bug, and don't assume the outcome. Watch the test's precondition too: to check that a
+   platform carries the player, watch the player's position relative to the platform
+   (`player.getPosition().x - platform.getPosition().x`), so a failed setup can't look like a bug.
+7. **Read the numbers carefully.** Look at the readings around a min or max before using it. The
+   summary names sudden changes (a respawn, teleport or reset): those aren't gameplay, so a
+   respawn at the start is not a jump height.
+8. **Play for real.** Try to reach the goal in several calls, reading the numbers between them.
    Try the edges too: falling off, hitting enemies, restarting.
-7. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
+9. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
    earlier run) and confirm it with a clean run. If the numbers don't show it, it isn't a bug yet.
-8. **Report**, in this order:
+10. **Report** only what this playtest showed (mark anything from an earlier one as earlier), in this order:
    - **Works:** each control and mechanic, with the watched numbers or frame that show it.
    - **Broken:** each bug, how to repeat it, what you expected and what happened, with numbers.
    - **Feel:** too fast, floaty, hard, unclear? Be specific (jump height in units, time to cross).
-   - **Not tested:** everything you didn't see with your own numbers or frames, and why.
+   - **Not tested:** everything you didn't see with your own numbers or frames, and why. Always
+     include this section, even when it's short.
 
 Don't write test files into the user's folder.

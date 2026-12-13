@@ -764,6 +764,26 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
         "one frame: the sheet and the last frame"
     );
 
+    // A teleport in the middle of a run is named as a sudden change, and watch without frames
+    // takes 4 frames (Phase 41).
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [{"wait": 300}, {"eval": "x = 900.5"}, {"wait": 300}],
+            "watch": ["x"]
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("sudden change at") && t.contains("→ 900.500)"),
+        "{t}"
+    );
+    assert!(t.contains("Frames: 4 "), "{t}");
+
     bridge.release(s, true).await;
     let _ = d.stdin.write_all(b"quit\n").await;
     let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;

@@ -3,6 +3,8 @@
 // model can playtest a game or an interactive page. Script-made events (content.ts) are
 // untrusted, carry no keyCode and can't be held; these are what a real keyboard sends.
 
+import { fmtValue, secs, summarizeWatch } from "./watch.js";
+
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export interface PlayResult {
   content: Content[];
@@ -408,73 +410,6 @@ function describeStep(s: Step): string {
   }
 }
 
-// ---- Watch summaries ----------------------------------------------------------------------------
-
-const asNumber = (v: unknown): number | null => {
-  if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
-  return null;
-};
-
-/** Up to `n` items spread evenly over a list, always with the first and the last. */
-function spread<T>(items: T[], n: number): T[] {
-  if (items.length <= n) return items;
-  const out: T[] = [];
-  for (let k = 0; k < n; k++) out.push(items[Math.round((k * (items.length - 1)) / (n - 1))] as T);
-  return out;
-}
-
-/**
- * The lines for one watch expression: for numbers the start, end, min and max with their times
- * and readings spread over the run; for anything else each change with its time.
- */
-export function summarizeWatch(
-  n: number,
-  expr: string,
-  readings: { t: number; v: unknown }[],
-  error?: string,
-): string[] {
-  const head = `  ${n}: ${expr.length > 80 ? `${expr.slice(0, 79)}…` : expr}`;
-  if (readings.length === 0) return [`${head}\n     failed: ${error ?? "no readings"}`];
-  const out: string[] = [];
-  const nums = readings.map((r) => asNumber(r.v));
-  if (nums.every((x) => x !== null)) {
-    const pts = readings.map((r, k) => ({ t: r.t, x: nums[k] as number }));
-    let lo = pts[0] as { t: number; x: number };
-    let hi = lo;
-    for (const p of pts) {
-      if (p.x < lo.x) lo = p;
-      if (p.x > hi.x) hi = p;
-    }
-    const first = pts[0] as { t: number; x: number };
-    const last = pts[pts.length - 1] as { t: number; x: number };
-    out.push(
-      `${head}\n     start ${fmtValue(first.x)}, end ${fmtValue(last.x)}, min ${fmtValue(lo.x)} at ${secs(lo.t)}, max ${fmtValue(hi.x)} at ${secs(hi.t)}`,
-      `     readings: ${spread(pts, 16)
-        .map((p) => `${secs(p.t)} ${fmtValue(p.x)}`)
-        .join(" · ")}`,
-    );
-  } else {
-    const changes: { t: number; v: unknown }[] = [];
-    let prev = "\u0000";
-    for (const r of readings) {
-      const key = JSON.stringify(r.v) ?? String(r.v);
-      if (key !== prev) changes.push(r);
-      prev = key;
-    }
-    const shown = changes.slice(0, 16);
-    out.push(
-      `${head}\n     ${changes.length === 1 ? "stayed" : "changes"}: ${shown
-        .map((c) => `${secs(c.t)} ${fmtValue(c.v)}`)
-        .join(
-          " · ",
-        )}${changes.length > shown.length ? ` · (+${changes.length - shown.length} more)` : ""}`,
-    );
-  }
-  if (error) out.push(`     then failed: ${error}`);
-  return out;
-}
-
 // ---- Running ------------------------------------------------------------------------------------
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -489,15 +424,6 @@ interface PlayOptions {
   /** True once the user pressed Stop in Chrome. */
   stopped: () => boolean;
 }
-
-function fmtValue(v: unknown): string {
-  if (typeof v === "number") return Number.isInteger(v) ? String(v) : v.toFixed(3);
-  if (v === undefined) return "undefined";
-  const s = typeof v === "string" ? JSON.stringify(v) : (JSON.stringify(v) ?? String(v));
-  return s.length > 60 ? `${s.slice(0, 59)}…` : s;
-}
-
-const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 
 function base64(buf: ArrayBuffer): string {
   const bytes = new Uint8Array(buf);
@@ -572,12 +498,16 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       `These steps take ${secs(planned)}; one play call may take at most ${MAX_MS / 1000} s. Split them over several calls.`,
     );
   const fr = (asJson(args.frames, "frames") ?? {}) as Args;
-  const askedMax = Math.round(Number(fr.max ?? 8));
-  const maxFrames = Math.min(16, Math.max(0, Number.isFinite(askedMax) ? askedMax : 8));
+  // Fewer frames by default when the numbers are watched (Phase 41): pictures cost the most.
+  const rawWatchEarly = asJson(args.watch, "watch");
+  const watching = Array.isArray(rawWatchEarly) ? rawWatchEarly.length > 0 : Boolean(rawWatchEarly);
+  const defaultFrames = watching ? 4 : 8;
+  const askedMax = Math.round(Number(fr.max ?? defaultFrames));
+  const maxFrames = Math.min(16, Math.max(0, Number.isFinite(askedMax) ? askedMax : defaultFrames));
   const askedEvery = Math.min(2_000, Math.max(50, Math.round(Number(fr.every_ms ?? 200)) || 200));
   // Spread the frames over the whole run (the last one is taken at the end).
   const every = maxFrames > 1 ? Math.max(askedEvery, Math.ceil(planned / (maxFrames - 1))) : 0;
-  const rawWatch = asJson(args.watch, "watch");
+  const rawWatch = rawWatchEarly;
   const watch = (
     Array.isArray(rawWatch) ? rawWatch : typeof rawWatch === "string" ? [rawWatch] : []
   )

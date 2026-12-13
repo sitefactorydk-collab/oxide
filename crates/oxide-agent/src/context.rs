@@ -510,8 +510,14 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              chrome__navigate reload) so earlier state doesn't mislead you. A playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
-             verified only when a watched number or a frame in this chat shows it; list \
-             everything else under Not tested. Before you report a bug, rule out your own setup \
+             verified only when a watched number or a frame from this playtest shows it; mark \
+             results from an earlier playtest as earlier, and always end with Not tested. Test \
+             the test: before checking a suspected bug, say what result would show it is not a \
+             bug, and don't assume the outcome. Watch the test's precondition too (e.g. the \
+             player's position relative to the platform), and put things where they are now \
+             (read the platform's position in the same eval that moves the player). Before you \
+             use a min or max, look at the readings around it: a sudden change is a respawn, \
+             teleport or reset, not gameplay. Before you report a bug, rule out your own setup \
              (a teleport, a cheat, state left from an earlier run) and confirm it with a clean \
              run.",
         );
@@ -1265,6 +1271,8 @@ mod tests {
         assert!(with(true).contains("eval step") && with(true).contains("down → until → up"));
         assert!(with(true).contains("frames.max 0"));
         assert!(with(true).contains("Not tested") && with(true).contains("clean run"));
+        assert!(with(true).contains("Test the test") && with(true).contains("precondition"));
+        assert!(with(true).contains("sudden change") && with(true).contains("earlier playtest"));
         assert!(!with(false).contains("chrome__play"));
     }
 

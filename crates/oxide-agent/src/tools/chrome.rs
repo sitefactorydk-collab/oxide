@@ -206,10 +206,12 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot. watch \
              takes read-only JavaScript expressions (e.g. \"player.getPosition().y\", \"score\") \
              read every watch_every_ms (default 100); the result gives start, end, min and max \
-             with times for numbers and each change for other values. watch and until must \
-             only read: anything that changes the page belongs in an eval step. Frames (default \
-             8, spread over the run) come back as a contact sheet plus the last frame larger; \
-             frames.max 0 returns numbers only, which is much cheaper while you tune. Console \
+             with times for numbers and each change for other values, and names sudden changes \
+             (a teleport, respawn or reset), which are not gameplay. watch and until must only \
+             read: anything that changes the page belongs in an eval step. Frames (default 4 \
+             with watch, 8 without, spread over the run) come back as a contact sheet plus the \
+             last frame larger; frames.max 0 returns numbers only, which is much cheaper while \
+             you tune. Console \
              errors during the run are listed. Example: [{\"eval\":\"player.setPosition(0,1,0)\"},\
              {\"down\":\"KeyW\"},{\"until\":\"player.getPosition().z < -5\",\"timeout\":3000},\
              {\"press\":\"Space\",\"ms\":150},{\"wait\":700},{\"up\":\"KeyW\"}]. Chrome shows a \
@@ -227,7 +229,7 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                     "frames": {
                         "type": "object",
                         "properties": {
-                            "max": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Most frames (default 8); 0 for numbers only." },
+                            "max": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Most frames (default 4 with watch, 8 without); 0 for numbers only." },
                             "every_ms": { "type": "integer", "minimum": 50, "maximum": 2000, "description": "Shortest gap between frames (default 200)." }
                         }
                     },
@@ -393,6 +395,8 @@ mod tests {
             play.schema["properties"]["watch_every_ms"]["minimum"],
             json!(30)
         );
+        assert!(play.description.contains("sudden changes"));
+        assert!(play.description.contains("default 4 with watch"));
     }
 
     #[test]

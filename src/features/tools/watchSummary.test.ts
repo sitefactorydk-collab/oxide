@@ -1,0 +1,72 @@
+// The play tool's watch summaries (extension/src/watch.ts, Phase 41): sudden changes are named,
+// so a respawn or a teleport can't pass for gameplay.
+import { describe, expect, it } from "vitest";
+import { suddenChanges, summarizeWatch } from "../../../extension/src/watch";
+
+const pts = (xs: number[], every = 100) => xs.map((x, i) => ({ t: i * every, x }));
+
+describe("watch summaries", () => {
+  it("names the respawn in the v4 Storm Runner run, not the fall", () => {
+    // player.getPosition().y from the user's second playtest: a run off the edge, a fall to
+    // −10.7, then the respawn at the start (1.48) — which the model read as a jump height.
+    const y = [
+      0.5, 0.5, 0.5, 0.5, 0.5, -0.26, 0.4, -0.77, -2.25, -1.05, -1.15, -3.69, -6.68, 1.48, 0.74,
+      0.5,
+    ];
+    const found = suddenChanges(pts(y));
+    expect(found).toEqual([{ t: 1300, from: -6.68, to: 1.48 }]);
+    const lines = summarizeWatch(
+      1,
+      "player.getPosition().y",
+      y.map((v, i) => ({ t: i * 100, v: v.toFixed(2) })),
+    ).join("\n");
+    expect(lines).toContain("max 1.480 at 1.30s");
+    expect(lines).toContain(
+      "sudden change at 1.30s (-6.680 → 1.480): a teleport, respawn or reset? Not gameplay",
+    );
+  });
+
+  it("flags nothing in smooth or flat readings, or a counter going up", () => {
+    expect(suddenChanges(pts([0, 1, 2, 3, 4, 5, 6, 7, 8]))).toEqual([]);
+    expect(suddenChanges(pts(Array.from({ length: 20 }, (_, i) => Math.sin(i / 3) * 4)))).toEqual(
+      [],
+    );
+    expect(suddenChanges(pts([2, 2, 2, 2, 2]))).toEqual([]);
+    // A score going 0 → 1 once is gameplay; jumps used 0 → 1 → 2 → 0 too.
+    expect(suddenChanges(pts([0, 0, 0, 1, 1, 1]))).toEqual([]);
+    expect(suddenChanges(pts([0, 0, 1, 1, 2, 2, 2, 0, 0]))).toEqual([]);
+    expect(suddenChanges(pts([1, 2]))).toEqual([]);
+  });
+
+  it("flags a teleport in flat readings, and at most three, in time order", () => {
+    expect(suddenChanges(pts([20.5, 20.5, 20.5, 900.25, 900.25]))).toEqual([
+      { t: 300, from: 20.5, to: 900.25 },
+    ]);
+    const many = [0, 0.1, 0.2, 50, 50.1, 50.2, 0, 0.1, 80, 80.1, 0.3, 0.4, 60, 60.1];
+    const found = suddenChanges(pts(many));
+    expect(found).toHaveLength(3);
+    expect(found.map((f) => f.t)).toEqual([...found.map((f) => f.t)].sort((a, b) => a - b));
+    // The biggest three: 80.1 → 0.3, 0.1 → 80, 0.4 → 60 / 0.2 → 50 (ties go by size).
+    expect(found.some((f) => f.from === 80.1 && f.to === 0.3)).toBe(true);
+    expect(found.some((f) => f.from === 0.1 && f.to === 80)).toBe(true);
+  });
+
+  it("keeps the other summaries: numbers, changes and failures", () => {
+    const nums = summarizeWatch(
+      2,
+      "Math.round(x)",
+      [20, 62, 112, 162].map((v, i) => ({ t: i * 100, v })),
+    ).join("\n");
+    expect(nums).toContain("start 20, end 162, min 20 at 0.00s, max 162 at 0.30s");
+    expect(nums).not.toContain("sudden");
+    const changes = summarizeWatch(
+      3,
+      "state",
+      ["idle", "idle", "shaking", "falling"].map((v, i) => ({ t: i * 100, v })),
+    ).join("\n");
+    expect(changes).toContain('changes: 0.00s "idle" · 0.20s "shaking" · 0.30s "falling"');
+    expect(
+      summarizeWatch(4, "nope.y", [], "ReferenceError: nope is not defined").join("\n"),
+    ).toContain("failed: ReferenceError");
+  });
+});

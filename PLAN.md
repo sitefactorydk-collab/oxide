@@ -1285,6 +1285,47 @@ Requested by the user on 2026-12-12, after the first real playtest with `chrome_
 
 **Built (2026-12-12):** as planned; see PROGRESS.md's Phase 40 section.
 
+### Phase 41 — Playtesting, round three: sudden changes, fewer frames, test-the-test rules
+Requested by the user on 2026-12-13, after the v4 Storm Runner chat (the second playtest, with Phase 40). Phase 40 helped: the model moved a teleport out of `watch` into `eval` after the refusal, and used 6 playtest calls and 1.5 M input tokens (was 35 and 5.5 M). **What still went wrong:**
+1. **It "confirmed" a bug that isn't there.** It wrote "I expect it to show up again" before testing, then teleported the player to x = 5 while the moving platform was at 3.6 and moving away, so the player was never on it. It reported "platforms don't carry the player" with the same wrong cause as before.
+   - I checked the real game in Chrome in the cloud copy: on both moving platforms the player is carried and stays grounded for 12 s. Its distance from the platform's centre sways by at most about half a unit, from the carry being one frame late, and never builds up.
+2. **It read a respawn as a jump.** "Player reached y = 1.48 with air control": the player had fallen to −10.7 and was put back at the start.
+3. **Claims from the earlier playtest** were reported as checked in this one (the gem HUD).
+4. **No `until`, and frames on every call.**
+5. **No "Not tested".**
+
+**Tasks:**
+- **Extension 0.1.5:**
+  - The watch summary code moves to `extension/src/watch.ts`, free of `chrome`, so Vitest can test it.
+  - **Sudden changes:** for numbers, a step between two readings that is at least 5× the typical (median) step and at least a fifth of the whole range is listed, at most 3 per expression: "sudden change at 3.41s (−6.68 → 1.48): a teleport, respawn or reset?". The model then can't use a min or max that comes from one.
+  - **Fewer frames with watch:** `frames.max` defaults to 4 when `watch` is given (8 without).
+- **Oxide (system prompt and `chrome__play`'s description):**
+  - **Test the test:** before checking a suspected bug, say what result would show it is not a bug, and don't assume the outcome.
+  - Watch the test's precondition too (e.g. the player's position relative to the platform). Put things where they are now (read the platform's position in the same `eval` that moves the player).
+  - Check the readings around a min or max before using it; a sudden change is a respawn, teleport or reset, not gameplay.
+  - Report only what this playtest showed; mark earlier results "(earlier playtest)".
+  - Always end with Not tested.
+  - The sample skill gets the same.
+- **Tests:**
+  - **Vitest** (`src/features/tools/watchSummary.test.ts`, on `extension/src/watch.ts`):
+    - the v4 readings flag the respawn jump and not the fall;
+    - a smooth ramp flags nothing;
+    - flat readings flag nothing;
+    - at most 3 flags;
+    - numeric strings and change lists still work.
+  - **Real Chrome:**
+    - an `eval` teleport of the box in the middle of a run shows up as a sudden change;
+    - `watch` without `frames` gives 4 frames.
+  - **Rust:** the prompt paragraph and the description.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.5).
+2. In the Storm Runner chat, "the moving platform carry: is it really broken? Test it properly." The model puts the player on the platform where it is, watches the player's position relative to the platform, and says the player is carried.
+3. In a playtest where the player falls and respawns, the summary shows a sudden change, and the report doesn't use it as a jump height.
+4. The report ends with Not tested and doesn't repeat earlier results as new.
+
+**Built (2026-12-13):** as planned; see PROGRESS.md's Phase 41 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
