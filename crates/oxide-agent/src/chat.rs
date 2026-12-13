@@ -418,7 +418,26 @@ struct Setup {
     computer_display: Option<String>,
     /// The Utility App this chat builds (a builder chat, Phase 21).
     app_builder: Option<String>,
+    /// Chrome may be offered in this reply (Phase 43): it's on in Settings and for the chat,
+    /// so its tools follow the bridge between steps (Chrome connecting after the reply started,
+    /// or going away).
+    chrome_allowed: bool,
+    /// Chrome's tools are in `tool_set` now.
+    chrome_on: bool,
+    /// The system prompt for the other Chrome state, swapped in when Chrome joins or leaves.
+    alt_system: Option<String>,
 }
+
+/// A `chrome__…` call when Chrome is off for the chat (Phase 43).
+const CHROME_OFF: &str = "Chrome isn't turned on for this chat. The user can turn it on in \
+     Settings → Chrome or with the chat's tool switches.";
+/// … when Chrome is on but no Chrome is connected.
+const CHROME_NOT_CONNECTED: &str = "Chrome isn't connected to Oxide right now. Ask the user to \
+     open Chrome with the Oxide extension turned on; it reconnects within a few seconds, and \
+     Chrome's tools come back at your next step.";
+/// … when Chrome connected after this step's tools were chosen.
+const CHROME_JUST_CONNECTED: &str = "Chrome has just connected: its tools are available from \
+     your next step. Call it again.";
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
@@ -1583,7 +1602,13 @@ impl ChatService {
             Some(tool_set.always_skills.join("\n\n")).filter(|b| !b.trim().is_empty());
         let clock = lock(&self.clock).clone();
         let unattended = lock(&self.unattended).get(&conversation.id).cloned();
-        let system = system_prompt(&PromptContext {
+        // Chrome may join or leave while the reply runs (Phase 43).
+        let chrome_allowed = caps.tools
+            && settings.chrome.enabled
+            && chat_tools.allows_builtin(CHROME_SWITCH)
+            && self.tools.chrome().is_some()
+            && limits.only_tools.is_none();
+        let prompt_context = PromptContext {
             user_name: &settings.profile.name,
             now_ms: now_ms(),
             utc_offset_minutes: clock.utc_offset_minutes,
@@ -1636,8 +1661,15 @@ impl ChatService {
             scheduled_task: unattended.as_ref().map(|u| u.task_name.as_str()),
             // Notes are read between tool steps; without tools they come as the next message.
             user_notes: !tool_set.is_empty(),
+        };
+        let system = system_prompt(&prompt_context);
+        let alt_system = chrome_allowed.then(|| {
+            system_prompt(&PromptContext {
+                chrome: !chrome_on,
+                ..prompt_context.clone()
+            })
         });
-        let system = match (&app_builder, self.tools.builder()) {
+        let builder_prompt = match (&app_builder, self.tools.builder()) {
             (Some(app), Some(b)) => {
                 // The installed skills, so apps can use them through `ai.agent` (Phase 27).
                 let skills = match self.tools.skills().cloned() {
@@ -1649,10 +1681,12 @@ impl ChatService {
                         .collect(),
                     None => Vec::new(),
                 };
-                format!("{system}{}", b.prompt(app, &skills).await)
+                b.prompt(app, &skills).await
             }
-            _ => system,
+            _ => String::new(),
         };
+        let system = format!("{system}{builder_prompt}");
+        let alt_system = alt_system.map(|a| format!("{a}{builder_prompt}"));
         // Manual or Auto: a scheduled run follows its task; a chat its own pick or the default.
         let mode = match unattended.as_ref().map(|u| u.approval) {
             Some(oxide_core::ApprovalMode::Auto) => PermissionMode::Auto,
@@ -1696,7 +1730,61 @@ impl ChatService {
             computer_native,
             computer_display,
             app_builder,
+            chrome_allowed,
+            chrome_on,
+            alt_system,
         })
+    }
+
+    /// Adds or removes Chrome's tools and its prompt paragraph when Chrome joined or left since
+    /// the last step (Phase 43): a reply started a second before the extension reconnected
+    /// used to have no Chrome tools for its whole length.
+    fn follow_chrome(&self, setup: &mut Setup) {
+        if !setup.chrome_allowed {
+            return;
+        }
+        let now = self
+            .tools
+            .chrome()
+            .is_some_and(oxide_bridge::Bridge::connected);
+        if now == setup.chrome_on {
+            return;
+        }
+        if now {
+            setup
+                .tool_set
+                .entries
+                .extend(chrome_tools::chrome_entries());
+        } else {
+            setup
+                .tool_set
+                .entries
+                .retain(|e| !matches!(e.kind, ToolKind::Chrome { .. }));
+        }
+        if let Some(alt) = setup.alt_system.as_mut() {
+            std::mem::swap(&mut setup.system, alt);
+        }
+        setup.chrome_on = now;
+        tracing::info!(
+            "Chrome {} during a reply: its tools are {} from this step",
+            if now { "connected" } else { "went away" },
+            if now { "offered" } else { "gone" }
+        );
+    }
+
+    /// Why a `chrome__…` call isn't among this step's tools, and what to do (Phase 43).
+    fn chrome_missing(&self, setup: &Setup) -> &'static str {
+        let connected = self
+            .tools
+            .chrome()
+            .is_some_and(oxide_bridge::Bridge::connected);
+        if !setup.chrome_allowed {
+            CHROME_OFF
+        } else if connected {
+            CHROME_JUST_CONNECTED
+        } else {
+            CHROME_NOT_CONNECTED
+        }
     }
 
     /// The endpoint, key and abilities of a model, for Browser-Use. `None` when the model's
@@ -1786,6 +1874,7 @@ impl ChatService {
         let mut steps = 0u32;
         let mut force = false;
         loop {
+            self.follow_chrome(&mut setup);
             let mut request = ChatRequest::new(setup.model.clone(), Vec::new());
             request.system = Some(setup.system.clone());
             request.system_context = setup.system_context.clone();
@@ -3000,10 +3089,14 @@ impl ChatService {
         let mut ready: Vec<Ready> = Vec::new();
         for call in calls {
             let Some(entry) = setup.tool_set.find(&call.name).cloned() else {
-                let out = ToolOutput::error(format!(
-                    "There's no tool called “{}”. Use one of the tools you were given.",
-                    call.name
-                ));
+                let out = if call.name.starts_with("chrome__") && !setup.chrome_on {
+                    ToolOutput::error(self.chrome_missing(setup))
+                } else {
+                    ToolOutput::error(format!(
+                        "There's no tool called “{}”. Use one of the tools you were given.",
+                        call.name
+                    ))
+                };
                 self.finish_call(cid, reply_id, &call, None, &Value::Null, out, reply)
                     .await;
                 continue;
@@ -7889,6 +7982,165 @@ pub(crate) mod tests {
         assert!(
             matches!(&out.content[0], ContentBlock::Text { text } if text.contains("isn't connected")),
             "{out:?}"
+        );
+    }
+
+    /// Waits until the fake provider has seen `n` requests.
+    async fn wait_requests(f: &Fixture, n: usize) {
+        for _ in 0..500 {
+            if f.fake.requests().len() >= n {
+                return;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+        panic!(
+            "the model got {} requests, not {n}",
+            f.fake.requests().len()
+        );
+    }
+
+    /// The v6 chat (Phase 43): the reply started a second before Chrome connected. Chrome's
+    /// tools and prompt now come in at the next step, and the call that missed them says why.
+    #[tokio::test]
+    async fn chrome_connecting_mid_reply_is_offered_from_the_next_step() {
+        let mut first = vec![Step::Gate];
+        first.extend(call(
+            "c1",
+            "chrome__navigate",
+            r#"{"url":"http://127.0.0.1:1/p/x/"}"#,
+        ));
+        let (f, bridge, _calls, _tmp) = fixture_chrome(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(vec![text("Playing.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            false,
+        )
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.chrome.enabled = true;
+        f.store.save_app_settings(settings).await.expect("saves");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        wait_requests(&f, 1).await;
+        // Chrome connects while the model is on its first step.
+        oxide_bridge::testing::fake_extension(&bridge, |_, _, _| {
+            oxide_bridge::testing::text_result("ok")
+        })
+        .await;
+        assert!(bridge.connected());
+        f.fake.open_gate();
+        f.sink.wait_finished().await;
+        let reqs = f.fake.requests();
+        let chrome_tools = |r: &ChatRequest| r.tools.iter().any(|t| t.name.starts_with("chrome__"));
+        let chrome_prompt = |r: &ChatRequest| {
+            r.system
+                .clone()
+                .unwrap_or_default()
+                .contains("chrome__play")
+        };
+        assert!(!chrome_tools(&reqs[0]) && !chrome_prompt(&reqs[0]));
+        assert!(chrome_tools(&reqs[1]) && chrome_prompt(&reqs[1]));
+        assert!(
+            format!("{:?}", reqs[1].messages).contains(CHROME_JUST_CONNECTED),
+            "the missed call says Chrome just connected"
+        );
+    }
+
+    #[tokio::test]
+    async fn chrome_leaving_mid_reply_takes_its_tools_from_the_next_step() {
+        let mut first = vec![Step::Gate];
+        first.extend(call("c1", "chrome__read_page", "{}"));
+        let (f, bridge, _calls, _tmp) = fixture_chrome(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(vec![text("Chrome left.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            true,
+        )
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.chrome.enabled = true;
+        f.store
+            .save_app_settings(settings.clone())
+            .await
+            .expect("saves");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        wait_requests(&f, 1).await;
+        // The extension goes away (here: the bridge stops) during the first step.
+        let mut off = settings.chrome.clone();
+        off.enabled = false;
+        bridge.configure(&off).await;
+        assert!(bridge.wait_disconnected().await);
+        f.fake.open_gate();
+        f.sink.wait_finished().await;
+        let reqs = f.fake.requests();
+        assert!(reqs[0].tools.iter().any(|t| t.name.starts_with("chrome__")));
+        assert!(!reqs[1].tools.iter().any(|t| t.name.starts_with("chrome__")));
+        assert!(
+            !reqs[1]
+                .system
+                .clone()
+                .unwrap_or_default()
+                .contains("chrome__play")
+        );
+    }
+
+    #[tokio::test]
+    async fn a_chrome_call_that_isnt_offered_says_why() {
+        // (Chrome on in Settings, connected) → the reason.
+        for (enabled, reason) in [(true, CHROME_NOT_CONNECTED), (false, CHROME_OFF)] {
+            let (f, _bridge, _calls, _tmp) = fixture_chrome(
+                vec![
+                    turn(
+                        call("c1", "chrome__navigate", r#"{"url":"http://x"}"#),
+                        StopReason::ToolUse,
+                    ),
+                    turn(vec![text("ok")], StopReason::EndTurn),
+                    title_step(),
+                ],
+                false,
+            )
+            .await;
+            let mut settings = f.store.app_settings().await.expect("settings");
+            settings.chrome.enabled = enabled;
+            f.store.save_app_settings(settings).await.expect("saves");
+            f.service
+                .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+                .await
+                .expect("starts");
+            f.sink.wait_finished().await;
+            let reqs = f.fake.requests();
+            let seen = format!("{:?}", reqs[1].messages);
+            assert!(seen.contains(reason), "{enabled}: {seen}");
+            assert!(!seen.contains("There's no tool called"), "{enabled}");
+        }
+        // Any other unknown tool keeps the plain message.
+        let (f, _bridge, _calls, _tmp) = fixture_chrome(
+            vec![
+                turn(call("c1", "nope__tool", "{}"), StopReason::ToolUse),
+                turn(vec![text("ok")], StopReason::EndTurn),
+                title_step(),
+            ],
+            false,
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let seen = format!("{:?}", f.fake.requests()[1].messages);
+        assert!(
+            seen.contains("There's no tool called “nope__tool”"),
+            "{seen}"
         );
     }
 

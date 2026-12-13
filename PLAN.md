@@ -1361,6 +1361,31 @@ Requested by the user on 2026-12-13, after the v5 Storm Runner chat. Asked to "t
 
 **Built (2026-12-13):** as planned; see PROGRESS.md's Phase 42 section.
 
+### Phase 43 — Chrome joins or leaves during a reply
+Requested by the user on 2026-12-13, after the v6 Storm Runner chat. The user sent "please playtest again" at 12:42:52, 23 s after Oxide started. The Chrome extension reconnected at 12:42:53, one second later. Oxide builds a reply's tools and system prompt once, when the reply starts, so the whole 7-minute reply had no Chrome tools. When the model called `chrome__navigate` 3 minutes later, it got "There's no tool called “chrome__navigate”. Use one of the tools you were given.", gave up and told the user the browser tools weren't available.
+
+**Tasks:**
+- **Chrome during a reply (`oxide-agent/src/chat.rs`):**
+  - The reply's setup records whether Chrome may be offered in this reply at all. That means tools on for the model, Chrome on in Settings, the chat's Chrome switch on, a bridge present, and no benchmark run.
+  - The setup also keeps the system prompt for the other Chrome state, built from the same prompt context with only `chrome` flipped. The Utility App builder's suffix is applied to both.
+  - Before each model request, Oxide compares the bridge's `connected()` with the reply's Chrome state. When they differ, it adds or removes the 15 Chrome tool entries and swaps in the other prompt from the next step on, and logs it at info.
+- **Clear errors for Chrome tools that aren't there:** a call to `chrome__…` that isn't in the reply's tools gets a reason and a next step, instead of "There's no tool called …":
+  - Chrome is off in Settings or for this chat: "Chrome isn't turned on for this chat. The user can turn it on in Settings → Chrome or with the chat's tool switches."
+  - Chrome is on but not connected: "Chrome isn't connected to Oxide right now. Ask the user to open Chrome with the Oxide extension turned on; it reconnects within a few seconds, and Chrome's tools come back at your next step."
+  - Chrome has just connected: "Chrome has just connected: its tools are available from your next step. Call it again."
+  - Other unknown tools keep today's message.
+- **Tests (fake provider, fake bridge state):**
+  - A reply that starts with Chrome disconnected and sees it connect after the first step offers Chrome's tools and the Chrome prompt paragraph on the second request.
+  - The reverse: tools removed after a disconnect.
+  - A `chrome__navigate` call that isn't offered gets the matching reason for each of the three cases.
+  - No change when Chrome is off in Settings.
+
+**Exit (manual, on Windows):**
+1. Start Oxide and send "please playtest again" in the Storm Runner chat within a few seconds, before Chrome reconnects (or with Chrome closed, then open Chrome while the model works). The model gets Chrome's tools at the next step and playtests.
+2. With Chrome closed, ask for a playtest: the model says Chrome isn't connected and asks you to open it, instead of "no tool called".
+
+**Built (2026-12-13):** as planned; see PROGRESS.md's Phase 43 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
