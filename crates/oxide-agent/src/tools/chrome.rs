@@ -199,7 +199,9 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              JavaScript expression is true (held keys stay held, so down → until → up moves \
              until a position; add \"stop\": true to end the run if it times out); \
              {\"eval\": js} runs JavaScript once on the page, for setup, teleports, cheats and \
-             resets; {\"move\": [x, y]}, {\"click\": [x, y]}, {\"mouse_down\": [x, y]}, \
+             resets (eval steps at the start run before the clock, frames and watch start; \
+             const/let names are local to each eval step, so keep values for later with \
+             window.name = …); {\"move\": [x, y]}, {\"click\": [x, y]}, {\"mouse_down\": [x, y]}, \
              {\"mouse_up\": [x, y]}, {\"drag\": [x1, y1, x2, y2], \"ms\": 300}, \
              {\"wheel\": [x, y], \"dy\": 300}; {\"type\": \"text\"} types real keys (never code: \
              use eval); {\"frame\": true} takes an extra frame. Keys: KeyW, w, Space, ArrowUp, \
@@ -397,6 +399,7 @@ mod tests {
         );
         assert!(play.description.contains("sudden changes"));
         assert!(play.description.contains("default 4 with watch"));
+        assert!(play.description.contains("local to each eval step"));
     }
 
     #[test]

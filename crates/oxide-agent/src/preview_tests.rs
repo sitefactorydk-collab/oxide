@@ -379,3 +379,96 @@ fn a_refused_file_address_gets_the_preview_hint() {
         1
     );
 }
+
+#[tokio::test]
+async fn an_old_preview_address_gets_the_stale_hint() {
+    use crate::tools::{ToolEntry, ToolKind, ToolOutput};
+    let entry = |kind: ToolKind| ToolEntry {
+        api_name: "x".into(),
+        kind,
+        title: None,
+        description: String::new(),
+        schema: serde_json::json!({}),
+        read_only: false,
+        destructive: false,
+    };
+    let chrome = entry(ToolKind::Chrome {
+        tool: "navigate".into(),
+    });
+    let failed = || {
+        ToolOutput::error(
+            "Oxide can't work in this tab (http://127.0.0.1:53573/p/rFALKhLcbrRN_WNER25zwJ2P/index.html): Frame with ID 0 is showing error page",
+        )
+    };
+    let hinted = |out: &ToolOutput| {
+        out.content.iter().any(|b| {
+            matches!(b, oxide_core::ContentBlock::Text { text, .. } if text == STALE_PREVIEW_HINT)
+        })
+    };
+    let previews = Previews::default();
+    let none = serde_json::json!({});
+
+    // The server isn't running in this Oxide: any preview address is old (named in the result).
+    assert!(hinted(&with_stale_preview_hint(
+        Some(&chrome),
+        &none,
+        &previews,
+        failed()
+    )));
+
+    // A live address: no hint, whatever failed.
+    let dir = tempfile::tempdir().expect("tempdir");
+    let mount = previews.mount("chat", dir.path()).await.expect("mounts");
+    let live = serde_json::json!({ "url": format!("{}index.html", mount.base_url) });
+    let out = with_stale_preview_hint(
+        Some(&chrome),
+        &live,
+        &previews,
+        ToolOutput::error("Navigation timed out."),
+    );
+    assert!(!hinted(&out));
+
+    // Named in the arguments: another port, or this port with an unknown token.
+    let port = previews.port().await.expect("port");
+    let other = serde_json::json!({"url": format!("http://127.0.0.1:{}/p/abc/index.html", port.wrapping_add(1))});
+    assert!(hinted(&with_stale_preview_hint(
+        Some(&chrome),
+        &other,
+        &previews,
+        ToolOutput::error("error page")
+    )));
+    let unknown = serde_json::json!({"url": format!("http://localhost:{port}/p/nope/")});
+    assert!(hinted(&with_stale_preview_hint(
+        Some(&chrome),
+        &unknown,
+        &previews,
+        ToolOutput::error("404")
+    )));
+
+    // Not for calls that worked, other tools, or other addresses.
+    let ok = ToolOutput {
+        content: vec![oxide_core::ContentBlock::text("ok")],
+        is_error: false,
+        duration_ms: 0,
+    };
+    assert!(!hinted(&with_stale_preview_hint(
+        Some(&chrome),
+        &other,
+        &previews,
+        ok
+    )));
+    let files = entry(ToolKind::Builtin(crate::tools::Builtin::WebFetch));
+    assert!(!hinted(&with_stale_preview_hint(
+        Some(&files),
+        &other,
+        &previews,
+        ToolOutput::error("x")
+    )));
+    let web = serde_json::json!({"url": "https://example.com/p/abc"});
+    assert!(!hinted(&with_stale_preview_hint(
+        Some(&chrome),
+        &web,
+        &previews,
+        ToolOutput::error("x")
+    )));
+}

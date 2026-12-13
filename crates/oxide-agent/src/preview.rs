@@ -207,6 +207,12 @@ impl Previews {
     }
 
     /// Stops serving a chat's folders (the chat was deleted).
+    /// Whether an address's port and token are this run's server and a mount it still has.
+    /// Never starts the server.
+    pub fn is_live(&self, port: u16, token: &str) -> bool {
+        self.0.port.get() == Some(&port) && lock(&self.0.mounts).contains_key(token)
+    }
+
     pub fn forget_chat(&self, conversation_id: &str) {
         lock(&self.0.mounts).retain(|_, m| m.conversation_id != conversation_id);
     }
@@ -713,6 +719,67 @@ pub(crate) fn with_file_url_hint(
     if browser && file_url && out.is_error {
         out.content
             .push(oxide_core::ContentBlock::text(FILE_URL_HINT));
+    }
+    out
+}
+
+/// What a failed browser call about an old preview address gets (Phase 42).
+pub const STALE_PREVIEW_HINT: &str = "That is an old preview address: preview addresses change \
+     when Oxide restarts and stop when it closes. Call open_preview again for the current \
+     address, then open that.";
+
+/// Oxide preview addresses in a text: (port, token).
+fn preview_addresses(text: &str) -> Vec<(u16, String)> {
+    static RE: std::sync::LazyLock<regex::Regex> = std::sync::LazyLock::new(|| {
+        regex::Regex::new(
+            r"https?://(?:127\.0\.0\.1|localhost|\[::1\]):(\d{1,5})/p/([A-Za-z0-9_-]+)",
+        )
+        .expect("a valid pattern")
+    });
+    RE.captures_iter(text)
+        .filter_map(|c| {
+            Some((
+                c.get(1)?.as_str().parse().ok()?,
+                c.get(2)?.as_str().to_owned(),
+            ))
+        })
+        .collect()
+}
+
+/// When a Chrome or browser-agent call fails and its arguments or result name a preview address
+/// that isn't live (another port, the server not started, an unknown token), adds
+/// [`STALE_PREVIEW_HINT`].
+pub(crate) fn with_stale_preview_hint(
+    entry: Option<&crate::tools::ToolEntry>,
+    input: &serde_json::Value,
+    previews: &Previews,
+    mut out: crate::tools::ToolOutput,
+) -> crate::tools::ToolOutput {
+    let browser = entry.is_some_and(|e| {
+        matches!(
+            e.kind,
+            crate::tools::ToolKind::Chrome { .. } | crate::tools::ToolKind::Browser { .. }
+        )
+    });
+    if !browser || !out.is_error {
+        return out;
+    }
+    let mut texts: Vec<String> = Vec::new();
+    if let Some(o) = input.as_object() {
+        texts.extend(o.values().filter_map(|v| v.as_str().map(str::to_owned)));
+    }
+    for b in &out.content {
+        if let oxide_core::ContentBlock::Text { text, .. } = b {
+            texts.push(text.clone());
+        }
+    }
+    let stale = texts
+        .iter()
+        .flat_map(|t| preview_addresses(t))
+        .any(|(port, token)| !previews.is_live(port, &token));
+    if stale {
+        out.content
+            .push(oxide_core::ContentBlock::text(STALE_PREVIEW_HINT));
     }
     out
 }

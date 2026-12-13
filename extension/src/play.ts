@@ -40,8 +40,6 @@ const MAX_WAIT = 10_000;
 const MAX_WATCH = 8;
 const MAX_READINGS = 400;
 const MAX_UNTIL = 10_000;
-/** A watch reading whose expression failed. */
-const FAILED = Symbol("failed");
 const SHEET_CELL = 320;
 const FINAL_WIDTH = 1024;
 
@@ -236,6 +234,15 @@ export function asJson(raw: unknown, what: string): unknown {
       `${what} must be JSON, not text that looks like it: ${e instanceof Error ? e.message : String(e)}. Pass ${what} as a real array/object (not inside quotes), and check every key has both quotes ("wait": 500).`,
     );
   }
+}
+
+/**
+ * An eval step's code in a block of its own (Phase 42): its const / let / class names are local
+ * to the step, so they can't clash with the page's or an earlier step's, and the value of the
+ * last statement still comes back. `var` and `window.name = …` keep a value for later steps.
+ */
+export function scoped(code: string): string {
+  return `{\n${code}\n}`;
 }
 
 /** Removes string literals, so the read-only check looks at code only. */
@@ -578,8 +585,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   let mouse: Point = [0, 0];
   let buttons = 0;
   const frames: Frame[] = [];
-  const rows: { t: number; values: unknown[] }[] = [];
-  const failed = new Map<number, string>();
+  const rows: { t: number; values: { v?: unknown; error?: string }[] }[] = [];
   const timeline: string[] = [];
   let dpr = 1;
   let view = { w: 0, h: 0 };
@@ -673,17 +679,12 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const sample = async () => {
     if (!watch.length || rows.length >= MAX_READINGS) return;
     const t = Math.round(performance.now() - t0);
-    const values: unknown[] = [];
+    // An expression that fails is read again next time (Phase 42): it may need something that
+    // a step creates later.
+    const values: { v?: unknown; error?: string }[] = [];
     for (let i = 0; i < watch.length; i++) {
-      if (failed.has(i)) {
-        values.push(FAILED);
-        continue;
-      }
       const r = await evaluate(watch[i] as string, 250);
-      if (r.error !== undefined) {
-        failed.set(i, r.error);
-        values.push(FAILED);
-      } else values.push(r.value);
+      values.push(r.error !== undefined ? { error: r.error } : { v: r.value });
     }
     rows.push({ t, values });
   };
@@ -731,6 +732,19 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     }
     check();
 
+    // Setup first (Phase 42): the eval steps at the start run before the clock, the frames and
+    // the readings start, so watch can read what they create from the first reading.
+    let lead = 0;
+    while (lead < steps.length && (steps[lead] as Step).kind === "eval") {
+      const st = steps[lead] as Extract<Step, { kind: "eval" }>;
+      check();
+      const r = await evaluate(scoped(st.code), 2_000);
+      timeline.push(
+        `setup ${describeStep(st)} → ${r.error !== undefined ? `error: ${r.error}` : fmtValue(r.value)}`,
+      );
+      lead++;
+    }
+
     t0 = performance.now();
     // Timed frames, alongside the steps (the last one is taken after them).
     const ticker = (async () => {
@@ -759,6 +773,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     let endedEarly: string | null = null;
 
     for (const [i, s] of steps.entries()) {
+      if (i < lead) continue;
       check();
       const line = timeline.push(`${secs(performance.now() - t0)} ${describeStep(s)}`) - 1;
       const note = (extra: string) => {
@@ -766,7 +781,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       };
       switch (s.kind) {
         case "eval": {
-          const r = await evaluate(s.code, 2_000);
+          const r = await evaluate(scoped(s.code), 2_000);
           note(r.error !== undefined ? `error: ${r.error}` : fmtValue(r.value));
           break;
         }
@@ -916,9 +931,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   if (watch.length) {
     lines.push("", `Watched (${rows.length} readings, every ${watchEvery} ms):`);
     watch.forEach((w, i) => {
-      const err = failed.get(i);
-      const readings = rows.map((r) => ({ t: r.t, v: r.values[i] })).filter((r) => r.v !== FAILED);
-      lines.push(...summarizeWatch(i + 1, w, readings, err));
+      const readings = rows.map((r) => ({ t: r.t, ...(r.values[i] ?? {}) }));
+      lines.push(...summarizeWatch(i + 1, w, readings));
     });
   }
   lines.push(
@@ -940,6 +954,10 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   } else {
     lines.push("", "No frames could be taken.");
   }
+  lines.push(
+    "",
+    "Only what this run's numbers or frames show counts as verified; list everything else under Not tested.",
+  );
   content.push({ type: "text", text: lines.join("\n") });
   if (sheet) content.push({ type: "image", data: sheet, mimeType: "image/jpeg" });
   if (last) {

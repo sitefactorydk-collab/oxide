@@ -82,7 +82,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 38** — Local previews: models open local web pages over http (2026-12-12): **done.** Committed `d8b4bff` (every check green on Windows on the second run of `scripts\win\phase38.cmd`; run 1 failed only on a redundant test import, see the section). In the user's v2 Storm Runner chat the model called `open_preview`, opened the game in Chrome, read the console and took screenshots (exit steps 1–2 seen in the export). Details in Phase 38's section below.
 - **Phase 39** — Playtesting: real input and timed frames in Chrome (2026-12-12): **done.** Committed `27977a9` (every check green on Windows on the second run of `scripts\win\phase39.cmd`; run 1 failed only on slow builder tests, see the section). The user reloaded the extension (0.1.3) and the model playtested Storm Runner with `chrome__play` (the v3 chat). Details in Phase 39's section below.
 - **Phase 40** — Playtesting, round two: setup code, wait-until, finer watch, evidence rules (2026-12-12): **done.** Committed `144544b`. The user reloaded the extension (0.1.4) and ran the playtest again (the v4 chat). The model used `eval` after the read-only refusal, and the turn took 6 playtest calls and 1.5 M input tokens (was 35 and 5.5 M). Details in Phase 40's section below.
-- **Phase 41** — Playtesting, round three: sudden changes, fewer frames, test-the-test rules (2026-12-13, from the v4 chat): **built, waiting for the Windows run.** `scripts\win\phase41.cmd` builds the extension (0.1.5), runs every check, commits with `logs\commit-msg-phase41.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 41's section below.
+- **Phase 41** — Playtesting, round three: sudden changes, fewer frames, test-the-test rules (2026-12-13): **done.** Committed `d40323b`. With 0.1.5 the user asked the model to test the carry properly (the v5 chat). It put the player on the platform where it was, watched the gap, found the carry works (0.28-unit sway) and withdrew its wrong fix. Details in Phase 41's section below.
+- **Phase 42** — Playtesting, round four: setup before readings, retried watches, local eval names, stale previews (2026-12-13, from the v5 chat): **built, waiting for the Windows run.** `scripts\win\phase42.cmd` builds the extension (0.1.6), runs every check, commits with `logs\commit-msg-phase42.txt` and starts Oxide; then reload the extension in `chrome://extensions`. Details in Phase 42's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -114,8 +115,44 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 42 — Playtesting, round four: setup before readings, retried watches, local eval names, stale previews — 2026-12-13
+Status: built. Every check is green in the cloud container (fmt, clippy, 875 Rust tests, typecheck, lint, Prettier, 516 Vitest tests), and the three real-Chrome tests pass (`--test-threads=1`). Waiting for `scripts\win\phase42.cmd` and the manual exit check.
+
+Why (the v5 chat): the model tested the carry properly and got it right, but:
+- **A failed watch expression was switched off for the rest of the run.** The first reading reached the page before the setup `eval` had created `window.__t3`, so it failed once and never ran again. This happened in 3 runs; the model spent a long thinking pass on it and redid two runs.
+- **`eval` steps shared names:** "Identifier 'm' has already been declared".
+- **An old preview address** after Oxide restarted ("Frame with ID 0 is showing error page").
+- **Unproven claims again** ("Everything verified working: … coyote/buffer, … bounce platform"), with no Not tested section.
+
+Done:
+- **Extension 0.1.6:**
+  - **Setup first:** the `eval` steps at the start of `steps` run before the clock, the frames and the readings start. The timeline shows them as `setup eval … → value`.
+  - **Failed readings are retried:** a watch expression is read at every reading even after it throws. `summarizeWatch` (now taking readings with `v` or `error`) says "failed in 3 of 7 readings (0.00s–0.20s): TypeError …; the readings that worked:", then the usual summary. Only an expression that never worked shows "failed: …".
+  - **Each `eval` step has its own scope** (`scoped()`: the code inside a block): `const` / `let` / `class` names are local, and the value of the last statement still comes back. `var` and `window.name = …` keep values.
+  - **Every result ends with** "Only what this run's numbers or frames show counts as verified; list everything else under Not tested."
+- **Oxide:**
+  - **Old preview addresses** (`with_stale_preview_hint`, in `finish_call` after the `file://` hint): when a Chrome or browser-agent call fails and its arguments or result name `http://127.0.0.1|localhost|[::1]:<port>/p/<token>` that isn't live (`Previews::is_live`: this run's port and a known token; it never starts the server), the result gets `STALE_PREVIEW_HINT` ("… preview addresses change when Oxide restarts and stop when it closes. Call open_preview again …").
+  - `chrome__play`'s description explains setup evals and local names.
+- **Tests:**
+  - Vitest: partly failed readings, numbers and changes.
+  - Rust `an_old_preview_address_gets_the_stale_hint`: hinted with the server not started, another port, or an unknown token; not for a live address, a call that worked, a non-browser tool, or a web address with `/p/`.
+  - Real Chrome (box game):
+    - a watch on a value made by a setup `eval` reads from the first reading;
+    - `const m` in two steps, twice over two runs, gives 6 and 8;
+    - `const x = 1` in `eval` leaves the page's `x` at 900.5;
+    - a value created by a later `eval` shows "failed in 3 of 7 readings … the readings that worked: start 2, end 2";
+    - every result ends with the reminder.
+
+Deviations from PLAN.md: none.
+
+Known issues / TODO carried forward:
+- The browser agent gets the same tools later (decided with the user).
+- A `let` meant to last between eval steps no longer does; the description says to use `window.name`.
+
+**Manual exit check (PLAN.md Phase 42):** the five steps in PLAN.md's Phase 42 Exit.
+
 ## Phase 41 — Playtesting, round three: sudden changes, fewer frames, test-the-test rules — 2026-12-13
-Status: built. Every check is green in the cloud container (fmt, clippy, 874 Rust tests, typecheck, lint, Prettier, 515 Vitest tests), and the three real-Chrome tests pass (`--test-threads=1`). Waiting for `scripts\win\phase41.cmd` and the manual exit check.
+Status: done (`d40323b`; exit step 2 passed in the user's v5 chat: the model tested the carry properly and found it works).
 
 Why (the v4 chat, the second playtest):
 - The model "confirmed" the moving-platform bug again. It wrote "I expect it to show up again" before testing, then teleported the player to x = 5 while the platform was at 3.6 and moving away.

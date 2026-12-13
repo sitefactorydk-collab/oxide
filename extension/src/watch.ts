@@ -82,11 +82,18 @@ export function suddenChanges(pts: { t: number; x: number }[]): SuddenChange[] {
 export function summarizeWatch(
   n: number,
   expr: string,
-  readings: { t: number; v: unknown }[],
-  error?: string,
+  all: { t: number; v?: unknown; error?: string }[],
 ): string[] {
   const head = `  ${n}: ${expr.length > 80 ? `${expr.slice(0, 79)}…` : expr}`;
-  if (readings.length === 0) return [`${head}\n     failed: ${error ?? "no readings"}`];
+  const errors = all.filter((r) => r.error !== undefined);
+  const readings = all.filter((r) => r.error === undefined) as { t: number; v: unknown }[];
+  if (readings.length === 0) return [`${head}\n     failed: ${errors[0]?.error ?? "no readings"}`];
+  // Failed readings are named once, with when; the rest is summarized from the ones that worked.
+  const failedNote = errors.length
+    ? [
+        `     failed in ${errors.length} of ${all.length} readings (${secs((errors[0] as { t: number }).t)}–${secs((errors[errors.length - 1] as { t: number }).t)}): ${errors[0]?.error}; the readings that worked:`,
+      ]
+    : [];
   const out: string[] = [];
   const nums = readings.map((r) => asNumber(r.v));
   if (nums.every((x) => x !== null)) {
@@ -100,7 +107,7 @@ export function summarizeWatch(
     const first = pts[0] as { t: number; x: number };
     const last = pts[pts.length - 1] as { t: number; x: number };
     out.push(
-      `${head}\n     start ${fmtValue(first.x)}, end ${fmtValue(last.x)}, min ${fmtValue(lo.x)} at ${secs(lo.t)}, max ${fmtValue(hi.x)} at ${secs(hi.t)}`,
+      `${[head, ...failedNote].join("\n")}\n     start ${fmtValue(first.x)}, end ${fmtValue(last.x)}, min ${fmtValue(lo.x)} at ${secs(lo.t)}, max ${fmtValue(hi.x)} at ${secs(hi.t)}`,
       `     readings: ${spread(pts, 16)
         .map((p) => `${secs(p.t)} ${fmtValue(p.x)}`)
         .join(" · ")}`,
@@ -119,13 +126,12 @@ export function summarizeWatch(
     }
     const shown = changes.slice(0, 16);
     out.push(
-      `${head}\n     ${changes.length === 1 ? "stayed" : "changes"}: ${shown
+      `${[head, ...failedNote].join("\n")}\n     ${changes.length === 1 ? "stayed" : "changes"}: ${shown
         .map((c) => `${secs(c.t)} ${fmtValue(c.v)}`)
         .join(
           " · ",
         )}${changes.length > shown.length ? ` · (+${changes.length - shown.length} more)` : ""}`,
     );
   }
-  if (error) out.push(`     then failed: ${error}`);
   return out;
 }

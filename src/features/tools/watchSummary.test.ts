@@ -66,7 +66,30 @@ describe("watch summaries", () => {
     ).join("\n");
     expect(changes).toContain('changes: 0.00s "idle" · 0.20s "shaking" · 0.30s "falling"');
     expect(
-      summarizeWatch(4, "nope.y", [], "ReferenceError: nope is not defined").join("\n"),
+      summarizeWatch(4, "nope.y", [{ t: 0, error: "ReferenceError: nope is not defined" }]).join(
+        "\n",
+      ),
     ).toContain("failed: ReferenceError");
+  });
+
+  it("keeps reading an expression that failed, and says when it failed (Phase 42)", () => {
+    // window.__t3 didn't exist yet at the first reading (the v5 chat), then it did.
+    const lines = summarizeWatch(1, "window.__t3.length", [
+      { t: 0, error: "TypeError: Cannot read properties of undefined (reading 'length')" },
+      { t: 100, error: "TypeError: Cannot read properties of undefined (reading 'length')" },
+      { t: 200, v: 2 },
+      { t: 300, v: 4 },
+      { t: 400, v: 6 },
+    ]).join("\n");
+    expect(lines).toContain("failed in 2 of 5 readings (0.00s–0.10s): TypeError");
+    expect(lines).toContain("the readings that worked:\n     start 2, end 6");
+    // Changes too.
+    const changes = summarizeWatch(2, "state", [
+      { t: 0, error: "ReferenceError: state is not defined" },
+      { t: 100, v: "idle" },
+      { t: 200, v: "won" },
+    ]).join("\n");
+    expect(changes).toContain("failed in 1 of 3 readings (0.00s–0.00s): ReferenceError");
+    expect(changes).toContain('changes: 0.10s "idle" · 0.20s "won"');
   });
 });

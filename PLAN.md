@@ -1326,6 +1326,41 @@ Requested by the user on 2026-12-13, after the v4 Storm Runner chat (the second 
 
 **Built (2026-12-13):** as planned; see PROGRESS.md's Phase 41 section.
 
+### Phase 42 — Playtesting, round four: setup before readings, retried watches, local eval names, stale previews
+Requested by the user on 2026-12-13, after the v5 Storm Runner chat. Asked to "test it properly", the model put the player on the moving platform where it was, watched the gap between them, and concluded that the carry works. Its 0.28-unit sway matches the cloud check, and it withdrew its earlier wrong fix. **What went wrong in the tool and the report:**
+1. **A watch expression that failed once was switched off for the rest of the run.** The first reading goes out at the same moment as the first step, so it reached the page before the setup `eval` had created `window.__t3`. That happened in 3 runs (`window.__t3.length` failed while the next expression, read a moment later, worked). The model spent a long thinking pass on it and redid two runs.
+2. **`eval` steps shared their variable names.** The second test's `const m = …` failed with "Identifier 'm' has already been declared", because an earlier step had already declared `m`. Reusing one of the game's own names would fail the same way.
+3. **Old preview address.** Oxide had restarted, so the first `chrome__navigate` went to the old port and got "Frame with ID 0 is showing error page". The model found its own way to call `open_preview` again.
+4. **Unproven claims, again.** The final scorecard says "Everything verified working: … coyote/buffer, … bounce platform", none of which any playtest checked, and it has no Not tested section.
+
+**Tasks:**
+- **Extension 0.1.6:**
+  - **Setup first:** the `eval` steps at the start of `steps` run before the clock starts, before any frame or reading. They show in the timeline as "setup".
+  - **Failed readings are retried:** a watch expression that throws is still read at every reading. Its summary says when it failed ("failed in 1 of 30 readings (0.00s–0.00s): TypeError …"), then summarizes the readings that worked. Only an expression that never worked shows just "failed: …".
+  - **Each `eval` step has its own scope:** the code runs inside a block, so `const` / `let` / `class` names are local to the step (and can't clash with the page's or an earlier step's). The value of the last statement still comes back. Use `window.name = …` to keep a value for later steps.
+  - **A reminder at the end of every result:** "Only what this run's numbers or frames show counts as verified; list everything else under Not tested."
+- **Oxide:**
+  - **Old preview addresses:** when a Chrome or browser-agent call fails and its arguments or result mention an Oxide preview address (`http://127.0.0.1:<port>/p/<token>/`, also `localhost`) that isn't live, the result gets a hint. Not live means another port, Oxide's server not started, or an unknown token. The hint: "That is an old preview address: preview addresses change when Oxide restarts and stop when it closes. Call open_preview again for the current address." This works like the `file://` hint and is added in `finish_call`.
+  - `chrome__play`'s description: setup evals, local names in eval, `window.name`.
+- **Tests:**
+  - **Vitest:** watch summaries with failed readings.
+  - **Real Chrome:**
+    - a watch on a value made by a setup `eval` reads from the first reading;
+    - `const m` in two `eval` steps (and in two runs) both work;
+    - `const x` in `eval` leaves the page's own `x` alone;
+    - an expression that fails until a later `eval` creates its value shows "failed in … then" with the numbers;
+    - every result ends with the reminder.
+  - **Rust:** the stale-address hint for another port, an unknown token, a live address (no hint), a success (no hint), and not for other tools.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.6).
+2. In the Storm Runner chat, after restarting Oxide, ask for a playtest: if the model opens the old address, the error says to call `open_preview` again.
+3. A test that sets up with `eval` and watches what it created reads from the first reading.
+4. Two `eval` steps can both use `const p = …`.
+5. The report has a Not tested section.
+
+**Built (2026-12-13):** as planned; see PROGRESS.md's Phase 42 section.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

@@ -784,6 +784,84 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
     );
     assert!(t.contains("Frames: 4 "), "{t}");
 
+    // Phase 42: setup evals run before the readings, so a watch on what they create reads from
+    // the first reading; and every result ends with the reminder.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [{"eval": "window.__t = 5; 'made'"}, {"wait": 200}],
+            "frames": {"max": 0},
+            "watch": ["window.__t.toFixed(1)"]
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("setup eval window.__t = 5; 'made' → \"made\""),
+        "{t}"
+    );
+    assert!(!t.contains("failed") && t.contains("start 5, end 5"), "{t}");
+    assert!(
+        t.trim_end()
+            .ends_with("list everything else under Not tested."),
+        "{t}"
+    );
+
+    // Each eval step has its own names: const m twice (and again in the next run), and a const x
+    // that leaves the page's own x alone.
+    for _ in 0..2 {
+        let r = call(
+            &bridge,
+            s,
+            "play",
+            json!({
+                "steps": [
+                    {"eval": "const m = 3; m * 2"},
+                    {"eval": "const m = 4; m * 2"},
+                    {"wait": 50},
+                    {"eval": "const x = 1; x"},
+                    {"wait": 100}
+                ],
+                "frames": {"max": 0},
+                "watch": ["Math.round(x)"]
+            }),
+        )
+        .await;
+        let t = text(&r);
+        assert!(!r.is_error, "{t}");
+        assert!(t.contains("const m = 3; m * 2 → 6"), "{t}");
+        assert!(t.contains("const m = 4; m * 2 → 8"), "{t}");
+        assert!(t.contains("const x = 1; x → 1"), "{t}");
+        assert!(
+            t.contains("start 901, end 901"),
+            "the page's x is still 900.5: {t}"
+        );
+    }
+
+    // An expression that fails until a later step creates its value is read again, and the
+    // summary says when it failed.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [{"wait": 250}, {"eval": "window.__late = 2"}, {"wait": 300}],
+            "frames": {"max": 0},
+            "watch": ["window.__late.toFixed(1)"]
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("failed in ") && t.contains("the readings that worked:"),
+        "{t}"
+    );
+    assert!(t.contains("end 2"), "{t}");
+
     bridge.release(s, true).await;
     let _ = d.stdin.write_all(b"quit\n").await;
     let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
