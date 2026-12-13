@@ -3,7 +3,7 @@
 // model can playtest a game or an interactive page. Script-made events (content.ts) are
 // untrusted, carry no keyCode and can't be held; these are what a real keyboard sends.
 
-import { fmtValue, secs, summarizeWatch } from "./watch.js";
+import { evalResults, fmtValue, secs, summarizeWatch } from "./watch.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export interface PlayResult {
@@ -587,6 +587,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const frames: Frame[] = [];
   const rows: { t: number; values: { v?: unknown; error?: string }[] }[] = [];
   const timeline: string[] = [];
+  // Eval results come back whole up to 1,500 characters, 6,000 in all (Phase 46).
+  const evalText = evalResults();
   let dpr = 1;
   let view = { w: 0, h: 0 };
   let t0 = 0;
@@ -740,7 +742,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       check();
       const r = await evaluate(scoped(st.code), 2_000);
       timeline.push(
-        `setup ${describeStep(st)} → ${r.error !== undefined ? `error: ${r.error}` : fmtValue(r.value)}`,
+        `setup ${describeStep(st)} → ${r.error !== undefined ? `error: ${r.error}` : evalText(r.value)}`,
       );
       lead++;
     }
@@ -782,7 +784,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       switch (s.kind) {
         case "eval": {
           const r = await evaluate(scoped(s.code), 2_000);
-          note(r.error !== undefined ? `error: ${r.error}` : fmtValue(r.value));
+          note(r.error !== undefined ? `error: ${r.error}` : evalText(r.value));
           break;
         }
         case "until": {

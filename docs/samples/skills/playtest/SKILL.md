@@ -17,6 +17,10 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
 3. **Use the right part of `chrome__play` for each job:**
    - **Setup, teleports, cheats, resets:** an `{"eval": "..."}` step, once. Never `type` (it
      presses real keys in the game) and never inside `watch`.
+   - **Looking things up:** an eval step's result comes back in full up to 1,500 characters
+     (6,000 per run). Return what you need from the step itself, e.g.
+     `{"eval": "JSON.stringify({keys: Object.keys(asset.resource), n: list.length})"}`, instead of
+     storing it on `window` and reading it back one piece per playtest.
    - **Watching:** `watch` expressions only read. They run at every reading (every 100 ms by
      default), so anything that changes the page there runs again and again and fakes results.
    - **Moving:** hold a key until something is true, instead of guessing times:

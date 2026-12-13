@@ -1,7 +1,14 @@
 // The play tool's watch summaries (extension/src/watch.ts, Phase 41): sudden changes are named,
-// so a respawn or a teleport can't pass for gameplay.
+// so a respawn or a teleport can't pass for gameplay. Eval results and zero-padded digits:
+// Phase 46.
 import { describe, expect, it } from "vitest";
-import { suddenChanges, summarizeWatch } from "../../../extension/src/watch";
+import {
+  evalResults,
+  fmtResult,
+  fmtValue,
+  suddenChanges,
+  summarizeWatch,
+} from "../../../extension/src/watch";
 
 const pts = (xs: number[], every = 100) => xs.map((x, i) => ({ t: i * every, x }));
 
@@ -146,5 +153,88 @@ describe("watch summaries", () => {
     expect(lines).toContain("sudden change at 0.50s (-10.400 → 10.600)");
     expect(lines).toContain("or an instant game event such as a bounce or a hit");
     expect(lines).not.toContain("Not gameplay");
+  });
+});
+
+describe("eval results (Phase 46)", () => {
+  it("returns a 900-character result whole", () => {
+    const v = "k".repeat(900);
+    expect(fmtResult(v)).toBe(v);
+    expect(evalResults()(v)).toBe(v);
+  });
+
+  it("cuts a 3,000-character result at 1,500 and says how much was left out", () => {
+    const out = fmtResult("a".repeat(3000));
+    expect(out).toBe(`${"a".repeat(1500)}… (1500 more characters; return only what you need)`);
+  });
+
+  it("shares 6,000 characters across a run, then gives the short form with one note", () => {
+    const fmt = evalResults();
+    const big = "b".repeat(1500);
+    for (let i = 0; i < 4; i++) expect(fmt(big)).toBe(big);
+    const fifth = fmt(big);
+    expect(fifth).toBe(`${"b".repeat(59)}… (eval output budget used up)`);
+    expect(fmt(big)).toBe(`${"b".repeat(59)}…`);
+    expect(fmt(12)).toBe("12");
+  });
+
+  it("prints a plain string without JSON quotes, an object as JSON", () => {
+    expect(fmtResult("data,_model,_assetName")).toBe("data,_model,_assetName");
+    expect(fmtResult('say "hi"')).toBe('say "hi"');
+    expect(fmtResult("two\nlines")).toBe('"two\\nlines"');
+    expect(fmtResult({ keys: ["a", "b"], n: 2 })).toBe('{"keys":["a","b"],"n":2}');
+    expect(fmtResult(undefined)).toBe("undefined");
+    expect(fmtResult(0.000123)).toBe("0.000123");
+    // The keys from the "Fix prop colliders" chat come back whole now.
+    const keys = Array.from({ length: 40 }, (_, i) => `_key${i}`);
+    expect(fmtResult(keys)).toBe(JSON.stringify(keys));
+  });
+
+  it("still cuts watch readings at 60 characters", () => {
+    const s = fmtValue("x".repeat(200));
+    expect(s).toHaveLength(60);
+    expect(s.endsWith("…")).toBe(true);
+  });
+});
+
+describe("digits in watched text (Phase 46)", () => {
+  it("keeps the zeros of zero-padded text and lists it as changes", () => {
+    const lines = summarizeWatch(
+      1,
+      "timer.textContent",
+      ["00110", "00110", "00109", "007"].map((v, i) => ({ t: i * 100, v })),
+    ).join("\n");
+    expect(lines).toContain('changes: 0.00s "00110" · 0.20s "00109" · 0.30s "007"');
+    expect(lines).not.toContain("start");
+  });
+
+  it("still counts plain decimals and numbers as numbers", () => {
+    for (const vs of [
+      ["110", "111", "112"],
+      [110, 111, 112],
+    ]) {
+      const lines = summarizeWatch(
+        1,
+        "score",
+        vs.map((v, i) => ({ t: i * 100, v })),
+      ).join("\n");
+      expect(lines).toContain("start 110, end 112");
+    }
+    // What toFixed returns stays a number.
+    expect(
+      summarizeWatch(
+        1,
+        "y.toFixed(2)",
+        ["0.50", "-6.68"].map((v, i) => ({ t: i * 100, v })),
+      ).join("\n"),
+    ).toContain("start 0.500, end -6.680");
+    // Exponents and spaces are text.
+    expect(
+      summarizeWatch(
+        1,
+        "s",
+        ["1e3", " 5"].map((v, i) => ({ t: i * 100, v })),
+      ).join("\n"),
+    ).toContain('changes: 0.00s "1e3" · 0.10s " 5"');
   });
 });

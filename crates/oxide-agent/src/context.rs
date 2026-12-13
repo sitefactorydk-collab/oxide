@@ -507,7 +507,11 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              → up (e.g. hold KeyW until the player's z passes the platform's edge, then jump) \
              instead of guessing times. Run with frames.max 0 while you tune moves, and ask for \
              frames when you need to see the page. Reset between experiments (eval, or \
-             chrome__navigate reload) so earlier state doesn't mislead you. A playtest: open \
+             chrome__navigate reload) so earlier state doesn't mislead you. An eval step's \
+             result comes back in full up to 1,500 characters: to inspect something (an \
+             object's keys, a list of sizes), return what you need from that step \
+             (JSON.stringify({…})) instead of storing it on window and reading it back in \
+             pieces over many playtests. A playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
              verified only when a watched number or a frame from this playtest shows it; mark \
@@ -1275,6 +1279,8 @@ mod tests {
         assert!(with(true).contains("Test the test") && with(true).contains("precondition"));
         assert!(with(true).contains("sudden change") && with(true).contains("earlier playtest"));
         assert!(with(true).contains("a bounce or a hit; check"));
+        assert!(with(true).contains("in full up to 1,500 characters"));
+        assert!(with(true).contains("instead of storing it on window"));
         assert!(!with(false).contains("chrome__play"));
     }
 

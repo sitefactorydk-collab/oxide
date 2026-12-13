@@ -701,7 +701,7 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
     .await;
     let t = text(&r);
     assert!(!r.is_error, "{t}");
-    assert!(t.contains("eval x = 20; 'reset' → \"reset\""), "{t}");
+    assert!(t.contains("eval x = 20; 'reset' → reset"), "{t}");
     assert!(t.contains("x > 300 (up to 3000 ms) → met after"), "{t}");
     assert!(t.contains("Frames: none"), "{t}");
     assert!(
@@ -800,7 +800,7 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
     let t = text(&r);
     assert!(!r.is_error, "{t}");
     assert!(
-        t.contains("setup eval window.__t = 5; 'made' → \"made\""),
+        t.contains("setup eval window.__t = 5; 'made' → made"),
         "{t}"
     );
     assert!(!t.contains("failed") && t.contains("start 5, end 5"), "{t}");
@@ -840,6 +840,36 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
             "the page's x is still 900.5: {t}"
         );
     }
+
+    // Phase 46: an eval step's result comes back whole (the keys of a 40-key object), setup and
+    // timed alike; a plain string has no JSON quotes.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"eval": "window.__o = {}; for (let i = 0; i < 40; i++) window.__o['container_key_' + i] = i; Object.keys(window.__o)"},
+                {"wait": 50},
+                {"eval": "Object.keys(window.__o).join(',')"}
+            ],
+            "frames": {"max": 0}
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    let keys: Vec<String> = (0..40).map(|i| format!("\"container_key_{i}\"")).collect();
+    assert!(
+        t.contains(&format!("→ [{}]", keys.join(","))),
+        "all 40 keys in the setup line: {t}"
+    );
+    let plain: Vec<String> = (0..40).map(|i| format!("container_key_{i}")).collect();
+    assert!(
+        t.contains(&format!("→ {}", plain.join(","))),
+        "all 40 keys, unquoted, in the timed line: {t}"
+    );
+    assert!(!t.contains("more characters"), "{t}");
 
     // An expression that fails until a later step creates its value is read again, and the
     // summary says when it failed.

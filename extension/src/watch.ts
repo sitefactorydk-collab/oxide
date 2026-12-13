@@ -1,5 +1,6 @@
-// Watch summaries for the `play` tool (Phase 40, sudden changes in Phases 41, 44 and 45). Kept free of
-// `chrome`, so Vitest can test it (src/features/tools/watchSummary.test.ts).
+// Watch summaries for the `play` tool (Phase 40, sudden changes in Phases 41, 44 and 45) and the
+// formatting of its eval results (Phase 46). Kept free of `chrome`, so Vitest can test it
+// (src/features/tools/watchSummary.test.ts).
 
 /** A watched value as text: numbers to 3 decimals, anything else as short JSON. */
 export function fmtValue(v: unknown): string {
@@ -9,12 +10,74 @@ export function fmtValue(v: unknown): string {
   return s.length > 60 ? `${s.slice(0, 59)}…` : s;
 }
 
+/** Most characters of one eval step's result (Phase 46). */
+export const EVAL_RESULT_MAX = 1_500;
+/** Most characters of eval results in one run; later results get the short form. */
+export const EVAL_BUDGET = 6_000;
+/** The short form of an eval result, once the run's budget is used up. */
+const EVAL_SHORT = 60;
+
+/** An eval result as text, whole: a string as itself (JSON when it has line breaks), else JSON. */
+function resultText(v: unknown): string {
+  if (v === undefined) return "undefined";
+  if (typeof v === "string") return /[\r\n]/.test(v) ? JSON.stringify(v) : v;
+  if (typeof v === "number") return String(v);
+  return JSON.stringify(v) ?? String(v);
+}
+
+/**
+ * An eval step's result (Phase 46): read once and often the point of the step, so it comes back
+ * whole up to `max` characters (1,500); past that it is cut with how much was left out.
+ */
+export function fmtResult(v: unknown, max = EVAL_RESULT_MAX): string {
+  const s = resultText(v);
+  if (s.length <= max) return s;
+  return `${s.slice(0, max)}… (${s.length - max} more characters; return only what you need)`;
+}
+
+/**
+ * Formats the eval results of one run within a shared budget (6,000 characters): each result
+ * as `fmtResult` while the budget lasts, then the short form (60 characters), the first of
+ * those with “(eval output budget used up)”.
+ */
+export function evalResults(budget = EVAL_BUDGET, max = EVAL_RESULT_MAX): (v: unknown) => string {
+  let left = budget;
+  let noted = false;
+  return (v) => {
+    const s = resultText(v);
+    if (left > 0) {
+      const cap = Math.min(max, left);
+      if (s.length <= cap) {
+        left -= s.length;
+        return s;
+      }
+      if (cap === max) {
+        left -= cap;
+        return fmtResult(v, max);
+      }
+      left = 0;
+      noted = true;
+      return `${s.slice(0, cap)}… (eval output budget used up)`;
+    }
+    const short = s.length > EVAL_SHORT ? `${s.slice(0, EVAL_SHORT - 1)}…` : s;
+    if (noted) return short;
+    noted = true;
+    return `${short} (eval output budget used up)`;
+  };
+}
+
 /** Milliseconds as seconds with two decimals ("1.25s"). */
 export const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 
+/**
+ * A plain decimal as a string ("110", "-6.68", "0.50", what toFixed returns). Zero-padded
+ * digits ("00110", "007"), exponents ("1e3"), spaces and signs like "+5" are text (Phase 46).
+ */
+const DECIMAL = /^-?(0|[1-9]\d*)(\.\d+)?$/;
+
 const asNumber = (v: unknown): number | null => {
   if (typeof v === "number" && Number.isFinite(v)) return v;
-  if (typeof v === "string" && v.trim() !== "" && Number.isFinite(Number(v))) return Number(v);
+  if (typeof v === "string" && DECIMAL.test(v)) return Number(v);
   return null;
 };
 

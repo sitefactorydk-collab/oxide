@@ -1429,6 +1429,39 @@ Requested by the user on 2026-12-13, after the v8 Storm Runner chat. The model's
 
 **Built (2026-12-13):** as planned; see PROGRESS.md's Phase 45 section.
 
+### Phase 46 — Playtest eval results in full; digits keep their leading zeros
+Requested by the user on 2026-12-13, after the chat "Fix prop colliders and add planks" (Strata `qwen4-35b-a3b-ud-iq3_xxs`, the game-assets sample skill always included). The model needed to know what a PlayCanvas container asset holds, but every `eval` step's result in `chrome__play`'s timeline is cut to 60 characters (`fmtValue` in `extension/src/watch.ts`): it saw `"data,_model,_assetName,_assets,_defaultMateri…"` again and again. It ran about 25 near-identical playtests to get past the cut, storing results on `window` and reading them back one array item per step (`window.__q[1]`, `window.__q[2]`, …). That turn used 4.8 M input tokens. The 60-character cut is right for `watch` readings (up to 16 per expression, every run) but wrong for an `eval` step, whose result is read once and is often the whole point of the step.
+
+Also fixed here, found in the v9 chat (Phase 45) and noted in PROGRESS.md: watched text made of digits loses its leading zeros (`"00110"` reads as `110`), because `asNumber` turns any numeric-looking string into a number.
+
+**Clean-room:** Oxide's own feature and wording.
+
+**Tasks (extension 0.1.9):**
+- **Eval results (`extension/src/play.ts`, `extension/src/watch.ts`):**
+  - A new `fmtResult(v)` for the results of `eval` steps (setup and timed): JSON as now, up to **1,500 characters**; past that, cut with `… (N more characters; return only what you need)`.
+  - The whole run keeps a budget for eval results of **6,000 characters**; once spent, later results use the short form (60 characters) with `(eval output budget used up)` once.
+  - `fmtValue` (60 characters) stays for `watch` readings, `until`'s last value and the sudden-change notes.
+  - Strings print without JSON escaping when they hold no line breaks, so the model reads `data,_model,…` and not `\"data,_model…\"`.
+- **Digits in watched text (`extension/src/watch.ts`):** `asNumber` treats a string as a number only when `String(Number(s)) === s.trim()` (so `"00110"`, `"1e3"` and `" 5"` stay text and are listed as changes); numbers themselves are unchanged.
+- **Wording:** `chrome__play`'s description, the system prompt's playtest paragraph and the sample playtest skill say: an `eval` step's result comes back in full up to 1,500 characters; return the values you need from the step itself (`JSON.stringify({…})`) instead of storing them on `window` and reading them back in pieces.
+- **Docs:** `extension/README.md` (the limits), PROGRESS.
+
+**Tests:**
+- **Vitest** (`src/features/tools/watchSummary.test.ts` on `extension/src/watch.ts`, and the play formatting):
+  - a 900-character eval result comes back whole;
+  - a 3,000-character result is cut at 1,500 with the "more characters" note;
+  - five 1,500-character results: the first four fill the 6,000 budget, the fifth is short with the budget note (once);
+  - `watch` readings are still cut at 60;
+  - a plain string result has no JSON quotes; an object is JSON;
+  - `"00110"` watched over a run is listed as text changes with its zeros; `"110"` and `110` still count as numbers.
+- **Real Chrome** (ignored test in `crates/oxide-bridge/tests/real_chrome.rs`): an `eval` step returning `Object.keys` of a 40-key object shows all 40 keys in the timeline.
+- **Rust:** the description and prompt wording.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.9).
+2. In a new chat with `C:\AI Apps\ThreeJS` shared, ask: "In Storm Runner, list the keys of the container asset that loads barrel.glb and the size of each of its mesh instances." The model gets the answer in one or two `chrome__play` calls, not dozens, and doesn't read `window.__…` in pieces.
+3. A watch on a zero-padded text value (e.g. a timer shown as `"007"`) shows its zeros.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

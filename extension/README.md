@@ -89,6 +89,10 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   for the length of the call, so Chrome shows its "started debugging this browser" bar meanwhile.
   Closing that bar ends the call. It only runs on local pages, at most 300 steps and 20 seconds a
   call (an `until` counts its timeout). If the tab's DevTools are open, Chrome may refuse it.
+- An `eval` step's result comes back in full up to 1,500 characters (longer ones are cut, with
+  how many characters were left out), 6,000 characters per call in all; after that, results are
+  cut to 60 characters. `watch` readings and `until`'s last value are cut to 60 characters.
+  Watched text made of digits keeps its leading zeros (`"007"` is text, not 7; from 0.1.9).
 - `watch` and `until` expressions must only read: ones that look like changes (assignments,
   `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).
