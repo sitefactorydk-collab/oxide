@@ -11,6 +11,7 @@ import {
   fmtValue,
   oneLine,
   pagePoint,
+  selectorProbe,
   suddenChanges,
   summarizeWatch,
   unknownStepMessage,
@@ -294,5 +295,14 @@ describe("mouse steps at an expression's point (Phase 46c)", () => {
     expect(pagePoint([452, 625], 1.5, view)).toContain("outside the visible page (1280×529");
     expect(pagePoint("nope", 1.5, view)).toContain("must return [x, y] or {x, y}");
     expect(pagePoint({ x: 1 }, 1.5, view)).toContain("must return");
+  });
+});
+
+describe("mouse steps at a CSS selector (Phase 46e)", () => {
+  it("builds page code that parses, with the selector quoted safely", () => {
+    const sel = `#inv-grid .inv-item[data-index="2"]`;
+    const code = selectorProbe(sel);
+    expect(() => new Function(`return ${code};`)).not.toThrow();
+    expect(code).toContain(JSON.stringify(sel));
   });
 });

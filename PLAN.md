@@ -1492,6 +1492,13 @@ Requested by the user on 2026-12-14, after Emberfall M8: the first reply stopped
 
 **Exit (manual, on Windows):** a long agentic chat (an Emberfall milestone on Strata) no longer stops on a thinking-only turn; `dev.log` shows "the model's turn ended with only thinking; nudged to go on" where it happens.
 
+### Phase 46e — Mouse steps at CSS selectors; no read-only rule for them
+Requested by the user on 2026-12-14, after Emberfall M9 (loot and inventory): to click an inventory cell the model tried a CSS selector (`{"click": "#inv-grid .inv-item[data-index=\"2\"]"}`) and a small function with a local `const`; Oxide refused both with watch's read-only message, so it stored points on `window` first. (Its other trouble, a `click` event that never came, was the game rebuilding the grid every frame.)
+
+**Tasks (extension 0.1.12):** a mouse step's text is tried first as a CSS selector (the middle of the element it matches, named in the timeline), then as JavaScript; it runs once before the step, so watch's read-only rule doesn't apply. A selector matching an element with no size, or nothing (and not JavaScript either), skips the step with why. Wording in `chrome__play`'s description, the system prompt, the playtest skill and the extension README.
+
+**Exit (manual, on Windows):** reload the extension (0.1.12); in Emberfall M10, an inventory cell is clicked with `{"click": "#inv-grid .inv-item[data-index='0']"}` and equips the item.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

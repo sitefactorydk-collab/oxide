@@ -97,8 +97,9 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   games that read the mouse button once a frame see it. A run of only `eval` steps takes no
   frames unless `frames.max` asks for them.
 - Mouse steps (`move`, `click`, `mouse_down`, `mouse_up`, `wheel`) take `[x, y]` in screenshot
-  pixels, or (from 0.1.11) a read-only expression returning the point in page pixels, read just
-  before the step and converted by the extension; a point off the page skips the step.
+  pixels, or (from 0.1.11) an expression returning the point in page pixels, or (from 0.1.12) a
+  CSS selector (the element's middle), read just before the step and converted by the
+  extension; a point off the page, or a selector that matches nothing shown, skips the step.
 - `watch` and `until` expressions must only read: ones that look like changes (assignments,
   `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).

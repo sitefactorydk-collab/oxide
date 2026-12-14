@@ -210,11 +210,12 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              {\"wheel\": [x, y], \"dy\": 300}; {\"type\": \"text\"} types real keys (never code: \
              use eval); {\"frame\": true} takes an extra frame. Keys: KeyW, w, Space, ArrowUp, \
              Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot. \
-             Instead of [x, y], move, click, mouse_down, mouse_up and wheel take a read-only \
-             JavaScript expression that returns the point in page pixels ([x, y] or {x, y}, \
-             as getBoundingClientRect or a 3D projection gives), read just before the step: \
-             {\"click\": \"game.debug.screen(5, 3)\"}. Use it to click things in a moving scene; \
-             Oxide converts the pixels. watch \
+             Instead of [x, y], move, click, mouse_down, mouse_up and wheel take a CSS \
+             selector (the middle of the element it matches: {\"click\": \"#inventory .slot\"}) \
+             or a JavaScript expression that returns the point in page pixels ([x, y] or \
+             {x, y}, as getBoundingClientRect or a 3D projection gives: \
+             {\"click\": \"game.debug.screen(5, 3)\"}), read just before the step. Use them to \
+             click things in a moving scene or a page; Oxide converts the pixels. watch \
              takes read-only JavaScript expressions (e.g. \"player.getPosition().y\", \"score\") \
              read every watch_every_ms (default 100); the result gives start, end, min and max \
              with times for numbers and each change for other values, and names sudden changes \
@@ -431,6 +432,11 @@ mod tests {
         assert!(
             play.description
                 .contains("returns the point in page pixels")
+        );
+        // Phase 46e: and CSS selectors.
+        assert!(
+            play.description
+                .contains("the middle of the element it matches")
         );
     }
 

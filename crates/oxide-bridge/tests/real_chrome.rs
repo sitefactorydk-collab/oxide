@@ -959,6 +959,53 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
         assert!((got - want).abs() <= 1.0, "{got} vs {want}: {t}");
     }
 
+    // Phase 46e: a click at a CSS selector lands in the element's middle and names it; an
+    // expression with its own local names isn't refused; a name of a page value still works;
+    // a selector that matches nothing (and isn't JavaScript) is skipped with why.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"eval": "window.__at2 = []; addEventListener('pointerdown', e => window.__at2.push([e.clientX, e.clientY]), true); window.__p = [15, 15]; 'ok'"},
+                {"click": "#c"},
+                {"click": "(() => { const r = document.getElementById('c').getBoundingClientRect(); return [r.left + 5, r.top + 5]; })()"},
+                {"click": "window.__p"},
+                {"click": "#nothing-here"},
+                {"eval": "(r => JSON.stringify({got: window.__at2, mid: [r.left + r.width / 2, r.top + r.height / 2], corner: [r.left + 5, r.top + 5]}))(document.getElementById('c').getBoundingClientRect())"}
+            ],
+            "frames": {"max": 0}
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("(canvas#c)"), "{t}");
+    assert!(
+        t.contains("skipped: no element matches it as a CSS selector"),
+        "{t}"
+    );
+    let json_part = t
+        .rsplit("→ ")
+        .next()
+        .and_then(|v| v.lines().next())
+        .expect("the last eval");
+    let v: Value = serde_json::from_str(json_part).expect("json");
+    assert_eq!(
+        v["got"].as_array().map(Vec::len),
+        Some(3),
+        "three clicks landed: {t}"
+    );
+    for (i, want) in [(0, "mid"), (1, "corner")] {
+        for k in 0..2 {
+            let got = v["got"][i][k].as_f64().expect("got");
+            let w = v[want][k].as_f64().expect("want");
+            assert!((got - w).abs() <= 1.0, "{want}: {got} vs {w}: {t}");
+        }
+    }
+    assert_eq!(v["got"][2], json!([15, 15]), "{t}");
+
     // An expression that fails until a later step creates its value is read again, and the
     // summary says when it failed.
     let r = call(

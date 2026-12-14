@@ -13,6 +13,7 @@ import {
   fmtValue,
   oneLine,
   pagePoint,
+  selectorProbe,
   secs,
   summarizeWatch,
   unknownStepMessage,
@@ -295,20 +296,23 @@ function point(v: unknown, what: string): Point {
   throw new Error(`${what} needs [x, y] in screenshot pixels.`);
 }
 
-/** A mouse step's place: [x, y] in screenshot pixels, or a read-only expression (Phase 46c). */
+/**
+ * A mouse step's place: [x, y] in screenshot pixels, or text: a CSS selector (the element's
+ * middle) or a JavaScript expression returning the point in page pixels (Phases 46c, 46e). The
+ * text runs once, just before the step, like an eval step, so it isn't held to watch's
+ * read-only rule.
+ */
 function where(v: unknown, what: string): Where {
   if (typeof v === "string") {
     const expr = v.trim();
-    if (!expr) throw new Error(`${what} needs [x, y] or an expression.`);
-    const bad = readOnlyProblem(expr);
-    if (bad) throw new Error(bad);
+    if (!expr) throw new Error(`${what} needs [x, y], a CSS selector or an expression.`);
     return { expr: expr.slice(0, 2_000) };
   }
   try {
     return point(v, what);
   } catch {
     throw new Error(
-      `${what} needs [x, y] in screenshot pixels, or a JavaScript expression that returns the point in page pixels.`,
+      `${what} needs [x, y] in screenshot pixels, a CSS selector, or a JavaScript expression that returns the point in page pixels.`,
     );
   }
 }
@@ -832,17 +836,39 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       if ("at" in s) {
         if (Array.isArray(s.at)) at = s.at;
         else {
-          const r = await evaluate(s.at.expr, 250);
-          const found =
-            r.error !== undefined
-              ? `the expression failed: ${r.error}`
-              : pagePoint(r.value, dpr, cssView);
+          // A CSS selector first (the element's middle), then the text as JavaScript.
+          const text = s.at.expr;
+          const probe = await evaluate(selectorProbe(text), 250);
+          const hit = probe.value as {
+            x?: number;
+            y?: number;
+            hidden?: boolean;
+            el?: string;
+          } | null;
+          let found: Point | string;
+          let label = "";
+          if (hit && typeof hit === "object" && !hit.hidden) {
+            found = pagePoint(hit, dpr, cssView);
+            label = ` (${hit.el ?? "element"})`;
+          } else {
+            const r = await evaluate(text, 250);
+            const js =
+              r.error !== undefined
+                ? `the expression failed: ${r.error}`
+                : pagePoint(r.value, dpr, cssView);
+            found =
+              typeof js === "string" && hit && typeof hit === "object" && hit.hidden
+                ? `the element ${hit.el ?? ""} matches but isn't shown (no size)`
+                : typeof js === "string" && probe.value === "none" && r.error !== undefined
+                  ? `no element matches it as a CSS selector, and as JavaScript ${js.replace("the expression ", "it ")}`
+                  : js;
+          }
           if (typeof found === "string") {
             note(`skipped: ${found}`);
             continue;
           }
           at = found;
-          note(`at ${at.join(",")}`);
+          note(`at ${at.join(",")}${label}`);
         }
       }
       switch (s.kind) {

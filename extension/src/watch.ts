@@ -132,6 +132,25 @@ export function pagePoint(
   return [Math.round(x * dpr), Math.round(y * dpr)];
 }
 
+/**
+ * Page code that finds the element a CSS selector matches (Phase 46e) and returns the middle of
+ * it in page pixels with a short label (`{x, y, el}`), `{hidden, el}` when it has no size,
+ * `"none"` when nothing matches, or `"bad"` when the text isn't a selector (`null` and
+ * `undefined` don't survive the trip back from the page).
+ */
+export function selectorProbe(selector: string): string {
+  return `(() => {
+  let el;
+  try { el = document.querySelector(${JSON.stringify(selector)}); } catch { return "bad"; }
+  if (!el) return "none";
+  const cls = typeof el.className === "string" && el.className.trim() ? "." + el.className.trim().split(/\\s+/).join(".") : "";
+  const label = el.tagName.toLowerCase() + (el.id ? "#" + el.id : "") + cls;
+  const r = el.getBoundingClientRect();
+  if (r.width === 0 || r.height === 0) return { hidden: true, el: label };
+  return { x: r.left + r.width / 2, y: r.top + r.height / 2, el: label };
+})()`;
+}
+
 /** Milliseconds as seconds with two decimals ("1.25s"). */
 export const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 

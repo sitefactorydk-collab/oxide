@@ -515,8 +515,8 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              (chrome__navigate to the same address) before you test again: the open page still \
              runs the old code. To click something in a 3D scene or on a moving page, give \
              the click step an expression that returns its point in page pixels (a helper in \
-             the game, or getBoundingClientRect) instead of working out screenshot pixels \
-             yourself. A playtest: open \
+             the game) or a CSS selector for an element instead of working out screenshot \
+             pixels yourself. A playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
              verified only when a watched number or a frame from this playtest shows it; mark \

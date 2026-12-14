@@ -29,7 +29,8 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
    - **Clicking a thing on the page:** don't work out screenshot pixels yourself. Give the step
      an expression that returns its point in page pixels, read just before the click:
      `{"click": "game.debug.screen(enemy.pos.x, enemy.pos.z)"}` (a helper the game provides
-     that projects a world point to the screen), or `getBoundingClientRect()` for an element.
+     that projects a world point to the screen), or a CSS selector for an element:
+     `{"click": "#inventory .slot[data-index='0']"}`.
    - **Cost:** while you tune moves use `"frames": {"max": 0}` (numbers only). Ask for frames
      when you need to see the page.
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the
