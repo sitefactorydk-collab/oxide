@@ -119,6 +119,13 @@ fn continue_nudge(list: &oxide_core::TaskList) -> Option<String> {
         open.join("\n")
     ))
 }
+/// How many times one reply is nudged when the model's turn ends with only thinking (Phase 46d).
+const SILENT_NUDGES: u32 = 2;
+/// The nudge for a turn that ended with only thinking: no text and no tool call.
+const SILENT_NUDGE: &str = "[Note from Oxide] Your last turn ended with only thinking: no \
+answer for the user and no tool call, so nothing happened. Go on now: make the tool call you \
+were working towards, or write your answer. If you are blocked or need the user, say so.";
+
 /// How a reply ends when the model keeps repeating itself.
 const REPEAT_FAILURE: &str = "The model got stuck repeating the same words, so Oxide stopped \
 it. Try again, or use a stronger model for this task.";
@@ -348,6 +355,8 @@ struct ContextState {
     nudge: Option<String>,
     /// The reply was already nudged to carry on with its unfinished task list (Phase 34).
     continued: bool,
+    /// How often the reply was nudged after a turn with only thinking (Phase 46d).
+    silent_nudges: u32,
 }
 
 impl ContextState {
@@ -1869,6 +1878,7 @@ impl ChatService {
             repeats: 0,
             nudge: None,
             continued: false,
+            silent_nudges: 0,
         };
         let max_steps = setup.max_steps;
         let mut steps = 0u32;
@@ -2005,6 +2015,23 @@ impl ChatService {
                 }
                 Outcome::Finished(StopReason::ToolUse) => {
                     return Ok(Outcome::Finished(StopReason::EndTurn));
+                }
+                // The model's turn ended with only thinking: no answer and no tool call (Phase
+                // 46d: Strata models stalled mid-task this way, and the task-list nudge below
+                // fires only once). Up to SILENT_NUDGES times per reply, tell it so.
+                Outcome::Finished(StopReason::EndTurn)
+                    if ctx.silent_nudges < SILENT_NUDGES
+                        && steps < max_steps
+                        && reply.last_step_said_nothing()
+                        && !lock(&self.pending_notes).contains_key(cid) =>
+                {
+                    ctx.silent_nudges += 1;
+                    tracing::info!(
+                        conversation = %cid, nudge = ctx.silent_nudges,
+                        "the model's turn ended with only thinking; nudged to go on"
+                    );
+                    steps += 1;
+                    ctx.nudge = Some(SILENT_NUDGE.to_owned());
                 }
                 // The model ended while its own task list still has open steps, without
                 // asking anything ("Let me check …, then write the files."): once per reply,
@@ -4517,6 +4544,9 @@ struct ReplyBuilder {
     step_starts: Vec<usize>,
     /// (block index, length) of the text last checked for repetition.
     repeat_checked: (usize, usize),
+    /// Whether the current step has had text or a tool call (Phase 46d). Its text can go on in
+    /// the previous step's text block, so the blocks alone don't tell.
+    step_spoke: bool,
 }
 
 fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
@@ -4541,6 +4571,12 @@ impl ReplyBuilder {
 
     /// Whether the reply's last words are a question to the user (then it isn't nudged to go
     /// on with its task list).
+    /// Whether the last model step gave nothing to the user: no text and no tool call (only
+    /// thinking, or nothing at all).
+    fn last_step_said_nothing(&self) -> bool {
+        !self.step_spoke
+    }
+
     fn ends_with_question(&self) -> bool {
         let pending = self.pending_text.trim();
         let last = if pending.is_empty() {
@@ -4592,6 +4628,7 @@ impl ReplyBuilder {
 
     fn begin_step(&mut self) {
         self.end_thinking();
+        self.step_spoke = false;
         self.usage_done = add_usage(self.usage_done, self.usage_step.take());
         if self.step_starts.last() != Some(&self.blocks.len()) {
             self.step_starts.push(self.blocks.len());
@@ -4638,6 +4675,9 @@ impl ReplyBuilder {
             }
             ChatEvent::TextDelta(t) => {
                 self.end_thinking();
+                if !t.trim().is_empty() {
+                    self.step_spoke = true;
+                }
                 match self.blocks.last_mut() {
                     Some(ContentBlock::Text { text }) => text.push_str(&t),
                     _ => self.blocks.push(ContentBlock::text(t.clone())),
@@ -4647,6 +4687,7 @@ impl ReplyBuilder {
             }
             ChatEvent::ToolUseStart { id, name } => {
                 self.end_thinking();
+                self.step_spoke = true;
                 self.blocks.push(ContentBlock::ToolUse {
                     id: id.clone(),
                     name: name.clone(),
@@ -4658,6 +4699,7 @@ impl ReplyBuilder {
             }
             ChatEvent::ServerToolStart { id, name } => {
                 self.end_thinking();
+                self.step_spoke = true;
                 self.blocks.push(ContentBlock::ServerToolUse {
                     id: id.clone(),
                     name: name.clone(),
@@ -6185,6 +6227,64 @@ pub(crate) mod tests {
         let text = plain_text(&m.content);
         assert!(text.contains("write the files") && text.contains("Still checking."));
         assert_eq!(m.stop_reason, Some(StopReason::EndTurn));
+    }
+
+    fn only_thinking(t: &str) -> Vec<Step> {
+        turn(
+            vec![ev(ChatEvent::ThinkingDelta(t.into()))],
+            StopReason::EndTurn,
+        )
+    }
+
+    /// Phase 46d: a turn with only thinking is nudged (up to twice per reply), with or without
+    /// a task list.
+    #[tokio::test]
+    async fn a_turn_with_only_thinking_is_nudged_to_go_on() {
+        let f = note_fixture(
+            vec![
+                only_thinking("The fireball exploded near the hero, so maybe the spawn point…"),
+                turn(vec![text("Fixed and tested.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        let m = run_to_end(&f).await;
+        let reqs = f.fake.requests();
+        assert_eq!(reqs.len(), 2);
+        let said = plain_text(&reqs[1].messages.last().expect("a message").content);
+        assert!(said.contains("ended with only thinking"), "{said}");
+        assert_eq!(text_blocks(&m.content), "Fixed and tested.");
+
+        // Twice at most: a third silent turn ends the reply.
+        let f = note_fixture(
+            vec![only_thinking("a"), only_thinking("b"), only_thinking("c")],
+            None,
+        )
+        .await;
+        run_to_end(&f).await;
+        assert_eq!(f.fake.requests().len(), 3);
+
+        // Then the task list's own nudge still comes once.
+        let f = note_fixture(
+            vec![
+                only_thinking("a"),
+                only_thinking("b"),
+                only_thinking("c"),
+                turn(vec![text("Done.")], StopReason::EndTurn),
+            ],
+            None,
+        )
+        .await;
+        set_tasks(&f, &[("Write it", TaskStatus::Pending)]).await;
+        let m = run_to_end(&f).await;
+        let reqs = f.fake.requests();
+        assert_eq!(reqs.len(), 4);
+        let said = plain_text(&reqs[3].messages.last().expect("a message").content);
+        assert!(
+            said.contains("task list still has unfinished steps"),
+            "{said}"
+        );
+        assert_eq!(text_blocks(&m.content), "Done.");
     }
 
     #[tokio::test]

@@ -1485,6 +1485,13 @@ Requested by the user on 2026-12-14, after Emberfall M6 (combat): the model spen
 
 **Exit (manual, on Windows):** reload the extension (0.1.11); Emberfall M6b: a real click on an enemy through `{"click": "game.debug.screen(...)"}` makes the hero attack it, in a few playtests.
 
+### Phase 46d — Nudge a turn that ended with only thinking
+Requested by the user on 2026-12-14, after Emberfall M8: the first reply stopped mid-task and the user had to write "continue". Oxide's log: the model's turn ended with about 5,000 characters of thinking and no text or tool call; the Phase 34 task-list nudge fired once (`done=0 all=9`), and the next turn ended the same way, which ended the reply. The same stall was seen with Swift 1.5 on 2026-12-10.
+
+**Tasks:** a model turn that ends (`EndTurn`) with no text and no tool call (only thinking, or nothing) is nudged to go on, up to twice per reply, independently of the task-list nudge (which still comes once after). Not when a note from the user is waiting, or at the step limit.
+
+**Exit (manual, on Windows):** a long agentic chat (an Emberfall milestone on Strata) no longer stops on a thinking-only turn; `dev.log` shows "the model's turn ended with only thinking; nudged to go on" where it happens.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)
