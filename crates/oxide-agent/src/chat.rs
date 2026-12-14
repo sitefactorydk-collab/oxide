@@ -3605,7 +3605,7 @@ impl ChatService {
                 };
                 // The hints for refused browser calls (Phase 44: they used to be added only to
                 // calls that failed before running).
-                let mut out = self.with_result_hints(Some(&r.entry), &r.input, out);
+                let mut out = self.with_result_hints(Some(&r.entry), &r.input, out).await;
                 // No single result may take more than its share of the context window.
                 fit_output(&mut out, cap);
                 self.report(cid, reply_id, &r.call, Some(&r.entry), &r.input, &out)
@@ -4037,8 +4037,9 @@ impl ChatService {
 
     /// The hints a failed browser call gets: a `file://` address (Phase 38), an old preview
     /// address (Phase 42) and an extension too old for `play` (Phase 39). Used for every result,
-    /// the calls that ran included (Phase 44).
-    fn with_result_hints(
+    /// the calls that ran included (Phase 44). Since Phase 46b also: a page whose files changed
+    /// since it loaded them, and a shell command that is one of the model's tools.
+    async fn with_result_hints(
         &self,
         entry: Option<&ToolEntry>,
         input: &Value,
@@ -4046,6 +4047,9 @@ impl ChatService {
     ) -> ToolOutput {
         let out = crate::preview::with_file_url_hint(entry, input, out);
         let out = crate::preview::with_stale_preview_hint(entry, input, self.tools.previews(), out);
+        let out =
+            crate::preview::with_stale_code_hint(entry, input, self.tools.previews(), out).await;
+        let out = crate::tools::shell::with_tool_name_hint(entry, input, out);
         chrome_tools::with_old_extension_hint(entry, out)
     }
 
@@ -4060,7 +4064,7 @@ impl ChatService {
         out: ToolOutput,
         reply: &mut ReplyBuilder,
     ) {
-        let out = self.with_result_hints(entry, input, out);
+        let out = self.with_result_hints(entry, input, out).await;
         self.report(cid, reply_id, call, entry, input, &out).await;
         reply.push_result(&call.id, out);
     }

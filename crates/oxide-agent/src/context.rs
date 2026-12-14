@@ -511,7 +511,9 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              result comes back in full up to 1,500 characters: to inspect something (an \
              object's keys, a list of sizes), return what you need from that step \
              (JSON.stringify({…})) instead of storing it on window and reading it back in \
-             pieces over many playtests. A playtest: open \
+             pieces over many playtests. After you change the page's files, reload it \
+             (chrome__navigate to the same address) before you test again: the open page still \
+             runs the old code. A playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
              verified only when a watched number or a frame from this playtest shows it; mark \
@@ -1281,6 +1283,7 @@ mod tests {
         assert!(with(true).contains("a bounce or a hit; check"));
         assert!(with(true).contains("in full up to 1,500 characters"));
         assert!(with(true).contains("instead of storing it on window"));
+        assert!(with(true).contains("reload it (chrome__navigate to the same address)"));
         assert!(!with(false).contains("chrome__play"));
     }
 

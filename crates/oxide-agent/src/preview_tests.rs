@@ -472,3 +472,124 @@ async fn an_old_preview_address_gets_the_stale_hint() {
         ToolOutput::error("x")
     )));
 }
+
+/// Phase 46b: a page whose files changed after it loaded them gets told to reload, and a new
+/// load of the page clears that.
+#[tokio::test]
+async fn a_page_whose_files_changed_gets_the_reload_hint() {
+    use crate::tools::{ToolEntry, ToolKind, ToolOutput};
+    let dir = tempfile::tempdir().expect("tempdir");
+    std::fs::write(
+        dir.path().join("index.html"),
+        "<script type=module src=src/main.js></script>",
+    )
+    .expect("writes");
+    std::fs::create_dir(dir.path().join("src")).expect("mkdir");
+    std::fs::write(dir.path().join("src/main.js"), "export const v = 1;").expect("writes");
+    std::fs::write(dir.path().join("other.js"), "1").expect("writes");
+    let previews = Previews::default();
+    let mount = previews.mount("chat", dir.path()).await.expect("mounts");
+    let port = previews.port().await.expect("port");
+    let token = path_of(&mount.base_url)
+        .trim_start_matches("/p/")
+        .trim_end_matches('/')
+        .to_owned();
+
+    // The page loads its HTML (through the folder address) and its module.
+    assert_eq!(get(port, &path_of(&mount.base_url)).await.status, 200);
+    assert_eq!(
+        get(port, &path_of(&mount.url_of("src/main.js")))
+            .await
+            .status,
+        200
+    );
+    assert!(previews.changed_since_loaded(&token).is_empty());
+
+    // The module changes; a file the page never loaded changes too (not named).
+    let later = std::time::SystemTime::now() + Duration::from_secs(5);
+    for f in ["src/main.js", "other.js"] {
+        std::fs::File::options()
+            .write(true)
+            .open(dir.path().join(f))
+            .expect("opens")
+            .set_modified(later)
+            .expect("sets the time");
+    }
+    assert_eq!(previews.changed_since_loaded(&token), vec!["src/main.js"]);
+
+    let entry = |tool: &str| ToolEntry {
+        api_name: format!("chrome__{tool}"),
+        kind: ToolKind::Chrome { tool: tool.into() },
+        title: None,
+        description: String::new(),
+        schema: serde_json::json!({}),
+        read_only: false,
+        destructive: false,
+    };
+    let played = || ToolOutput {
+        content: vec![oxide_core::ContentBlock::text(format!(
+            "Played 3 steps on “Game” ({}index.html) in 1.00s.",
+            mount.base_url
+        ))],
+        is_error: false,
+        duration_ms: 0,
+    };
+    let hint = |out: &ToolOutput| {
+        out.content.iter().find_map(|b| match b {
+            oxide_core::ContentBlock::Text { text, .. } if text.starts_with("These files") => {
+                Some(text.clone())
+            }
+            _ => None,
+        })
+    };
+    let none = serde_json::json!({});
+    let out = with_stale_code_hint(Some(&entry("play")), &none, &previews, played()).await;
+    let text = hint(&out).expect("the reload hint");
+    assert!(
+        text.contains("src/main.js") && !text.contains("other.js"),
+        "{text}"
+    );
+    assert!(text.contains("reload it (chrome__navigate"), "{text}");
+
+    // Not for navigate (it loads the page again), other tools, or results without the address.
+    let out = with_stale_code_hint(Some(&entry("navigate")), &none, &previews, played()).await;
+    assert!(hint(&out).is_none());
+    let web = ToolEntry {
+        kind: ToolKind::Builtin(crate::tools::Builtin::WebFetch),
+        ..entry("x")
+    };
+    assert!(hint(&with_stale_code_hint(Some(&web), &none, &previews, played()).await).is_none());
+    let bare = ToolOutput {
+        content: vec![oxide_core::ContentBlock::text("Clicked.")],
+        is_error: false,
+        duration_ms: 0,
+    };
+    assert!(
+        hint(&with_stale_code_hint(Some(&entry("click")), &none, &previews, bare).await).is_none()
+    );
+
+    // Reloading the page (its HTML, then its module) clears it.
+    assert_eq!(
+        get(port, &path_of(&mount.url_of("index.html")))
+            .await
+            .status,
+        200
+    );
+    assert!(previews.changed_since_loaded(&token).is_empty());
+    assert_eq!(
+        get(port, &path_of(&mount.url_of("src/main.js")))
+            .await
+            .status,
+        200
+    );
+    let out = with_stale_code_hint(Some(&entry("play")), &none, &previews, played()).await;
+    assert!(hint(&out).is_none());
+
+    // Many changed files are named up to eight.
+    let many: Vec<String> = (0..10).map(|i| format!("f{i}.js")).collect();
+    let text = stale_code_hint(&many);
+    assert!(
+        text.contains("f7.js and 2 more") && !text.contains("f8.js"),
+        "{text}"
+    );
+}

@@ -45,9 +45,12 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
    launch speed is the bounce working.
 8. **Play for real.** Try to reach the goal in several calls, reading the numbers between them.
    Try the edges too: falling off, hitting enemies, restarting.
-9. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
+9. **After changing the game's files, reload the page** (`chrome__navigate` to the same address)
+   before testing again; the open page still runs the old code, and Oxide says so when it
+   notices.
+10. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
    earlier run) and confirm it with a clean run. If the numbers don't show it, it isn't a bug yet.
-10. **Report** only what this playtest showed (mark anything from an earlier one as earlier), in this order:
+11. **Report** only what this playtest showed (mark anything from an earlier one as earlier), in this order:
    - **Works:** each control and mechanic, with the watched numbers or frame that show it.
    - **Broken:** each bug, how to repeat it, what you expected and what happened, with numbers.
    - **Feel:** too fast, floaty, hard, unclear? Be specific (jump height in units, time to cross).

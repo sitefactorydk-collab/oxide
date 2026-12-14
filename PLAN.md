@@ -1462,6 +1462,18 @@ Also fixed here, found in the v9 chat (Phase 45) and noted in PROGRESS.md: watch
 2. In a new chat with `C:\AI Apps\ThreeJS` shared, ask: "In Storm Runner, list the keys of the container asset that loads barrel.glb and the size of each of its mesh instances." The model gets the answer in one or two `chrome__play` calls, not dozens, and doesn't read `window.__…` in pieces.
 3. A watch on a zero-padded text value (e.g. a timer shown as `"007"`) shows its zeros.
 
+### Phase 46b — Playtest fixes from the Emberfall chats
+Requested by the user on 2026-12-13, after the first two Emberfall milestones (M1, M2; Strata `qwen4-35b-a3b-ud-iq3_xxs`) and the barrel check of Phase 46. M2 took 2.2 M input tokens and about 25 playtests, mostly because of the first two items.
+
+**Tasks (extension 0.1.10):**
+- **Real clicks:** a `click` step holds the button 80 ms (`ms` changes it, up to 2 s), with 60 ms between the clicks of a double or triple click. A 10 ms click was missed by games that read the button once a frame. The tool line's duration counts it.
+- **Stale pages:** the preview server notes the files each page loaded and their modification times (an HTML page starts a new load). A Chrome or browser-agent result (not `navigate`) naming a live preview page whose loaded files changed since gets "These files changed after this page loaded them: … reload it before you test again." The system prompt and the playtest skill say the same.
+- **No unasked frames:** a run of only `eval` steps takes no frames unless `frames.max` asks.
+- **Clearer errors:** `watch` / `watch_every_ms` / `frames` put inside `steps` are named as arguments with an example; an eval's "Identifier 'x' has already been declared" says the page already declares x; a failed `run_command` whose first word is one of the model's tools (`open_preview …`, `server__tool`) says to call the tool.
+- **One-line labels:** eval and until code shows on one line in the timeline.
+
+**Exit (manual, on Windows):** reload the extension (0.1.10); run Emberfall M3 or a playtest that clicks: a `click` step moves the hero; after the model edits a game file and plays without reloading, the result carries the reload hint.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

@@ -3,11 +3,16 @@
 // Phase 46.
 import { describe, expect, it } from "vitest";
 import {
+  clickMs,
+  defaultFrameCount,
+  evalError,
   evalResults,
   fmtResult,
   fmtValue,
+  oneLine,
   suddenChanges,
   summarizeWatch,
+  unknownStepMessage,
 } from "../../../extension/src/watch";
 
 const pts = (xs: number[], every = 100) => xs.map((x, i) => ({ t: i * every, x }));
@@ -236,5 +241,44 @@ describe("digits in watched text (Phase 46)", () => {
         ["1e3", " 5"].map((v, i) => ({ t: i * 100, v })),
       ).join("\n"),
     ).toContain('changes: 0.00s "1e3" · 0.10s " 5"');
+  });
+});
+
+describe("play step helpers (Phase 46b)", () => {
+  it("holds a click like a real one, with a pause between repeated clicks", () => {
+    expect(clickMs(1, 80)).toBe(80);
+    expect(clickMs(2, 80)).toBe(220);
+    expect(clickMs(3, 0)).toBe(120);
+  });
+
+  it("takes no frames for a run of only eval steps unless asked", () => {
+    expect(defaultFrameCount(false, true)).toBe(0);
+    expect(defaultFrameCount(true, true)).toBe(0);
+    expect(defaultFrameCount(true, false)).toBe(4);
+    expect(defaultFrameCount(false, false)).toBe(8);
+  });
+
+  it("shows code on one line in the timeline", () => {
+    expect(oneLine("var keys=[];\nvar c=document.querySelector('canvas');")).toBe(
+      "var keys=[]; var c=document.querySelector('canvas');",
+    );
+    const long = oneLine("x".repeat(100));
+    expect(long).toHaveLength(60);
+    expect(long.endsWith("…")).toBe(true);
+  });
+
+  it("says that watch and frames go next to steps", () => {
+    const msg = unknownStepMessage(2, { watch: ["game.time"], watch_every_ms: 200 });
+    expect(msg).toContain("Step 2: watch and watch_every_ms are arguments of play, not a step");
+    expect(msg).toContain('"watch": ["game.time"]');
+    expect(unknownStepMessage(1, { frames: { max: 0 } })).toContain("frames is an argument");
+    expect(unknownStepMessage(3, { jump: true })).toContain("Step 3: unknown step");
+  });
+
+  it("explains a name the page already declares", () => {
+    const e = evalError("SyntaxError: Identifier 'app' has already been declared");
+    expect(e).toContain("the page itself already declares app");
+    expect(e).toContain("var is not");
+    expect(evalError("TypeError: x is not a function")).toBe("TypeError: x is not a function");
   });
 });

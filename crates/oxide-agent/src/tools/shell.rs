@@ -549,6 +549,65 @@ fn format_result(
 }
 
 /// The tool as models see it.
+/// Names of Oxide's own tools a model may mistake for commands (Phase 46b).
+const TOOL_NAMES: &[&str] = &[
+    oxide_core::workspace::OPEN_PREVIEW,
+    oxide_core::workspace::LIST_DIR,
+    oxide_core::workspace::READ_FILE,
+    oxide_core::workspace::WRITE_FILE,
+    oxide_core::workspace::EDIT_FILE,
+    oxide_core::workspace::SEARCH_FILES,
+    oxide_core::workspace::MOVE_FILE,
+    oxide_core::workspace::DELETE_FILE,
+    oxide_core::workspace::TASK_LIST,
+    oxide_core::RUN_PYTHON,
+    "web_search",
+    "web_fetch",
+    "load_skill",
+];
+
+/// The tool a command names as its first word (`open_preview index.html`, `chrome__play …`),
+/// if it is one of Oxide's tools or a connector's (`server__tool`) rather than a program.
+pub fn tool_named_in(command: &str) -> Option<String> {
+    let first = command
+        .trim_start()
+        .trim_start_matches(['&', '.'])
+        .split_whitespace()
+        .next()?
+        .trim_matches(['\'', '"']);
+    let connector = first.split_once("__").is_some_and(|(a, b)| {
+        !a.is_empty()
+            && !b.is_empty()
+            && first
+                .chars()
+                .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_')
+    });
+    (TOOL_NAMES.contains(&first) || connector).then(|| first.to_owned())
+}
+
+/// A failed shell command whose first word is one of the model's tools gets told to call the
+/// tool directly (Phase 46b: `open_preview index.html` was run in PowerShell).
+pub(crate) fn with_tool_name_hint(
+    entry: Option<&ToolEntry>,
+    input: &Value,
+    mut out: super::ToolOutput,
+) -> super::ToolOutput {
+    if !out.is_error || entry.map(|e| &e.kind) != Some(&ToolKind::Builtin(Builtin::RunCommand)) {
+        return out;
+    }
+    if let Some(name) = input
+        .get("command")
+        .and_then(Value::as_str)
+        .and_then(tool_named_in)
+    {
+        out.content.push(oxide_core::ContentBlock::text(format!(
+            "{name} is one of your tools, not a program: call the {name} tool directly instead \
+             of running it with {RUN_COMMAND}."
+        )));
+    }
+    out
+}
+
 pub fn shell_entry(shell: &Shell) -> ToolEntry {
     ToolEntry {
         api_name: RUN_COMMAND.into(),
@@ -963,5 +1022,74 @@ At line:1 char:1\r\n\
         );
         assert_eq!(text(&out), "9828\nChecking system requirements...OK");
         assert_eq!(drop_remote_exception_lines(b"plain"), b"plain".to_vec());
+    }
+}
+
+/// Phase 46b: a model that runs one of its tools as a command is told to call it.
+#[cfg(test)]
+mod tool_name_tests {
+    use super::*;
+
+    #[test]
+    fn tool_names_as_commands() {
+        assert_eq!(
+            tool_named_in("open_preview index.html").as_deref(),
+            Some("open_preview")
+        );
+        assert_eq!(
+            tool_named_in("  & chrome__play '{}'").as_deref(),
+            Some("chrome__play")
+        );
+        assert_eq!(
+            tool_named_in("blender__look").as_deref(),
+            Some("blender__look")
+        );
+        for cmd in [
+            "npm run dev",
+            "python -m http.server",
+            "dir",
+            "__init__",
+            "Get__Thing x",
+            "",
+        ] {
+            assert_eq!(tool_named_in(cmd), None, "{cmd}");
+        }
+
+        let entry = |b: Builtin| ToolEntry {
+            api_name: b.name().into(),
+            kind: ToolKind::Builtin(b),
+            title: None,
+            description: String::new(),
+            schema: json!({}),
+            read_only: false,
+            destructive: false,
+        };
+        let failed = || {
+            super::super::ToolOutput::error(
+                "open_preview : The term 'open_preview' is not recognized",
+            )
+        };
+        let hinted = |o: &super::super::ToolOutput| {
+            o.content.iter().any(|b| {
+                matches!(b, oxide_core::ContentBlock::Text { text, .. }
+                    if text.contains("call the open_preview tool directly"))
+            })
+        };
+        let input = json!({"command": "open_preview index.html"});
+        let shell = entry(Builtin::RunCommand);
+        assert!(hinted(&with_tool_name_hint(Some(&shell), &input, failed())));
+        // Not when it worked, or for other tools.
+        let ok = super::super::ToolOutput {
+            content: vec![oxide_core::ContentBlock::text("ok")],
+            is_error: false,
+            duration_ms: 0,
+        };
+        assert!(!hinted(&with_tool_name_hint(Some(&shell), &input, ok)));
+        let python = entry(Builtin::RunPython);
+        assert!(!hinted(&with_tool_name_hint(
+            Some(&python),
+            &input,
+            failed()
+        )));
     }
 }

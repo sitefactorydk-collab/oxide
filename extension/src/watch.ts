@@ -66,6 +66,51 @@ export function evalResults(budget = EVAL_BUDGET, max = EVAL_RESULT_MAX): (v: un
   };
 }
 
+// ---- Play step helpers (Phase 46b) --------------------------------------------------------------
+
+/** How long a click holds the button by default: a real click lasts about this long. */
+export const CLICK_HOLD_MS = 80;
+/** The pause between the clicks of a double or triple click. */
+export const CLICK_GAP_MS = 60;
+
+/** How long a click step takes: each click held `hold` ms, with a gap between clicks. */
+export const clickMs = (count: number, hold: number) =>
+  count * hold + Math.max(0, count - 1) * CLICK_GAP_MS;
+
+/** Code or an expression on one line for the timeline, cut to `max` characters. */
+export function oneLine(code: string, max = 60): string {
+  const s = code.replace(/\s+/g, " ").trim();
+  return s.length > max ? `${s.slice(0, max - 1)}…` : s;
+}
+
+/** How many frames a run takes when frames.max isn't given: none for a run of only eval steps. */
+export function defaultFrameCount(watching: boolean, onlyEval: boolean): number {
+  if (onlyEval) return 0;
+  return watching ? 4 : 8;
+}
+
+/** Arguments of play that models sometimes put inside a step by mistake. */
+const PLAY_ARGS = ["watch", "watch_every_ms", "frames"];
+
+/** The error for a step that isn't one (`n`: its number, `keys`: its keys). */
+export function unknownStepMessage(n: number, step: Record<string, unknown>): string {
+  const args = Object.keys(step).filter((k) => PLAY_ARGS.includes(k));
+  if (args.length)
+    return `Step ${n}: ${args.join(" and ")} ${args.length === 1 ? "is an argument" : "are arguments"} of play, not a step: put ${args.length === 1 ? "it" : "them"} next to steps, e.g. {"steps": [{"wait": 1000}], "watch": ["game.time"], "frames": {"max": 0}}.`;
+  return `Step ${n}: unknown step ${JSON.stringify(step).slice(0, 80)} (use down, up, press, wait, until, eval, move, mouse_down, mouse_up, click, drag, wheel, type or frame).`;
+}
+
+/**
+ * An eval error with a hint where models go wrong (Phase 46b): `var x` (and a function
+ * declaration) in an eval step lands on the page's global scope, so it clashes with the page's
+ * own `const x` / `let x`.
+ */
+export function evalError(message: string): string {
+  const m = /Identifier '([^']+)' has already been declared/.exec(message);
+  if (!m) return message;
+  return `${message} (the page itself already declares ${m[1]}: read it as ${m[1]} without declaring it, or give your variable another name; const and let are local to the eval step, var is not)`;
+}
+
 /** Milliseconds as seconds with two decimals ("1.25s"). */
 export const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 

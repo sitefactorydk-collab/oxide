@@ -871,6 +871,53 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
     );
     assert!(!t.contains("more characters"), "{t}");
 
+    // Phase 46b: a run of only eval steps takes no frames by default, multi-line code shows on
+    // one line, and a `var` that clashes with the page's own `let x` gets a hint.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"eval": "var x = 5;\nx"}]}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("eval var x = 5; x →"), "one line: {t}");
+    assert!(t.contains("the page itself already declares x"), "{t}");
+    assert!(t.contains("Frames: none"), "{t}");
+    assert!(
+        !r.content
+            .iter()
+            .any(|c| matches!(c, McpContent::Image { .. })),
+        "no pictures for an eval-only run"
+    );
+
+    // Phase 46b: a click holds the button about 80 ms, like a real one.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"eval": "window.__clk = []; for (const t of ['pointerdown', 'pointerup']) addEventListener(t, e => window.__clk.push(e.timeStamp), true); 'listening'"},
+                {"click": [20, 20]},
+                {"eval": "'held=' + Math.round(window.__clk[1] - window.__clk[0]) + ';n=' + window.__clk.length"}
+            ],
+            "frames": {"max": 0}
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    let held: u32 = t
+        .rsplit("held=")
+        .next()
+        .and_then(|v| v.split(';').next())
+        .and_then(|v| v.trim().parse().ok())
+        .expect("the hold time");
+    assert!((70..400).contains(&held), "held {held} ms: {t}");
+    assert!(t.contains(";n=2"), "{t}");
+
     // An expression that fails until a later step creates its value is read again, and the
     // summary says when it failed.
     let r = call(

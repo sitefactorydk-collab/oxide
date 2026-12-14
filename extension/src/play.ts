@@ -3,7 +3,19 @@
 // model can playtest a game or an interactive page. Script-made events (content.ts) are
 // untrusted, carry no keyCode and can't be held; these are what a real keyboard sends.
 
-import { evalResults, fmtValue, secs, summarizeWatch } from "./watch.js";
+import {
+  CLICK_GAP_MS,
+  CLICK_HOLD_MS,
+  clickMs,
+  defaultFrameCount,
+  evalError,
+  evalResults,
+  fmtValue,
+  oneLine,
+  secs,
+  summarizeWatch,
+  unknownStepMessage,
+} from "./watch.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export interface PlayResult {
@@ -214,7 +226,7 @@ export type Step =
   | { kind: "wait"; ms: number }
   | { kind: "move"; at: Point }
   | { kind: "mouse_down" | "mouse_up"; at: Point; button: string }
-  | { kind: "click"; at: Point; button: string; count: number }
+  | { kind: "click"; at: Point; button: string; count: number; ms: number }
   | { kind: "drag"; from: Point; to: Point; ms: number; button: string }
   | { kind: "wheel"; at: Point; dx: number; dy: number }
   | { kind: "type"; text: string }
@@ -326,6 +338,9 @@ export function parseSteps(input: unknown): Step[] {
           at: point(s.click, "click"),
           button: button(s.button),
           count: Math.min(3, Math.max(1, Math.round(Number(s.count ?? 1)) || 1)),
+          // Held like a real click (Phase 46b): a game that reads the button once a frame
+          // never saw a 10 ms click.
+          ms: clampMs(s.ms, CLICK_HOLD_MS, 2_000),
         };
       if ("drag" in s) {
         const d = s.drag;
@@ -369,9 +384,7 @@ export function parseSteps(input: unknown): Step[] {
       const msg = e instanceof Error ? e.message : String(e);
       throw new Error(msg.startsWith("Step ") ? msg : `Step ${n}: ${msg}`);
     }
-    throw new Error(
-      `Step ${n}: unknown step ${JSON.stringify(s).slice(0, 80)} (use down, up, press, wait, until, eval, move, mouse_down, mouse_up, click, drag, wheel, type or frame).`,
-    );
+    throw new Error(unknownStepMessage(n, s));
   });
 }
 
@@ -380,6 +393,7 @@ export function plannedMs(steps: Step[]): number {
   let t = 0;
   for (const s of steps) {
     if (s.kind === "wait" || s.kind === "press" || s.kind === "drag") t += s.ms;
+    else if (s.kind === "click") t += clickMs(s.count, s.ms);
     else if (s.kind === "until") t += s.timeout;
     else if (s.kind === "type") t += s.text.length * 20;
   }
@@ -401,7 +415,7 @@ function describeStep(s: Step): string {
     case "mouse_up":
       return `${s.kind.replace("_", " ")} ${s.button} at ${s.at.join(",")}`;
     case "click":
-      return `${s.count > 1 ? `${s.count}× ` : ""}click ${s.button === "left" ? "" : `${s.button} `}at ${s.at.join(",")}`;
+      return `${s.count > 1 ? `${s.count}× ` : ""}click ${s.button === "left" ? "" : `${s.button} `}at ${s.at.join(",")}${s.ms === CLICK_HOLD_MS ? "" : ` (held ${s.ms} ms)`}`;
     case "drag":
       return `drag ${s.from.join(",")} → ${s.to.join(",")} in ${s.ms} ms`;
     case "wheel":
@@ -409,9 +423,9 @@ function describeStep(s: Step): string {
     case "type":
       return `type “${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}”`;
     case "eval":
-      return `eval ${s.code.length > 60 ? `${s.code.slice(0, 59)}…` : s.code}`;
+      return `eval ${oneLine(s.code)}`;
     case "until":
-      return `until ${s.expr.length > 60 ? `${s.expr.slice(0, 59)}…` : s.expr} (up to ${s.timeout} ms${s.stop ? ", else stop" : ""})`;
+      return `until ${oneLine(s.expr)} (up to ${s.timeout} ms${s.stop ? ", else stop" : ""})`;
     case "frame":
       return "frame";
   }
@@ -508,7 +522,11 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   // Fewer frames by default when the numbers are watched (Phase 41): pictures cost the most.
   const rawWatchEarly = asJson(args.watch, "watch");
   const watching = Array.isArray(rawWatchEarly) ? rawWatchEarly.length > 0 : Boolean(rawWatchEarly);
-  const defaultFrames = watching ? 4 : 8;
+  // None for a run of only eval steps (Phase 46b): it looks things up, nothing moves.
+  const defaultFrames = defaultFrameCount(
+    watching,
+    steps.every((s) => s.kind === "eval"),
+  );
   const askedMax = Math.round(Number(fr.max ?? defaultFrames));
   const maxFrames = Math.min(16, Math.max(0, Number.isFinite(askedMax) ? askedMax : defaultFrames));
   const askedEvery = Math.min(2_000, Math.max(50, Math.round(Number(fr.every_ms ?? 200)) || 200));
@@ -742,7 +760,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       check();
       const r = await evaluate(scoped(st.code), 2_000);
       timeline.push(
-        `setup ${describeStep(st)} → ${r.error !== undefined ? `error: ${r.error}` : evalText(r.value)}`,
+        `setup ${describeStep(st)} → ${r.error !== undefined ? `error: ${evalError(r.error)}` : evalText(r.value)}`,
       );
       lead++;
     }
@@ -784,7 +802,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       switch (s.kind) {
         case "eval": {
           const r = await evaluate(scoped(s.code), 2_000);
-          note(r.error !== undefined ? `error: ${r.error}` : evalText(r.value));
+          note(r.error !== undefined ? `error: ${evalError(r.error)}` : evalText(r.value));
           break;
         }
         case "until": {
@@ -844,8 +862,10 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
         case "click":
           await mouseEvent("mouseMoved", s.at);
           for (let c = 1; c <= s.count; c++) {
+            if (c > 1) await sleep(CLICK_GAP_MS);
             buttons |= BUTTON_BITS[s.button] ?? 1;
             await mouseEvent("mousePressed", s.at, s.button, c);
+            if (s.ms > 0) await sleep(s.ms);
             buttons &= ~(BUTTON_BITS[s.button] ?? 1);
             await mouseEvent("mouseReleased", s.at, s.button, c);
           }
@@ -952,7 +972,10 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       `Frames: ${frames.length}${maxFrames > 1 ? ` (about every ${every} ms, the last at the end)` : ""}. The first picture is a contact sheet, each frame labelled with its number and time; the second is the last frame larger.`,
     );
   } else if (maxFrames === 0) {
-    lines.push("", "Frames: none (frames.max 0). Ask for frames when you need to see the page.");
+    lines.push(
+      "",
+      "Frames: none (frames.max 0, or a run of only eval steps). Ask for frames when you need to see the page.",
+    );
   } else {
     lines.push("", "No frames could be taken.");
   }

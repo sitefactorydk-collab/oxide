@@ -13,12 +13,14 @@
 //!   refused, the result resolved and kept inside the mount (symlinks out are refused), and
 //!   Oxide's own folders are never served. The `Host` header must be the server's own address
 //!   (against DNS rebinding).
+//! - The files each mount served are noted with their modification times (Phase 46b), so a
+//!   playtest of a page whose files changed since it loaded them says to reload it.
 
 use std::collections::HashMap;
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 use base64::Engine as _;
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
@@ -33,6 +35,8 @@ const MAX_HEAD: usize = 16 * 1024;
 const HEAD_TIMEOUT: Duration = Duration::from_secs(10);
 /// The most entries a folder listing shows.
 const MAX_LISTING: usize = 2000;
+/// The most files noted per mount as loaded by its page.
+const MAX_LOADED: usize = 500;
 
 /// One folder served under a token.
 #[derive(Debug, Clone)]
@@ -44,6 +48,8 @@ struct Mount {
 struct Inner {
     port: OnceCell<u16>,
     mounts: Mutex<HashMap<String, Mount>>,
+    /// Per token, the files served since its last HTML page and their modification times then.
+    loaded: Mutex<HashMap<String, HashMap<PathBuf, Option<SystemTime>>>>,
     /// Folders never served (Oxide's data, config and logs), resolved where they exist.
     protected: Vec<PathBuf>,
 }
@@ -138,6 +144,7 @@ impl Previews {
         Self(Arc::new(Inner {
             port: OnceCell::new(),
             mounts: Mutex::new(HashMap::new()),
+            loaded: Mutex::new(HashMap::new()),
             protected,
         }))
     }
@@ -214,7 +221,64 @@ impl Previews {
     }
 
     pub fn forget_chat(&self, conversation_id: &str) {
-        lock(&self.0.mounts).retain(|_, m| m.conversation_id != conversation_id);
+        let mut mounts = lock(&self.0.mounts);
+        mounts.retain(|_, m| m.conversation_id != conversation_id);
+        lock(&self.0.loaded).retain(|t, _| mounts.contains_key(t));
+    }
+
+    /// Notes that a page under `token` loaded `path`. An HTML page starts a new page load, so
+    /// the files the previous one loaded are forgotten.
+    async fn note_loaded(&self, token: &str, path: &Path) {
+        let modified = tokio::fs::metadata(path)
+            .await
+            .ok()
+            .and_then(|m| m.modified().ok());
+        let html = matches!(
+            path.extension()
+                .and_then(|e| e.to_str())
+                .map(str::to_ascii_lowercase)
+                .as_deref(),
+            Some("html" | "htm")
+        );
+        let mut loaded = lock(&self.0.loaded);
+        let files = loaded.entry(token.to_owned()).or_default();
+        if html {
+            files.clear();
+        }
+        if files.len() < MAX_LOADED || files.contains_key(path) {
+            files.insert(path.to_path_buf(), modified);
+        }
+    }
+
+    /// The files a page under `token` loaded that changed since (relative to the folder,
+    /// `/`-separated, sorted). Blocking: reads each file's modification time.
+    pub fn changed_since_loaded(&self, token: &str) -> Vec<String> {
+        let Some(root) = lock(&self.0.mounts).get(token).map(|m| m.root.clone()) else {
+            return Vec::new();
+        };
+        let files: Vec<(PathBuf, Option<SystemTime>)> = lock(&self.0.loaded)
+            .get(token)
+            .map(|f| f.iter().map(|(p, t)| (p.clone(), *t)).collect())
+            .unwrap_or_default();
+        let mut changed: Vec<String> = files
+            .into_iter()
+            .filter(|(p, then)| {
+                let now = std::fs::metadata(p).ok().and_then(|m| m.modified().ok());
+                now != *then
+            })
+            .map(|(p, _)| {
+                p.strip_prefix(&root)
+                    .map(|r| {
+                        r.components()
+                            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+                            .collect::<Vec<_>>()
+                            .join("/")
+                    })
+                    .unwrap_or_else(|_| p.display().to_string())
+            })
+            .collect();
+        changed.sort();
+        changed
     }
 
     async fn serve(self, listener: TcpListener, port: u16) {
@@ -258,12 +322,21 @@ impl Previews {
         if !host_ok {
             return respond(&mut stream, 400, "Bad host", head_only).await;
         }
+        let token = req
+            .path
+            .strip_prefix("/p/")
+            .and_then(|r| r.split(['/', '?', '#']).next())
+            .unwrap_or_default()
+            .to_owned();
         let (this, path) = (self.clone(), req.path.clone());
         let resolved = tokio::task::spawn_blocking(move || this.resolve(&path))
             .await
             .unwrap_or(Resolved::Missing);
         match resolved {
             Resolved::File(path) => {
+                if !head_only {
+                    self.note_loaded(&token, &path).await;
+                }
                 serve_file(&mut stream, &path, req.header("range"), head_only).await
             }
             Resolved::Folder(path, url_path) => {
@@ -274,6 +347,9 @@ impl Previews {
                 }
                 let index = path.join("index.html");
                 if tokio::fs::metadata(&index).await.is_ok_and(|m| m.is_file()) {
+                    if !head_only {
+                        self.note_loaded(&token, &index).await;
+                    }
                     return serve_file(&mut stream, &index, None, head_only).await;
                 }
                 let body = listing(&path, &url_path).await;
@@ -780,6 +856,84 @@ pub(crate) fn with_stale_preview_hint(
     if stale {
         out.content
             .push(oxide_core::ContentBlock::text(STALE_PREVIEW_HINT));
+    }
+    out
+}
+
+/// The most changed files a stale-code hint names.
+const MAX_NAMED_CHANGES: usize = 8;
+
+/// What a browser call on a preview page gets when files the page loaded have changed since
+/// (Phase 46b): the page still runs the old code.
+pub fn stale_code_hint(changed: &[String]) -> String {
+    let mut names = changed
+        .iter()
+        .take(MAX_NAMED_CHANGES)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    if changed.len() > MAX_NAMED_CHANGES {
+        names.push_str(&format!(" and {} more", changed.len() - MAX_NAMED_CHANGES));
+    }
+    format!(
+        "These files changed after this page loaded them: {names}. The page still runs the old \
+         code: reload it (chrome__navigate to the same address) before you test again."
+    )
+}
+
+/// When a Chrome or browser-agent call's arguments or result name a live preview page whose
+/// loaded files changed since it loaded them, adds [`stale_code_hint`] (Phase 46b). Not for
+/// `navigate`, which loads the page again.
+pub(crate) async fn with_stale_code_hint(
+    entry: Option<&crate::tools::ToolEntry>,
+    input: &serde_json::Value,
+    previews: &Previews,
+    mut out: crate::tools::ToolOutput,
+) -> crate::tools::ToolOutput {
+    let tool = match entry.map(|e| &e.kind) {
+        Some(
+            crate::tools::ToolKind::Chrome { tool } | crate::tools::ToolKind::Browser { tool },
+        ) => tool.as_str(),
+        _ => return out,
+    };
+    if tool == "navigate" {
+        return out;
+    }
+    let mut texts: Vec<String> = Vec::new();
+    if let Some(o) = input.as_object() {
+        texts.extend(o.values().filter_map(|v| v.as_str().map(str::to_owned)));
+    }
+    for b in &out.content {
+        if let oxide_core::ContentBlock::Text { text, .. } = b {
+            texts.push(text.clone());
+        }
+    }
+    let mut tokens: Vec<String> = texts
+        .iter()
+        .flat_map(|t| preview_addresses(t))
+        .filter(|(port, token)| previews.is_live(*port, token))
+        .map(|(_, token)| token)
+        .collect();
+    tokens.sort();
+    tokens.dedup();
+    if tokens.is_empty() {
+        return out;
+    }
+    let p = previews.clone();
+    let changed = tokio::task::spawn_blocking(move || {
+        let mut all: Vec<String> = tokens
+            .iter()
+            .flat_map(|t| p.changed_since_loaded(t))
+            .collect();
+        all.sort();
+        all.dedup();
+        all
+    })
+    .await
+    .unwrap_or_default();
+    if !changed.is_empty() {
+        out.content
+            .push(oxide_core::ContentBlock::text(stale_code_hint(&changed)));
     }
     out
 }

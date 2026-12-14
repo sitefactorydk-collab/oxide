@@ -93,6 +93,9 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   how many characters were left out), 6,000 characters per call in all; after that, results are
   cut to 60 characters. `watch` readings and `until`'s last value are cut to 60 characters.
   Watched text made of digits keeps its leading zeros (`"007"` is text, not 7; from 0.1.9).
+- A `click` step holds the button 80 ms, like a real click (`ms` changes it; from 0.1.10), so
+  games that read the mouse button once a frame see it. A run of only `eval` steps takes no
+  frames unless `frames.max` asks for them.
 - `watch` and `until` expressions must only read: ones that look like changes (assignments,
   `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).

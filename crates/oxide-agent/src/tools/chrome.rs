@@ -204,7 +204,8 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              window.name = …). An eval step's result comes back in full up to 1,500 characters \
              (6,000 per run): return the values you need from the step itself \
              (JSON.stringify({…})) instead of storing them on window and reading them back in \
-             pieces. {\"move\": [x, y]}, {\"click\": [x, y]}, {\"mouse_down\": [x, y]}, \
+             pieces. {\"move\": [x, y]}, {\"click\": [x, y]} (held 80 ms like a real click; \
+             \"ms\" to change it), {\"mouse_down\": [x, y]}, \
              {\"mouse_up\": [x, y]}, {\"drag\": [x1, y1, x2, y2], \"ms\": 300}, \
              {\"wheel\": [x, y], \"dy\": 300}; {\"type\": \"text\"} types real keys (never code: \
              use eval); {\"frame\": true} takes an extra frame. Keys: KeyW, w, Space, ArrowUp, \
@@ -228,7 +229,7 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                         "type": "array",
                         "minItems": 1,
                         "maxItems": 300,
-                        "description": "What to do, in order: down, up, press (+ms), wait, until (+timeout, stop), eval, move, click (+button, count), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame.",
+                        "description": "What to do, in order: down, up, press (+ms), wait, until (+timeout, stop), eval, move, click (+button, count, ms), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame.",
                         "items": { "type": "object" }
                     },
                     "frames": {
@@ -323,6 +324,15 @@ fn play_label(input: &Value) -> Option<String> {
                 s.get("ms").and_then(Value::as_u64).unwrap_or(80)
             } else if s.get("drag").is_some() {
                 s.get("ms").and_then(Value::as_u64).unwrap_or(300)
+            } else if s.get("click").is_some() {
+                // Held like a real click (Phase 46b), with a pause between repeated clicks.
+                let count = s
+                    .get("count")
+                    .and_then(Value::as_u64)
+                    .unwrap_or(1)
+                    .clamp(1, 3);
+                let hold = s.get("ms").and_then(Value::as_u64).unwrap_or(80);
+                count * hold + (count - 1) * 60
             } else {
                 0
             }
@@ -410,6 +420,8 @@ mod tests {
             play.description
                 .contains("instead of storing them on window")
         );
+        // Phase 46b: clicks are held like real ones.
+        assert!(play.description.contains("held 80 ms like a real click"));
     }
 
     #[test]
@@ -428,6 +440,13 @@ mod tests {
         assert_eq!(
             chrome_label(CHROME_PLAY, &until).as_deref(),
             Some("3 steps, 2.5 s")
+        );
+        // A click is held 80 ms, a double click twice with a 60 ms pause (Phase 46b).
+        let clicks =
+            json!({"steps": [{"click": [1, 2]}, {"click": [1, 2], "count": 2, "ms": 100}]});
+        assert_eq!(
+            chrome_label(CHROME_PLAY, &clicks).as_deref(),
+            Some("2 steps, 0.3 s")
         );
         assert_eq!(chrome_label(CHROME_PLAY, &json!({})), None);
 
