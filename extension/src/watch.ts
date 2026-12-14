@@ -111,6 +111,27 @@ export function evalError(message: string): string {
   return `${message} (the page itself already declares ${m[1]}: read it as ${m[1]} without declaring it, or give your variable another name; const and let are local to the eval step, var is not)`;
 }
 
+/**
+ * A point a mouse step's expression returned, in page (CSS) pixels — `[x, y]` or `{x, y}` —
+ * as screenshot pixels (× `dpr`), or why it can't be used (Phase 46c). `view`: the page's size
+ * in CSS pixels; a point outside it can't be clicked.
+ */
+export function pagePoint(
+  v: unknown,
+  dpr: number,
+  view: { w: number; h: number },
+): [number, number] | string {
+  let x: unknown;
+  let y: unknown;
+  if (Array.isArray(v)) [x, y] = v;
+  else if (v && typeof v === "object") ({ x, y } = v as { x?: unknown; y?: unknown });
+  if (typeof x !== "number" || typeof y !== "number" || !isFinite(x) || !isFinite(y))
+    return `the expression must return [x, y] or {x, y} in page pixels, not ${fmtValue(v)}`;
+  if (x < 0 || y < 0 || x >= view.w || y >= view.h)
+    return `the point (${Math.round(x)}, ${Math.round(y)}) is outside the visible page (${view.w}×${view.h} page pixels)`;
+  return [Math.round(x * dpr), Math.round(y * dpr)];
+}
+
 /** Milliseconds as seconds with two decimals ("1.25s"). */
 export const secs = (ms: number) => `${(ms / 1000).toFixed(2)}s`;
 

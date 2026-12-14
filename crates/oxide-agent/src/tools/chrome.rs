@@ -209,7 +209,12 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              {\"mouse_up\": [x, y]}, {\"drag\": [x1, y1, x2, y2], \"ms\": 300}, \
              {\"wheel\": [x, y], \"dy\": 300}; {\"type\": \"text\"} types real keys (never code: \
              use eval); {\"frame\": true} takes an extra frame. Keys: KeyW, w, Space, ArrowUp, \
-             Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot. watch \
+             Shift, Enter, Escape, Digit1, F1, … x and y are pixels of chrome__screenshot. \
+             Instead of [x, y], move, click, mouse_down, mouse_up and wheel take a read-only \
+             JavaScript expression that returns the point in page pixels ([x, y] or {x, y}, \
+             as getBoundingClientRect or a 3D projection gives), read just before the step: \
+             {\"click\": \"game.debug.screen(5, 3)\"}. Use it to click things in a moving scene; \
+             Oxide converts the pixels. watch \
              takes read-only JavaScript expressions (e.g. \"player.getPosition().y\", \"score\") \
              read every watch_every_ms (default 100); the result gives start, end, min and max \
              with times for numbers and each change for other values, and names sudden changes \
@@ -422,6 +427,11 @@ mod tests {
         );
         // Phase 46b: clicks are held like real ones.
         assert!(play.description.contains("held 80 ms like a real click"));
+        // Phase 46c: mouse steps take an expression in page pixels.
+        assert!(
+            play.description
+                .contains("returns the point in page pixels")
+        );
     }
 
     #[test]

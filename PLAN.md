@@ -1474,6 +1474,17 @@ Requested by the user on 2026-12-13, after the first two Emberfall milestones (M
 
 **Exit (manual, on Windows):** reload the extension (0.1.10); run Emberfall M3 or a playtest that clicks: a `click` step moves the hero; after the model edits a game file and plays without reloading, the result carries the reload hint.
 
+### Phase 46c — Clicking things in a moving scene; a brake on playtest loops
+Requested by the user on 2026-12-14, after Emberfall M6 (combat): the model spent about 350 playtests and 126 M input tokens trying to click an enemy. It mixed screenshot pixels with page pixels (×1.5 on the user's screen), projected the enemy's body instead of the floor, and the scene moved between working out a point and clicking it. The user had to stop the reply.
+
+**Tasks (extension 0.1.11):**
+- **Mouse steps at an expression's point:** `move`, `click`, `mouse_down`, `mouse_up` and `wheel` take, instead of `[x, y]`, a read-only JavaScript expression returning the point in page (CSS) pixels (`[x, y]` or `{x, y}`), read just before the step and converted to screenshot pixels. A point off the page or a failed expression skips the step with why. The timeline shows the expression and the point used.
+- **Both scales in the result:** "Viewport: 1920×794 screenshot pixels = 1280×529 page pixels × 1.5".
+- **A brake on loops:** every 25th `chrome__play` result in one reply adds a reminder to stop trying variations, write down the cause and fix it or report it.
+- **Wording:** `chrome__play`'s description, the system prompt and the playtest skill (click with an expression, e.g. a game's `game.debug.screen(x, z)`).
+
+**Exit (manual, on Windows):** reload the extension (0.1.11); Emberfall M6b: a real click on an enemy through `{"click": "game.debug.screen(...)"}` makes the hero attack it, in a few playtests.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

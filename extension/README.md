@@ -96,6 +96,9 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
 - A `click` step holds the button 80 ms, like a real click (`ms` changes it; from 0.1.10), so
   games that read the mouse button once a frame see it. A run of only `eval` steps takes no
   frames unless `frames.max` asks for them.
+- Mouse steps (`move`, `click`, `mouse_down`, `mouse_up`, `wheel`) take `[x, y]` in screenshot
+  pixels, or (from 0.1.11) a read-only expression returning the point in page pixels, read just
+  before the step and converted by the extension; a point off the page skips the step.
 - `watch` and `until` expressions must only read: ones that look like changes (assignments,
   `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).

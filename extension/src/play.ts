@@ -12,6 +12,7 @@ import {
   evalResults,
   fmtValue,
   oneLine,
+  pagePoint,
   secs,
   summarizeWatch,
   unknownStepMessage,
@@ -220,15 +221,18 @@ function charKey(ch: string): { info: KeyInfo; shift: boolean } | null {
 // ---- Steps --------------------------------------------------------------------------------------
 
 type Point = [number, number];
+/** Where a mouse step acts: screenshot pixels, or an expression read just before the step that
+ * returns the point in page pixels (Phase 46c). */
+type Where = Point | { expr: string };
 export type Step =
   | { kind: "down" | "up"; key: KeyInfo; name: string }
   | { kind: "press"; key: KeyInfo; name: string; ms: number }
   | { kind: "wait"; ms: number }
-  | { kind: "move"; at: Point }
-  | { kind: "mouse_down" | "mouse_up"; at: Point; button: string }
-  | { kind: "click"; at: Point; button: string; count: number; ms: number }
+  | { kind: "move"; at: Where }
+  | { kind: "mouse_down" | "mouse_up"; at: Where; button: string }
+  | { kind: "click"; at: Where; button: string; count: number; ms: number }
   | { kind: "drag"; from: Point; to: Point; ms: number; button: string }
-  | { kind: "wheel"; at: Point; dx: number; dy: number }
+  | { kind: "wheel"; at: Where; dx: number; dy: number }
   | { kind: "type"; text: string }
   | { kind: "eval"; code: string }
   | { kind: "until"; expr: string; timeout: number; stop: boolean }
@@ -291,6 +295,27 @@ function point(v: unknown, what: string): Point {
   throw new Error(`${what} needs [x, y] in screenshot pixels.`);
 }
 
+/** A mouse step's place: [x, y] in screenshot pixels, or a read-only expression (Phase 46c). */
+function where(v: unknown, what: string): Where {
+  if (typeof v === "string") {
+    const expr = v.trim();
+    if (!expr) throw new Error(`${what} needs [x, y] or an expression.`);
+    const bad = readOnlyProblem(expr);
+    if (bad) throw new Error(bad);
+    return { expr: expr.slice(0, 2_000) };
+  }
+  try {
+    return point(v, what);
+  } catch {
+    throw new Error(
+      `${what} needs [x, y] in screenshot pixels, or a JavaScript expression that returns the point in page pixels.`,
+    );
+  }
+}
+
+/** A place for the timeline: "x,y" or the expression in quotes. */
+const showWhere = (w: Where) => (Array.isArray(w) ? w.join(",") : `“${oneLine(w.expr, 50)}”`);
+
 function button(v: unknown): string {
   const b = typeof v === "string" ? v.toLowerCase() : "left";
   if (!["left", "right", "middle"].includes(b)) throw new Error(`Unknown mouse button “${b}”.`);
@@ -323,19 +348,19 @@ export function parseSteps(input: unknown): Step[] {
       if ("up" in s) return { kind: "up", ...key(s.up) };
       if ("press" in s) return { kind: "press", ...key(s.press), ms: clampMs(s.ms, 80) };
       if ("wait" in s) return { kind: "wait", ms: clampMs(s.wait, 0) };
-      if ("move" in s) return { kind: "move", at: point(s.move, "move") };
+      if ("move" in s) return { kind: "move", at: where(s.move, "move") };
       if ("mouse_down" in s)
         return {
           kind: "mouse_down",
-          at: point(s.mouse_down, "mouse_down"),
+          at: where(s.mouse_down, "mouse_down"),
           button: button(s.button),
         };
       if ("mouse_up" in s)
-        return { kind: "mouse_up", at: point(s.mouse_up, "mouse_up"), button: button(s.button) };
+        return { kind: "mouse_up", at: where(s.mouse_up, "mouse_up"), button: button(s.button) };
       if ("click" in s)
         return {
           kind: "click",
-          at: point(s.click, "click"),
+          at: where(s.click, "click"),
           button: button(s.button),
           count: Math.min(3, Math.max(1, Math.round(Number(s.count ?? 1)) || 1)),
           // Held like a real click (Phase 46b): a game that reads the button once a frame
@@ -357,7 +382,7 @@ export function parseSteps(input: unknown): Step[] {
       if ("wheel" in s)
         return {
           kind: "wheel",
-          at: point(s.wheel, "wheel"),
+          at: where(s.wheel, "wheel"),
           dx: Number(s.dx ?? 0) || 0,
           dy: Number(s.dy ?? 0) || 0,
         };
@@ -410,16 +435,16 @@ function describeStep(s: Step): string {
     case "wait":
       return `wait ${s.ms} ms`;
     case "move":
-      return `move to ${s.at.join(",")}`;
+      return `move to ${showWhere(s.at)}`;
     case "mouse_down":
     case "mouse_up":
-      return `${s.kind.replace("_", " ")} ${s.button} at ${s.at.join(",")}`;
+      return `${s.kind.replace("_", " ")} ${s.button} at ${showWhere(s.at)}`;
     case "click":
-      return `${s.count > 1 ? `${s.count}× ` : ""}click ${s.button === "left" ? "" : `${s.button} `}at ${s.at.join(",")}${s.ms === CLICK_HOLD_MS ? "" : ` (held ${s.ms} ms)`}`;
+      return `${s.count > 1 ? `${s.count}× ` : ""}click ${s.button === "left" ? "" : `${s.button} `}at ${showWhere(s.at)}${s.ms === CLICK_HOLD_MS ? "" : ` (held ${s.ms} ms)`}`;
     case "drag":
       return `drag ${s.from.join(",")} → ${s.to.join(",")} in ${s.ms} ms`;
     case "wheel":
-      return `wheel at ${s.at.join(",")} (dx ${s.dx}, dy ${s.dy})`;
+      return `wheel at ${showWhere(s.at)} (dx ${s.dx}, dy ${s.dy})`;
     case "type":
       return `type “${s.text.length > 40 ? `${s.text.slice(0, 40)}…` : s.text}”`;
     case "eval":
@@ -609,6 +634,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const evalText = evalResults();
   let dpr = 1;
   let view = { w: 0, h: 0 };
+  // The page's size in CSS ("page") pixels: what an expression's point is measured in.
+  let cssView = { w: 0, h: 0 };
   let t0 = 0;
   let running = true;
   let stoppedNote: string | null = null;
@@ -749,6 +776,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     if (v) {
       dpr = v.dpr || 1;
       view = { w: Math.round(v.w * dpr), h: Math.round(v.h * dpr) };
+      cssView = { w: v.w, h: v.h };
     }
     check();
 
@@ -799,6 +827,24 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       const note = (extra: string) => {
         timeline[line] += ` → ${extra}`;
       };
+      // Where a mouse step acts; an expression is read now, in page pixels (Phase 46c).
+      let at: Point = [0, 0];
+      if ("at" in s) {
+        if (Array.isArray(s.at)) at = s.at;
+        else {
+          const r = await evaluate(s.at.expr, 250);
+          const found =
+            r.error !== undefined
+              ? `the expression failed: ${r.error}`
+              : pagePoint(r.value, dpr, cssView);
+          if (typeof found === "string") {
+            note(`skipped: ${found}`);
+            continue;
+          }
+          at = found;
+          note(`at ${at.join(",")}`);
+        }
+      }
       switch (s.kind) {
         case "eval": {
           const r = await evaluate(scoped(s.code), 2_000);
@@ -848,26 +894,26 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
           break;
         }
         case "move":
-          await mouseEvent("mouseMoved", s.at);
+          await mouseEvent("mouseMoved", at);
           break;
         case "mouse_down":
-          await mouseEvent("mouseMoved", s.at);
+          await mouseEvent("mouseMoved", at);
           buttons |= BUTTON_BITS[s.button] ?? 1;
-          await mouseEvent("mousePressed", s.at, s.button, 1);
+          await mouseEvent("mousePressed", at, s.button, 1);
           break;
         case "mouse_up":
           buttons &= ~(BUTTON_BITS[s.button] ?? 1);
-          await mouseEvent("mouseReleased", s.at, s.button, 1);
+          await mouseEvent("mouseReleased", at, s.button, 1);
           break;
         case "click":
-          await mouseEvent("mouseMoved", s.at);
+          await mouseEvent("mouseMoved", at);
           for (let c = 1; c <= s.count; c++) {
             if (c > 1) await sleep(CLICK_GAP_MS);
             buttons |= BUTTON_BITS[s.button] ?? 1;
-            await mouseEvent("mousePressed", s.at, s.button, c);
+            await mouseEvent("mousePressed", at, s.button, c);
             if (s.ms > 0) await sleep(s.ms);
             buttons &= ~(BUTTON_BITS[s.button] ?? 1);
-            await mouseEvent("mouseReleased", s.at, s.button, c);
+            await mouseEvent("mouseReleased", at, s.button, c);
           }
           break;
         case "drag": {
@@ -893,12 +939,12 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
         case "wheel":
           await send("Input.dispatchMouseEvent", {
             type: "mouseWheel",
-            ...css(s.at),
+            ...css(at),
             deltaX: s.dx,
             deltaY: s.dy,
             modifiers: mods,
           });
-          mouse = s.at;
+          mouse = at;
           break;
         case "type":
           for (const ch of s.text) {
@@ -946,7 +992,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   const lines: string[] = [];
   lines.push(
-    `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels (x and y in steps use these).`,
+    `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels = ${cssView.w}×${cssView.h} page pixels × ${Math.round(dpr * 100) / 100} ([x, y] in steps are screenshot pixels; an expression returns page pixels, e.g. what getBoundingClientRect or a 3D projection gives).`,
   );
   if (stoppedNote) lines.push(stoppedNote);
   lines.push("", "Timeline:", ...timeline.map((l) => `  ${l}`));

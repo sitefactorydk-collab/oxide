@@ -26,6 +26,10 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
    - **Moving:** hold a key until something is true, instead of guessing times:
      `{"down":"KeyW"},{"until":"player.getPosition().z < -5","timeout":3000},{"up":"KeyW"}`.
      Add `"stop": true` when the rest of the run makes no sense without it.
+   - **Clicking a thing on the page:** don't work out screenshot pixels yourself. Give the step
+     an expression that returns its point in page pixels, read just before the click:
+     `{"click": "game.debug.screen(enemy.pos.x, enemy.pos.z)"}` (a helper the game provides
+     that projects a world point to the screen), or `getBoundingClientRect()` for an element.
    - **Cost:** while you tune moves use `"frames": {"max": 0}` (numbers only). Ask for frames
      when you need to see the page.
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the

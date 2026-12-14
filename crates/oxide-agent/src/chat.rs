@@ -4484,6 +4484,21 @@ struct OpenCall {
     input_json: String,
 }
 
+/// The playtest tool's name as models call it.
+const PLAYTEST_TOOL: &str = "chrome__play";
+/// Every how many playtests in one reply the reminder comes (Phase 46c).
+const PLAYTEST_NUDGE_EVERY: usize = 25;
+
+/// The reminder after `n` playtests in one reply.
+fn playtest_nudge(n: usize) -> String {
+    format!(
+        "That was playtest number {n} in this reply. If the last ones keep failing the same way, \
+         stop trying variations: write down what you found, what you tried and what you think \
+         the cause is, then fix the cause in the code, or report it to the user and list it \
+         under Not tested."
+    )
+}
+
 /// Accumulates a reply into content blocks, in the order things happen.
 #[derive(Default)]
 struct ReplyBuilder {
@@ -4517,6 +4532,13 @@ fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
 }
 
 impl ReplyBuilder {
+    /// Whether the call `id` in this reply is a call of the tool `name`.
+    fn is_call_named(&self, id: &str, name: &str) -> bool {
+        self.blocks.iter().any(
+            |b| matches!(b, ContentBlock::ToolUse { id: i, name: n, .. } if i == id && n == name),
+        )
+    }
+
     /// Whether the reply's last words are a question to the user (then it isn't nudged to go
     /// on with its task list).
     fn ends_with_question(&self) -> bool {
@@ -4804,9 +4826,26 @@ impl ReplyBuilder {
     fn push_result(&mut self, id: &str, out: ToolOutput) {
         self.end_thinking();
         let duration_ms = call_duration(&out);
+        let mut content = out.content;
+        // Every PLAYTEST_NUDGE_EVERY playtests in one reply, a reminder to stop going round in
+        // circles (Phase 46c: one reply ran about 260).
+        if self.is_call_named(id, PLAYTEST_TOOL) {
+            let done = self
+                .blocks
+                .iter()
+                .filter(|b| {
+                    matches!(b, ContentBlock::ToolResult { tool_use_id, .. }
+                        if self.is_call_named(tool_use_id, PLAYTEST_TOOL))
+                })
+                .count()
+                + 1;
+            if done % PLAYTEST_NUDGE_EVERY == 0 {
+                content.push(ContentBlock::text(playtest_nudge(done)));
+            }
+        }
         self.blocks.push(ContentBlock::ToolResult {
             tool_use_id: id.to_owned(),
-            content: out.content,
+            content,
             is_error: out.is_error,
             duration_ms,
         });
@@ -11008,5 +11047,46 @@ class Agent:
         let (r, bad) = result_of(&saved(&f), "r1");
         assert!(bad && r.contains("GitHub account is needed"), "{r}");
         assert!(gh.posted().is_empty());
+    }
+}
+
+/// Phase 46c: every 25th playtest in a reply gets a reminder to stop going round in circles.
+#[cfg(test)]
+mod playtest_nudge_tests {
+    use super::*;
+
+    fn call(reply: &mut ReplyBuilder, id: &str, name: &str) -> Vec<ContentBlock> {
+        reply.blocks.push(ContentBlock::ToolUse {
+            id: id.into(),
+            name: name.into(),
+            input_json: "{}".into(),
+            server: None,
+            tool: None,
+        });
+        reply.push_result(id, ToolOutput::error("missed"));
+        match reply.blocks.last() {
+            Some(ContentBlock::ToolResult { content, .. }) => content.clone(),
+            _ => panic!("a result"),
+        }
+    }
+
+    fn nudged(content: &[ContentBlock]) -> bool {
+        content.iter().any(|b| {
+            matches!(b, ContentBlock::Text { text, .. } if text.starts_with("That was playtest number"))
+        })
+    }
+
+    #[test]
+    fn every_25th_playtest_gets_the_reminder() {
+        let mut reply = ReplyBuilder::default();
+        for i in 1..=60 {
+            // Other tools in between don't count.
+            assert!(!nudged(&call(&mut reply, &format!("r{i}"), "read_file")));
+            let out = call(&mut reply, &format!("p{i}"), PLAYTEST_TOOL);
+            assert_eq!(nudged(&out), i == 25 || i == 50, "playtest {i}");
+        }
+        assert!(
+            playtest_nudge(25).contains("number 25") && playtest_nudge(25).contains("Not tested")
+        );
     }
 }

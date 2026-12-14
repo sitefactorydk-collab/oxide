@@ -10,6 +10,7 @@ import {
   fmtResult,
   fmtValue,
   oneLine,
+  pagePoint,
   suddenChanges,
   summarizeWatch,
   unknownStepMessage,
@@ -280,5 +281,18 @@ describe("play step helpers (Phase 46b)", () => {
     expect(e).toContain("the page itself already declares app");
     expect(e).toContain("var is not");
     expect(evalError("TypeError: x is not a function")).toBe("TypeError: x is not a function");
+  });
+});
+
+describe("mouse steps at an expression's point (Phase 46c)", () => {
+  const view = { w: 1280, h: 529 };
+  it("turns page pixels into screenshot pixels", () => {
+    expect(pagePoint([452, 217], 1.5, view)).toEqual([678, 326]);
+    expect(pagePoint({ x: 10.4, y: 20 }, 2, view)).toEqual([21, 40]);
+  });
+  it("says why a point can't be used", () => {
+    expect(pagePoint([452, 625], 1.5, view)).toContain("outside the visible page (1280×529");
+    expect(pagePoint("nope", 1.5, view)).toContain("must return [x, y] or {x, y}");
+    expect(pagePoint({ x: 1 }, 1.5, view)).toContain("must return");
   });
 });

@@ -918,6 +918,47 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
     assert!((70..400).contains(&held), "held {held} ms: {t}");
     assert!(t.contains(";n=2"), "{t}");
 
+    // Phase 46c: a click at an expression's point (page pixels) lands there, whatever the
+    // screen's scale; a point off the page is skipped with why; the header gives both scales.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"eval": "window.__at = []; addEventListener('pointerdown', e => window.__at.push([e.clientX, e.clientY]), true); 'ok'"},
+                {"click": "(r => [r.left + 30, r.top + 20])(document.getElementById('c').getBoundingClientRect())"},
+                {"click": "[99999, 5]"},
+                {"eval": "(r => JSON.stringify({got: window.__at, want: [r.left + 30, r.top + 20]}))(document.getElementById('c').getBoundingClientRect())"}
+            ],
+            "frames": {"max": 0}
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("page pixels ×"), "{t}");
+    assert!(
+        t.contains("skipped: the point (99999, 5) is outside the visible page"),
+        "{t}"
+    );
+    let json_part = t
+        .rsplit("→ ")
+        .next()
+        .and_then(|v| v.lines().next())
+        .expect("the last eval");
+    let v: Value = serde_json::from_str(json_part).expect("json");
+    assert_eq!(
+        v["got"].as_array().map(Vec::len),
+        Some(1),
+        "one click landed: {t}"
+    );
+    for k in 0..2 {
+        let got = v["got"][0][k].as_f64().expect("got");
+        let want = v["want"][k].as_f64().expect("want");
+        assert!((got - want).abs() <= 1.0, "{got} vs {want}: {t}");
+    }
+
     // An expression that fails until a later step creates its value is read again, and the
     // summary says when it failed.
     let r = call(
