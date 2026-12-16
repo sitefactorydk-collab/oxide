@@ -1899,6 +1899,9 @@ mod tests {
         }
         // Phase 46: return what you need from the eval step.
         assert!(body.contains("in full up to 1,500 characters"));
+        // Phase 46f: close-ups with frames.around.
+        assert!(body.contains("\"around\": \"game.debug.screen(x, z)\""));
+        assert!(body.contains("Don't move the game's camera"));
     }
 
     /// The game-assets sample has valid front matter and names the tools it uses.

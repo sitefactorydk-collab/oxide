@@ -93,7 +93,7 @@ describe("message actions", () => {
     await screen.findByText("Reply to: Short answer");
     expect(
       screen.getByRole("button", {
-        name: /Token usage: .*10 input · 5 output tokens · 2 model steps, 1 min 35 s waiting for the model \(1 min 1 s before the first words, slowest step 1 min 10 s\)/,
+        name: /Token usage: .*10 input · 5 output tokens · 2 model steps, 1 min 35 s waiting for the model \(1 min 1 s before the first words, slowest step 1 min 10 s\) · 2 min 20 s in all: 1 min 35 s model, 20 s tools, 3.0 s preparing requests, 22 s other/,
       }),
     ).toBeInTheDocument();
   });

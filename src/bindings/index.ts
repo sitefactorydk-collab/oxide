@@ -7566,7 +7566,25 @@ firstTokenMs: number;
 /**
  * The longest single step, in ms.
  */
-slowestStepMs: number }
+slowestStepMs: number; 
+/**
+ * The reply's wall time, from its start to the end of its last step or tool call, in ms
+ * (Phase 46f; 0 in replies saved before).
+ */
+replyMs: number; 
+/**
+ * Tool time: the calls' durations summed (calls that ran side by side count each).
+ */
+toolMs: number; 
+/**
+ * Time spent waiting for the user to answer approval cards (overlapping cards count once).
+ */
+approvalMs: number; 
+/**
+ * Time spent building each step's request before it was sent: compaction, clearing old
+ * results and images, counting tokens.
+ */
+prepareMs: number }
 export type UsageByModel = { providerId: string; 
 /**
  * The provider's model id.

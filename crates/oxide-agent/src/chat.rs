@@ -1113,6 +1113,7 @@ impl ChatService {
         let cid = conversation.id.clone();
         let parent_id = thread.last().map(|m| m.id.clone()).unwrap_or_default();
         let mut reply = ReplyBuilder::default();
+        reply.start_clock();
         let mut provider_label = String::new();
 
         let outcome = match self
@@ -1884,7 +1885,11 @@ impl ChatService {
         let max_steps = setup.max_steps;
         let mut steps = 0u32;
         let mut force = false;
+        // The end of the last model step, with the tool and approval time by then, and the
+        // calls run since (Phase 46f): to find long gaps no part of the time split explains.
+        let mut last_step: Option<(Instant, u32, u32, Vec<String>)> = None;
         loop {
+            let preparing = Instant::now();
             self.follow_chrome(&mut setup);
             let mut request = ChatRequest::new(setup.model.clone(), Vec::new());
             request.system = Some(setup.system.clone());
@@ -1936,18 +1941,40 @@ impl ChatService {
             request.messages = messages;
             self.remember_context(cid, &ctx, request.max_tokens);
             self.emit(cid, StreamEvent::Context { usage });
+            let prepare = preparing.elapsed();
+            reply.add_prepare(prepare);
+            if let Some((ended, tools_then, approval_then, calls)) = last_step.take() {
+                log_step_gap(
+                    cid,
+                    ended.elapsed(),
+                    prepare,
+                    &reply.timing,
+                    tools_then,
+                    approval_then,
+                    &calls,
+                );
+            }
 
             reply.begin_step();
             let outcome = self
                 .stream_step(cid, reply_id, &setup, request, reply, cancelled)
                 .await;
             reply.end_step_timing();
+            last_step = Some((
+                Instant::now(),
+                reply.timing.tool_ms,
+                reply.timing.approval_ms,
+                Vec::new(),
+            ));
             let outcome = outcome?;
             self.calibrate(cid, &setup, &mut ctx, reply.usage_step);
             if !matches!(outcome, Outcome::ContextFull { .. }) {
                 ctx.overflow_retried = false;
             }
             let open = reply.open_calls();
+            if let Some(last) = last_step.as_mut() {
+                last.3 = open.iter().map(|c| c.name.clone()).collect();
+            }
             match outcome {
                 // The provider said it doesn't fit: learn the window, compact harder, retry.
                 Outcome::ContextFull { error, numbers } => {
@@ -3308,6 +3335,8 @@ impl ChatService {
         let computer_failed = &std::sync::atomic::AtomicBool::new(false);
         let computer_display = setup.computer_display.as_deref();
         let model_id = setup.model_id.as_str();
+        // Time while a card waits for the user (Phase 46f).
+        let approval = &WaitClock::default();
         let work = join_all(ready.iter().enumerate().map(|(i, r)| {
             let mut cancel = cancelled.clone();
             let (grants, turns, done) = (&grants, &turns, &done);
@@ -3440,8 +3469,9 @@ impl ChatService {
                             panic_shortcut: PANIC_SHORTCUT_LABEL.into(),
                         }
                     });
-                    match self
-                        .ask(
+                    let answer = {
+                        let _waiting = approval.wait();
+                        self.ask(
                             cid,
                             reply_id,
                             &r.call,
@@ -3455,7 +3485,8 @@ impl ChatService {
                             &mut cancel,
                         )
                         .await
-                    {
+                    };
+                    match answer {
                         None => return,
                         Some(ApprovalDecision::Deny) => {
                             if r.computer.is_some() {
@@ -3651,6 +3682,7 @@ impl ChatService {
         // A stop also ends waiting calls at once, so `work` can finish in the same poll;
         // `select!` picks a ready branch at random, so check the stop itself.
         let finished = finished && !*cancelled.borrow();
+        reply.add_approval(approval.total());
         setup.grants = grants.into_inner().unwrap_or_else(|e| e.into_inner());
         // Results that arrived (also before a stop) go into the reply in call order.
         let mut outs = done.into_inner().unwrap_or_else(|e| e.into_inner());
@@ -4564,12 +4596,14 @@ const PLAYTEST_NUDGE_EVERY: usize = 25;
 /// 40 playtests without changing anything).
 const UNCHANGED_PLAYTESTS_NUDGE_EVERY: usize = 8;
 
-/// The reminder after `n` playtests since the last change to a file.
+/// The reminder after `n` playtests since the last change to a file. It fits checks too
+/// (Phase 46f): a verification that finds nothing wrong is told to report and stop, not to make
+/// a fix that isn't needed.
 fn unchanged_playtests_nudge(n: usize) -> String {
     format!(
-        "That was {n} playtests in a row without changing any file. If you know the likely \
-         cause, make the fix now and test it once; measuring it again won't make it more \
-         certain. If you don't know it yet, say what you are still missing."
+        "{n} playtests in a row without changing a file. If what you've seen already settles \
+         it, either make the change now and test it once, or, if nothing needs changing, say \
+         what the runs showed and stop."
     )
 }
 
@@ -4617,6 +4651,90 @@ struct ReplyBuilder {
     /// Whether the current step has had text or a tool call (Phase 46d). Its text can go on in
     /// the previous step's text block, so the blocks alone don't tell.
     step_spoke: bool,
+    /// When the reply started, and when its last step or tool call ended (Phase 46f).
+    reply_began: Option<Instant>,
+    last_activity: Option<Instant>,
+}
+
+/// Milliseconds of a duration, as usage stores them.
+fn millis(d: std::time::Duration) -> u32 {
+    u32::try_from(d.as_millis()).unwrap_or(u32::MAX)
+}
+
+/// Wall time while at least one approval card waits (Phase 46f): cards shown together count
+/// once, not once per card.
+#[derive(Default)]
+struct WaitClock(Mutex<(usize, Option<Instant>, std::time::Duration)>);
+
+/// One card waiting; the clock stops when the last guard goes (also when the wait is dropped).
+struct Waiting<'a>(&'a WaitClock);
+
+impl WaitClock {
+    fn wait(&self) -> Waiting<'_> {
+        let mut g = lock(&self.0);
+        if g.0 == 0 {
+            g.1 = Some(Instant::now());
+        }
+        g.0 += 1;
+        Waiting(self)
+    }
+
+    fn total(&self) -> std::time::Duration {
+        let g = lock(&self.0);
+        g.2 + g
+            .1
+            .filter(|_| g.0 > 0)
+            .map(|s| s.elapsed())
+            .unwrap_or_default()
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        let mut g = lock(&self.0.0);
+        g.0 = g.0.saturating_sub(1);
+        if g.0 == 0
+            && let Some(since) = g.1.take()
+        {
+            g.2 += since.elapsed();
+        }
+    }
+}
+
+/// A gap between two model steps longer than this that the time split doesn't explain is
+/// logged (Phase 46f).
+const LONG_GAP: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// Logs, at debug level, a gap between two model steps of which more than `LONG_GAP` was
+/// neither preparation, tools nor approval, with the calls that ran in it, so the next long
+/// gap can be traced in dev.log.
+fn log_step_gap(
+    cid: &str,
+    gap: std::time::Duration,
+    prepare: std::time::Duration,
+    timing: &Usage,
+    tools_then: u32,
+    approval_then: u32,
+    calls: &[String],
+) {
+    let tools = timing.tool_ms.saturating_sub(tools_then);
+    let approval = timing.approval_ms.saturating_sub(approval_then);
+    let other = millis(gap)
+        .saturating_sub(millis(prepare))
+        .saturating_sub(tools)
+        .saturating_sub(approval);
+    if u128::from(other) > LONG_GAP.as_millis() {
+        tracing::debug!(
+            conversation = %cid,
+            gap_ms = millis(gap),
+            prepare_ms = millis(prepare),
+            tool_ms = tools,
+            approval_ms = approval,
+            other_ms = other,
+            calls = %if calls.is_empty() { "none".to_owned() } else { calls.join(", ") },
+            "a long gap between model steps that isn't model, tool, approval or preparation time"
+        );
+    }
 }
 
 fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
@@ -4631,6 +4749,10 @@ fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
             model_ms: a.model_ms.saturating_add(b.model_ms),
             first_token_ms: a.first_token_ms.saturating_add(b.first_token_ms),
             slowest_step_ms: a.slowest_step_ms.max(b.slowest_step_ms),
+            reply_ms: a.reply_ms.saturating_add(b.reply_ms),
+            tool_ms: a.tool_ms.saturating_add(b.tool_ms),
+            approval_ms: a.approval_ms.saturating_add(b.approval_ms),
+            prepare_ms: a.prepare_ms.saturating_add(b.prepare_ms),
         }),
     }
 }
@@ -4708,8 +4830,24 @@ impl ReplyBuilder {
         self.end_thinking();
     }
 
+    /// Starts the reply's clock (Phase 46f); the first step starts it if nothing did.
+    fn start_clock(&mut self) {
+        self.reply_began.get_or_insert_with(Instant::now);
+    }
+
+    /// Time spent building a step's request.
+    fn add_prepare(&mut self, took: std::time::Duration) {
+        self.timing.prepare_ms = self.timing.prepare_ms.saturating_add(millis(took));
+    }
+
+    /// Time spent waiting for approval cards.
+    fn add_approval(&mut self, took: std::time::Duration) {
+        self.timing.approval_ms = self.timing.approval_ms.saturating_add(millis(took));
+    }
+
     fn begin_step(&mut self) {
         self.end_step_timing();
+        self.start_clock();
         self.step_began = Some(Instant::now());
         self.step_first_event = None;
         self.end_thinking();
@@ -4725,9 +4863,9 @@ impl ReplyBuilder {
         let Some(began) = self.step_began.take() else {
             return;
         };
-        let ms = |d: std::time::Duration| u32::try_from(d.as_millis()).unwrap_or(u32::MAX);
-        let took = ms(began.elapsed());
-        let first = self.step_first_event.take().map_or(took, ms);
+        self.last_activity = Some(Instant::now());
+        let took = millis(began.elapsed());
+        let first = self.step_first_event.take().map_or(took, millis);
         let t = &mut self.timing;
         t.steps += 1;
         t.model_ms = t.model_ms.saturating_add(took);
@@ -4740,7 +4878,11 @@ impl ReplyBuilder {
         if self.timing.steps == 0 {
             return tokens;
         }
-        add_usage(tokens, Some(self.timing))
+        let mut timing = self.timing;
+        if let (Some(began), Some(last)) = (self.reply_began, self.last_activity) {
+            timing.reply_ms = millis(last.saturating_duration_since(began));
+        }
+        add_usage(tokens, Some(timing))
     }
 
     /// Applies an event. Text is buffered (see `flush`); other events the UI shows are
@@ -4977,6 +5119,8 @@ impl ReplyBuilder {
     fn push_result(&mut self, id: &str, out: ToolOutput) {
         self.end_thinking();
         let duration_ms = call_duration(&out);
+        self.timing.tool_ms = self.timing.tool_ms.saturating_add(out.duration_ms);
+        self.last_activity = Some(Instant::now());
         let mut content = out.content;
         // Every PLAYTEST_NUDGE_EVERY playtests in one reply, a reminder to stop going round in
         // circles (Phase 46c: one reply ran about 260).
@@ -6543,6 +6687,41 @@ pub(crate) mod tests {
             Some(StreamEvent::Done { message: Some(m) }) => m,
             other => panic!("ends with a saved reply: {other:?}"),
         }
+    }
+
+    #[tokio::test]
+    async fn a_reply_records_the_time_spent_waiting_for_approval() {
+        let mcp = fs_mcp();
+        let f = fixture_with(
+            vec![
+                turn(
+                    call("c1", "fs__write", "{\"path\":\"a.txt\"}"),
+                    StopReason::ToolUse,
+                ),
+                turn(vec![text("Done.")], StopReason::EndTurn),
+                vec![text("Title"), ev(ChatEvent::Stop(StopReason::EndTurn))],
+            ],
+            Some(mcp),
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        wait_approval(&f, "c1").await;
+        tokio::time::sleep(std::time::Duration::from_millis(150)).await;
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "c1", ApprovalDecision::AllowOnce)
+        );
+        f.sink.wait_finished().await;
+        let u = saved(&f).usage.expect("usage");
+        assert_eq!(u.steps, 2);
+        assert!(u.approval_ms >= 140, "the card waited about 150 ms: {u:?}");
+        assert!(
+            u.reply_ms >= u.model_ms + u.approval_ms,
+            "the parts fit in the reply: {u:?}"
+        );
     }
 
     #[tokio::test]
@@ -11362,7 +11541,7 @@ mod playtest_nudge_tests {
 
     fn unchanged(content: &[ContentBlock]) -> bool {
         content.iter().any(|b| {
-            matches!(b, ContentBlock::Text { text, .. } if text.contains("without changing any file"))
+            matches!(b, ContentBlock::Text { text, .. } if text.contains("without changing a file"))
         })
     }
 
@@ -11388,24 +11567,50 @@ mod playtest_nudge_tests {
             }
         }
         assert_eq!(nudges, [8, 18], "after 8 in a row, and 8 after the edit");
-        assert!(unchanged_playtests_nudge(8).contains("make the fix now"));
+        // Phase 46f: it fits a check that finds nothing to fix, too.
+        let text = unchanged_playtests_nudge(8);
+        assert!(text.starts_with("8 playtests in a row without changing a file."));
+        assert!(text.contains("make the change now and test it once"));
+        assert!(text.contains("if nothing needs changing, say what the runs showed and stop"));
+        assert!(!text.contains("fix"), "a check may have nothing to fix");
         assert!(changes_files("write_file") && !changes_files("read_file"));
     }
 
     #[test]
     fn each_model_step_is_timed() {
         let mut reply = ReplyBuilder::default();
+        reply.start_clock();
         assert_eq!(reply.total_usage(), None, "nothing asked yet");
-        for _ in 0..2 {
+        for i in 0..2 {
+            // Building the request (Phase 46f).
+            std::thread::sleep(std::time::Duration::from_millis(10));
+            reply.add_prepare(std::time::Duration::from_millis(10));
             reply.begin_step();
             std::thread::sleep(std::time::Duration::from_millis(15));
             reply.apply(ChatEvent::TextDelta("hi".into()));
+            reply.apply(ChatEvent::ToolUseStart {
+                id: format!("t{i}"),
+                name: "read_file".into(),
+            });
             std::thread::sleep(std::time::Duration::from_millis(15));
             reply.end_step_timing();
-            // Tool time between steps doesn't count.
+            // Tool time between steps isn't model time.
             std::thread::sleep(std::time::Duration::from_millis(40));
+            reply.push_result(
+                &format!("t{i}"),
+                ToolOutput {
+                    content: vec![ContentBlock::text("ok")],
+                    is_error: false,
+                    duration_ms: 40,
+                },
+            );
         }
         let u = reply.total_usage().expect("timed");
+        assert_eq!(u.tool_ms, 80, "{u:?}");
+        assert_eq!(u.prepare_ms, 20, "{u:?}");
+        assert_eq!(u.approval_ms, 0, "{u:?}");
+        assert!(u.reply_ms >= u.model_ms + u.tool_ms + u.prepare_ms, "{u:?}");
+        assert!(u.reply_ms < 400, "{u:?}");
         assert_eq!(u.steps, 2);
         assert!(u.model_ms >= 60 && u.model_ms < 120, "{u:?}");
         assert!(

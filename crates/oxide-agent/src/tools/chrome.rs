@@ -223,7 +223,12 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              read: anything that changes the page belongs in an eval step. Frames (default 4 \
              with watch, 8 without, spread over the run) come back as a contact sheet plus the \
              last frame larger; frames.max 0 returns numbers only, which is much cheaper while \
-             you tune. Console \
+             you tune. To see a character or an object up close, give frames.around the game's \
+             own screen-point helper or a CSS selector (\"frames\": {\"around\": \
+             \"game.debug.screen(x, z)\", \"size\": 320}): each frame is then a sharp square of \
+             that many page pixels around the point, read again before each frame so a moving \
+             thing stays in it. Don't move the game's camera, and don't download or crop \
+             pictures. Console \
              errors during the run are listed. Example: [{\"eval\":\"player.setPosition(0,1,0)\"},\
              {\"down\":\"KeyW\"},{\"until\":\"player.getPosition().z < -5\",\"timeout\":3000},\
              {\"press\":\"Space\",\"ms\":150},{\"wait\":700},{\"up\":\"KeyW\"}]. Chrome shows a \
@@ -242,7 +247,9 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                         "type": "object",
                         "properties": {
                             "max": { "type": "integer", "minimum": 0, "maximum": 16, "description": "Most frames (default 4 with watch, 8 without); 0 for numbers only." },
-                            "every_ms": { "type": "integer", "minimum": 50, "maximum": 2000, "description": "Shortest gap between frames (default 200)." }
+                            "every_ms": { "type": "integer", "minimum": 50, "maximum": 2000, "description": "Shortest gap between frames (default 200)." },
+                            "around": { "type": "string", "description": "Close-up frames: a CSS selector or a read-only JavaScript expression returning a point in page pixels (e.g. \"game.debug.screen(x, z)\"), read before each frame; each frame is a square around it. Falls back to the full viewport, saying why, when the point can't be found." },
+                            "size": { "type": "integer", "minimum": 80, "maximum": 1200, "description": "Side of the close-up square in page pixels (default 320)." }
                         }
                     },
                     "watch": {
@@ -438,6 +445,20 @@ mod tests {
             play.description
                 .contains("the middle of the element it matches")
         );
+        // Phase 46f: close-up frames around a point, and their limits.
+        let frames = &play.schema["properties"]["frames"]["properties"];
+        assert_eq!(frames["around"]["type"], json!("string"));
+        assert_eq!(frames["size"]["minimum"], json!(80));
+        assert_eq!(frames["size"]["maximum"], json!(1200));
+        assert!(
+            frames["size"]["description"]
+                .as_str()
+                .unwrap()
+                .contains("default 320")
+        );
+        assert!(play.description.contains("frames.around"));
+        assert!(play.description.contains("Don't move the game's camera"));
+        assert!(play.description.contains("don't download or crop"));
     }
 
     #[test]

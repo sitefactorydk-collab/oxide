@@ -121,6 +121,12 @@ export function pagePoint(
   dpr: number,
   view: { w: number; h: number },
 ): [number, number] | string {
+  const p = cssPoint(v, view);
+  return typeof p === "string" ? p : [Math.round(p[0] * dpr), Math.round(p[1] * dpr)];
+}
+
+/** Like `pagePoint`, but the point stays in page (CSS) pixels, unrounded (Phase 46f). */
+export function cssPoint(v: unknown, view: { w: number; h: number }): [number, number] | string {
   let x: unknown;
   let y: unknown;
   if (Array.isArray(v)) [x, y] = v;
@@ -129,7 +135,66 @@ export function pagePoint(
     return `the expression must return [x, y] or {x, y} in page pixels, not ${fmtValue(v)}`;
   if (x < 0 || y < 0 || x >= view.w || y >= view.h)
     return `the point (${Math.round(x)}, ${Math.round(y)}) is outside the visible page (${view.w}×${view.h} page pixels)`;
-  return [Math.round(x * dpr), Math.round(y * dpr)];
+  return [x, y];
+}
+
+/** Close-up frames (Phase 46f): the side of the square around `frames.around`, in page pixels. */
+export const CLOSEUP_SIZE = 320;
+export const CLOSEUP_MIN = 80;
+export const CLOSEUP_MAX = 1200;
+
+/** `frames.size` as the model gave it, clamped to 80–1200 (320 when missing or not a number). */
+export function closeupSize(v: unknown): number {
+  const n = Math.round(Number(v ?? CLOSEUP_SIZE));
+  if (!Number.isFinite(n)) return CLOSEUP_SIZE;
+  return Math.min(CLOSEUP_MAX, Math.max(CLOSEUP_MIN, n));
+}
+
+/** A `Page.captureScreenshot` clip: page pixels, taken at the device's scale. */
+export interface Clip {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  scale: number;
+}
+
+/**
+ * The square of `size` page pixels around a page point, moved (not cut) to stay inside the
+ * viewport and never bigger than it; `pixels` is its side in the picture (page pixels × the
+ * device scale), since the clip is taken at the device's scale rather than cut from a
+ * scaled-down full frame.
+ */
+export function closeupClip(
+  at: [number, number],
+  size: number,
+  dpr: number,
+  view: { w: number; h: number },
+): { clip: Clip; pixels: number } {
+  const side = Math.max(1, Math.min(size, Math.floor(view.w), Math.floor(view.h)));
+  const fit = (c: number, max: number) =>
+    Math.round(Math.min(Math.max(0, c - side / 2), Math.max(0, max - side)));
+  return {
+    clip: { x: fit(at[0], view.w), y: fit(at[1], view.h), width: side, height: side, scale: 1 },
+    pixels: Math.round(side * (dpr || 1)),
+  };
+}
+
+/**
+ * One close-up frame's plan: the clip around the point, or, when the point couldn't be found
+ * (`found` is the reason), the full viewport with a note the first time that reason comes up.
+ */
+export function closeupFrame(
+  found: [number, number] | string,
+  size: number,
+  dpr: number,
+  view: { w: number; h: number },
+  seen: Set<string>,
+): { clip?: Clip; note?: string } {
+  if (typeof found !== "string") return { clip: closeupClip(found, size, dpr, view).clip };
+  if (seen.has(found)) return {};
+  seen.add(found);
+  return { note: `full viewport instead of a close-up: ${found}` };
 }
 
 /**

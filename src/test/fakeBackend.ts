@@ -993,6 +993,10 @@ function saveReply(
       modelMs: 95_000,
       firstTokenMs: 61_000,
       slowestStepMs: 70_000,
+      replyMs: 140_000,
+      toolMs: 20_000,
+      approvalMs: 0,
+      prepareMs: 3_000,
     },
     feedback: null,
   };

@@ -4,15 +4,18 @@
 // untrusted, carry no keyCode and can't be held; these are what a real keyboard sends.
 
 import {
+  type Clip,
   CLICK_GAP_MS,
   CLICK_HOLD_MS,
   clickMs,
+  closeupFrame,
+  closeupSize,
+  cssPoint,
   defaultFrameCount,
   evalError,
   evalResults,
   fmtValue,
   oneLine,
-  pagePoint,
   selectorProbe,
   secs,
   summarizeWatch,
@@ -468,6 +471,8 @@ const BUTTON_BITS: Record<string, number> = { left: 1, right: 2, middle: 4 };
 interface Frame {
   t: number;
   data: string;
+  /** Taken around `frames.around` (Phase 46f), not the whole viewport. */
+  closeup?: boolean;
 }
 
 interface PlayOptions {
@@ -561,6 +566,17 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const askedEvery = Math.min(2_000, Math.max(50, Math.round(Number(fr.every_ms ?? 200)) || 200));
   // Spread the frames over the whole run (the last one is taken at the end).
   const every = maxFrames > 1 ? Math.max(askedEvery, Math.ceil(planned / (maxFrames - 1))) : 0;
+  // Close-up frames (Phase 46f): a square of `size` page pixels around a point that a CSS
+  // selector or an expression gives, read again before each frame so a moving thing stays in it.
+  let around: string | null = null;
+  if (fr.around !== undefined && fr.around !== null) {
+    if (typeof fr.around !== "string" || !fr.around.trim())
+      throw new Error(
+        'frames.around needs a CSS selector or a JavaScript expression that returns a point in page pixels, e.g. "game.debug.screen(5, 3)".',
+      );
+    around = fr.around.trim().slice(0, 2_000);
+  }
+  const closeSize = closeupSize(fr.size);
   const rawWatch = rawWatchEarly;
   const watch = (
     Array.isArray(rawWatch) ? rawWatch : typeof rawWatch === "string" ? [rawWatch] : []
@@ -740,16 +756,60 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     rows.push({ t, values });
   };
 
+  /**
+   * Where a CSS selector (the element's middle) or, failing that, a JavaScript expression
+   * points, in page pixels with a label for the timeline; or why it can't be used. Used by mouse
+   * steps (Phases 46c, 46e) and close-up frames (Phase 46f).
+   */
+  const locate = async (text: string): Promise<{ at: Point; label: string } | string> => {
+    const probe = await evaluate(selectorProbe(text), 250);
+    const hit = probe.value as {
+      x?: number;
+      y?: number;
+      hidden?: boolean;
+      el?: string;
+    } | null;
+    if (hit && typeof hit === "object" && !hit.hidden) {
+      const p = cssPoint(hit, cssView);
+      return typeof p === "string" ? p : { at: p, label: ` (${hit.el ?? "element"})` };
+    }
+    const r = await evaluate(text, 250);
+    const js =
+      r.error !== undefined ? `the expression failed: ${r.error}` : cssPoint(r.value, cssView);
+    if (typeof js !== "string") return { at: js, label: "" };
+    if (hit && typeof hit === "object" && hit.hidden)
+      return `the element ${hit.el ?? ""} matches but isn't shown (no size)`;
+    if (probe.value === "none" && r.error !== undefined)
+      return `no element matches it as a CSS selector, and as JavaScript ${js.replace("the expression ", "it ")}`;
+    return js;
+  };
+
+  // Each reason a close-up fell back to the full viewport is told once (Phase 46f).
+  const aroundSeen = new Set<string>();
   const snap = async () => {
     const t = Math.round(performance.now() - t0);
     try {
+      let clip: Clip | undefined;
+      if (around) {
+        const found = await locate(around);
+        const plan = closeupFrame(
+          typeof found === "string" ? found : found.at,
+          closeSize,
+          dpr,
+          cssView,
+          aroundSeen,
+        );
+        clip = plan.clip;
+        if (plan.note) timeline.push(`${secs(t)} frame: ${plan.note}`);
+      }
       const shot = await send<{ data: string }>("Page.captureScreenshot", {
         format: "jpeg",
         quality: 70,
         captureBeyondViewport: false,
         fromSurface: true,
+        ...(clip ? { clip } : {}),
       });
-      frames.push({ t, data: shot.data });
+      frames.push({ t, data: shot.data, closeup: Boolean(clip) });
     } catch {
       // A frame that couldn't be taken (the page navigating): skip it.
     }
@@ -837,38 +897,13 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
         if (Array.isArray(s.at)) at = s.at;
         else {
           // A CSS selector first (the element's middle), then the text as JavaScript.
-          const text = s.at.expr;
-          const probe = await evaluate(selectorProbe(text), 250);
-          const hit = probe.value as {
-            x?: number;
-            y?: number;
-            hidden?: boolean;
-            el?: string;
-          } | null;
-          let found: Point | string;
-          let label = "";
-          if (hit && typeof hit === "object" && !hit.hidden) {
-            found = pagePoint(hit, dpr, cssView);
-            label = ` (${hit.el ?? "element"})`;
-          } else {
-            const r = await evaluate(text, 250);
-            const js =
-              r.error !== undefined
-                ? `the expression failed: ${r.error}`
-                : pagePoint(r.value, dpr, cssView);
-            found =
-              typeof js === "string" && hit && typeof hit === "object" && hit.hidden
-                ? `the element ${hit.el ?? ""} matches but isn't shown (no size)`
-                : typeof js === "string" && probe.value === "none" && r.error !== undefined
-                  ? `no element matches it as a CSS selector, and as JavaScript ${js.replace("the expression ", "it ")}`
-                  : js;
-          }
+          const found = await locate(s.at.expr);
           if (typeof found === "string") {
             note(`skipped: ${found}`);
             continue;
           }
-          at = found;
-          note(`at ${at.join(",")}${label}`);
+          at = [Math.round(found.at[0] * dpr), Math.round(found.at[1] * dpr)];
+          note(`at ${at.join(",")}${found.label}`);
         }
       }
       switch (s.kind) {
@@ -1039,9 +1074,13 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const sheet = await contactSheet(frames).catch(() => null);
   const last = frames[frames.length - 1];
   if (sheet) {
+    const close = frames.filter((f) => f.closeup).length;
+    const closeNote = around
+      ? `; close-up frames around “${oneLine(around, 80)}” (${closeSize}×${closeSize} page pixels)${close < frames.length ? `, ${frames.length - close} of them the full viewport (see the timeline)` : ""}`
+      : "";
     lines.push(
       "",
-      `Frames: ${frames.length}${maxFrames > 1 ? ` (about every ${every} ms, the last at the end)` : ""}. The first picture is a contact sheet, each frame labelled with its number and time; the second is the last frame larger.`,
+      `Frames: ${frames.length}${maxFrames > 1 ? ` (about every ${every} ms, the last at the end)` : ""}${closeNote}. The first picture is a contact sheet, each frame labelled with its number and time; the second is the last frame larger.`,
     );
   } else if (maxFrames === 0) {
     lines.push(

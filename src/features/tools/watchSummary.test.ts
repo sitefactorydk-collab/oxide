@@ -1,9 +1,13 @@
 // The play tool's watch summaries (extension/src/watch.ts, Phase 41): sudden changes are named,
 // so a respawn or a teleport can't pass for gameplay. Eval results and zero-padded digits:
-// Phase 46.
+// Phase 46. Close-up frames: Phase 46f.
 import { describe, expect, it } from "vitest";
 import {
   clickMs,
+  closeupClip,
+  closeupFrame,
+  closeupSize,
+  cssPoint,
   defaultFrameCount,
   evalError,
   evalResults,
@@ -304,5 +308,67 @@ describe("mouse steps at a CSS selector (Phase 46e)", () => {
     const code = selectorProbe(sel);
     expect(() => new Function(`return ${code};`)).not.toThrow();
     expect(code).toContain(JSON.stringify(sel));
+  });
+});
+
+describe("close-up frames (Phase 46f)", () => {
+  const view = { w: 1280, h: 529 };
+  it("works out the clip from a page point, the device scale and the size", () => {
+    expect(closeupClip([600, 260], 320, 1.5, view)).toEqual({
+      clip: { x: 440, y: 100, width: 320, height: 320, scale: 1 },
+      pixels: 480,
+    });
+    expect(closeupClip([600, 260], 100, 2, view)).toEqual({
+      clip: { x: 550, y: 210, width: 100, height: 100, scale: 1 },
+      pixels: 200,
+    });
+  });
+  it("moves the clip inside the viewport at its edges, never bigger than it", () => {
+    expect(closeupClip([10, 5], 320, 1, view).clip).toMatchObject({ x: 0, y: 0, width: 320 });
+    expect(closeupClip([1275, 525], 320, 1, view).clip).toMatchObject({ x: 960, y: 209 });
+    const big = closeupClip([640, 260], 1200, 1.5, view);
+    expect(big.clip).toMatchObject({ x: 376, y: 0, width: 529, height: 529 });
+    expect(big.pixels).toBe(794);
+  });
+  it("clamps the size to 80–1200, 320 by default", () => {
+    expect(closeupSize(undefined)).toBe(320);
+    expect(closeupSize("abc")).toBe(320);
+    expect(closeupSize(10)).toBe(80);
+    expect(closeupSize(5000)).toBe(1200);
+    expect(closeupSize(400.4)).toBe(400);
+  });
+  it("falls back to the full frame when around fails, saying why once", () => {
+    const seen = new Set<string>();
+    const why = cssPoint([2000, 10], view);
+    expect(typeof why).toBe("string");
+    const first = closeupFrame(why, 320, 1.5, view, seen);
+    expect(first.clip).toBeUndefined();
+    expect(first.note).toContain("full viewport instead of a close-up: the point (2000, 10)");
+    expect(closeupFrame(why, 320, 1.5, view, seen)).toEqual({});
+    const other = closeupFrame("the expression failed: ReferenceError", 320, 1.5, view, seen);
+    expect(other.note).toContain("ReferenceError");
+    expect(closeupFrame([600, 260], 320, 1.5, view, seen).clip).toMatchObject({ x: 440 });
+  });
+  it("uses an element's middle for a selector", () => {
+    const el = document.createElement("div");
+    el.id = "hero";
+    document.body.appendChild(el);
+    el.getBoundingClientRect = () =>
+      ({ left: 100, top: 50, width: 40, height: 40, right: 140, bottom: 90 }) as DOMRect;
+    const hit = new Function(`return ${selectorProbe("#hero")};`)() as {
+      x: number;
+      y: number;
+      el: string;
+    };
+    expect(hit).toMatchObject({ x: 120, y: 70, el: "div#hero" });
+    const at = cssPoint(hit, view) as [number, number];
+    expect(closeupFrame(at, 80, 1, view, new Set()).clip).toEqual({
+      x: 80,
+      y: 30,
+      width: 80,
+      height: 80,
+      scale: 1,
+    });
+    el.remove();
   });
 });

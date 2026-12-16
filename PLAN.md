@@ -1499,6 +1499,140 @@ Requested by the user on 2026-12-14, after Emberfall M9 (loot and inventory): to
 
 **Exit (manual, on Windows):** reload the extension (0.1.12); in Emberfall M10, an inventory cell is clicked with `{"click": "#inv-grid .inv-item[data-index='0']"}` and equips the item.
 
+### Phase 46f — Close-up playtest frames; a nudge that fits checks; where a reply's time went
+Requested by the user on 2026-12-16, after the Emberfall chat "Verify skeleton and boss attack swing direction" (Strata `qwen4-35b-a3b-ud-iq3_xxs`). This was the first chat with the image limit, the unchanged-playtest nudge and model timing (see PROGRESS.md, "Long visual chats", 2026-12-16).
+
+The result was good: both attacks were verified, no code changed, and it took 18 minutes instead of over an hour. Model steps took ~9 s each, down from 25–70 s. **Three problems:**
+1. **It couldn't get a close look.** Playtest frames are always the whole viewport, scaled into the contact sheet, so a skeleton is a few dozen pixels tall.
+   - Emberfall's camera.js sets the camera's position again every frame, so `eval` changes to `camera.position` lasted one frame.
+   - After ~22 playtests the model rendered the canvas itself and triggered browser downloads, which left 8 PNGs in the user's Downloads folder. It then cropped them with Python and opened the crops with `read_file`. Once it had close-ups, two looks settled it.
+2. **The unchanged-playtest nudge spoke of a fix that wasn't needed.** It fired at 8, 16 and 24 ("make the likely fix now"), but the task was to verify, and nothing needed fixing. The model rightly carried on.
+3. **~8.5 minutes of the 18 are unaccounted for.** Model time was 8.7 min (78 % of it before the first words), tools took 50 s and thinking 24 s. The rest is neither model time nor tool time, and Oxide doesn't measure it: approval waits, request building (compaction, image pruning, token counting) and storing results are all candidates.
+
+**Clean-room:** Oxide's own feature and wording.
+
+**Tasks:**
+- **Close-up frames (extension 0.1.13; `extension/src/play.ts`, `crates/oxide-agent/src/tools/chrome.rs`):**
+  - `frames` takes two new options:
+    - `around`: a read-only JavaScript expression or a CSS selector, resolved like a mouse step's target (Phase 46c/46e), that returns a point in page (CSS) pixels;
+    - `size`: the side of the square around it, in page pixels (default 320, 80–1200).
+  - The point is read just before each frame, so a moving character stays in frame.
+  - The frame is taken with `Page.captureScreenshot`'s `clip` around the point at device scale. It is clamped to the viewport, so it comes back sharp rather than as a crop of a scaled-down full frame.
+  - When the point is off the page, or the expression or selector fails, that frame is the full viewport, and the timeline says why (once per reason).
+  - The contact sheet and the larger last frame work as before. The result line says "close-up frames around `<expr>` (320×320 page pixels)".
+  - The schema, `chrome__play`'s description, the system prompt's playtest paragraph, the sample playtest skill and `extension/README.md` all say the same thing: to see a character or object up close, use `frames.around` with the game's own screen-point helper (e.g. `game.debug.screen(x, z)`). Don't move the game's camera, and don't download or crop pictures.
+- **The nudge fits checks too (`crates/oxide-agent/src/chat.rs`, `unchanged_playtests_nudge`):**
+  - New wording: "8 playtests in a row without changing a file. If what you've seen already settles it, either make the change now and test it once, or, if nothing needs changing, say what the runs showed and stop."
+  - The count, the 8-call rhythm and the 25th-reminder precedence stay as they are.
+- **Where a reply's time went (`Usage` in `crates/oxide-core/src/chat.rs`, `ReplyBuilder` in `crates/oxide-agent/src/chat.rs`):**
+  - New fields, with serde default (stored in the usage JSON, no migration):
+    - `reply_ms`: the reply's wall time, from start to the end of its last step;
+    - `tool_ms`: the sum of tool `duration_ms`;
+    - `approval_ms`: time spent waiting for the user's approval of a call, measured where the agent loop waits;
+    - `prepare_ms`: time spent building each step's request (compaction, `clear_results`, `drop_old_result_images`, token counting) before `stream_step`.
+  - What isn't model, tool, approval or preparation time is "other". The tooltip shows it only when it's over 10 % of the reply.
+  - `add_usage` sums the new fields. `total_usage` and the export carry them.
+  - Log at debug level any gap over 5 s between two steps that falls outside all four, with what ran in it, so the next long gap can be traced in `dev.log`.
+  - The usage tooltip (`usageText` in `src/features/chat/Messages.tsx`) adds: "18 min in all: 8 min 42 s model, 50 s tools, 2 min waiting for approval, 1 min preparing requests, 5 min other".
+  - Update the bindings `Usage` type, `fakeBackend.ts` usage, and every `Usage` literal that needs `..Default::default()`.
+
+**Tests:**
+- **Rust:**
+  - The play schema has `frames.around` and `frames.size` with their limits.
+  - The description and prompt wording.
+  - The new nudge text (update `playtests_without_a_file_change_get_a_reminder_to_try_the_fix`).
+  - `each_model_step_is_timed` also checks `reply_ms ≥ model_ms + tool_ms`, `prepare_ms` and `tool_ms`.
+  - A reply with an approved call records `approval_ms` for the wait.
+  - Old usage JSON without the new fields still reads.
+- **Vitest:**
+  - The close-up clip is worked out from a page point, the device scale and `size`, and clamped at the viewport's edges.
+  - A failed `around` falls back to the full frame, with the reason once.
+  - A selector `around` uses the element's middle.
+  - The usage tooltip text shows "other" only when it's over 10 %.
+- **Real Chrome** (ignored test in `crates/oxide-bridge/tests/real_chrome.rs`): a run with `frames.around` on a 40×40 element returns frames of the clip's size, centred on it.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.13) and restart Oxide.
+2. In a new Emberfall chat, ask: "Check up close that the skeleton's sword swings forward when it attacks." The model uses `frames.around` with `game.debug.screen(...)` and judges from the close-ups within a few playtests. It doesn't download files, move the camera or crop with Python.
+3. A verification that finds nothing wrong, with 8 playtests or more, gets the new nudge wording and ends with a report.
+4. The reply's usage tooltip shows the full time split, and the parts add up to the reply's length.
+
+### Phase 46g — Record first, look later: playtest recordings with timed frames and game state
+Requested by the user on 2026-12-16, after the skeleton check (Phase 46f) and a talk about recording playtests.
+
+Today a playtest takes at most 16 frames, at least 50 ms apart. The model must guess in advance when the interesting moment comes. A sword swing lasts ~300 ms, so frames 200 ms apart can miss its key pose. The skeleton check ran ~22 playtests mostly to re-time and re-frame the same few seconds. Each run meant reloading, setting up and triggering again, and paying for new pictures.
+
+**The idea:**
+- One playtest records densely to disk.
+- Every frame gets its time and the game's watched values at that same moment.
+- The model gets numbers first.
+- It then asks the recording for just the frames it needs, close up if it wants, as often as it likes, without playing again.
+
+**Clean-room:** Oxide's own feature and wording. This is not a screen recorder: frames come from the Chrome tab itself, not the desktop, so nothing else on the user's screen is captured and the browser needn't be on top. (The user's own Tallycast, a desktop recorder, was considered; it fits computer use and exporting videos better, in a later phase.)
+
+**Tasks:**
+- **Recording in `chrome__play` (extension 0.1.14; `extension/src/play.ts`, `extension/src/record.ts` new; `crates/oxide-agent/src/tools/chrome.rs`):**
+  - A new `record` argument: `{ "fps": 1–60 (default 20), "clock": "live" | "stepped" (default "stepped"), "max_side": 480–1920 (default 1280) }`. The recording covers the timed part of the run (after the setup steps, until the last step, `until` or `duration_ms`), capped at **20 s** and **600 frames**.
+  - **Watch values per frame:** in a recording, `watch` expressions are read on every recorded frame, in the same task as the picture is taken, so a frame and its values belong to the same moment. `watch_every_ms` is ignored, and the result says so once.
+  - **`clock: "stepped"`** (exact times, for games driven by `requestAnimationFrame`):
+    - The extension installs a small clock in the page. It replaces `performance.now`, `Date.now`, `requestAnimationFrame` and `cancelAnimationFrame`, and works without a reload: a game loop picks it up at its next frame.
+    - The clock then advances exactly `1000/fps` ms per frame. Each frame: run the queued animation callbacks with the new time, wait for the page to present (two real animation frames), read the watches and take the picture.
+    - Step times (`at`), key holds, `until` and `duration_ms` count in game time.
+    - Timers (`setTimeout`/`setInterval`) and audio stay on real time; the description says so.
+    - When the run ends, the real clock comes back, continuing from the game time reached so the game doesn't jump.
+    - If no animation callback arrives within 500 ms (a game not driven by `requestAnimationFrame`), the run falls back to `"live"` and says why.
+  - **`clock: "live"`** (any page): frames come from Chrome's screencast (`Page.startScreencast`, JPEG, frames acknowledged as they arrive). Each frame's time comes from the screencast's own timestamp, relative to the run's start. The watches are read as each frame arrives. Chrome sends a frame only when the page repaints, so the result notes the real frame rate and the longest gap.
+  - **Frames go to Oxide as they are taken**, in `record_frame` messages over the bridge (a few frames per message), not in one large result. Oxide writes them to disk as they arrive. If the bridge or the tab goes away mid-run, the frames received so far are kept, and the result says the recording is partial.
+- **Storing recordings (`crates/oxide-agent/src/recordings.rs` new):**
+  - Each recording is stored in the app's data folder under `recordings/<chat id>/<recording id>/`. It holds the JPEG frames and `index.json`, with one entry per frame: number, time in ms, size, the watched values, and a motion score.
+  - The motion score is the mean difference from the previous frame on a 64-pixel-wide grey copy, worked out in Rust while saving.
+  - Recordings are deleted with their chat. If all recordings together go over **1 GB**, the oldest are deleted, and later calls that name them say so.
+- **What the `chrome__play` result holds for a recording:** no pictures by default (`frames.max` still works beside a recording). Instead:
+  - the recording's id, frame count, real frame rate, clock, length, and the viewport in page and recording pixels;
+  - per watched value: first, last, min and max with their times, plus the sudden-change notes (the Phase 44/45 rules on the recorded series);
+  - the **busiest moments**: up to 5 time spans where the motion score or a watched value changed most, each with its frame numbers;
+  - one line on what to do next: "Ask `chrome__frames` for the frames you need (by time or frame number, optionally close up)."
+- **A new tool, `chrome__frames`** (served by Oxide from disk; it works with Chrome closed and after the tab is gone):
+  - **Arguments:** `recording` (id; default the reply's latest); then `from_ms`/`to_ms` with `every` (each Nth frame) or `count` (spread evenly), or `frames` (a list of frame numbers); `max` (default 6, at most 12); `around` (a point in page pixels `[x, y]`, or the name of a watched value that returns a point, read per frame); `size` (page pixels, default 320); `sheet` (true: one contact sheet; false: separate pictures; default true over 4 frames).
+  - **Cropping** uses Phase 46f's clip rules (clamped to the frame) and is done in Rust with the `image` crate at the recording's resolution.
+  - **Each picture's label:** frame number, time, and the watched values the model names in `show` (default: all, up to 3 values, cut to 40 characters).
+  - **Errors** name what's wrong: unknown recording, an empty time span, or a watched value that wasn't a point. Results go through the usual image limit (Phase "Long visual chats", 2026-12-16).
+- **Watching a recording yourself (`src/features/tools/`):**
+  - The tool line of a recorded `chrome__play` shows a small player over the frames: play/pause, a scrubber, frame number, time and the watched values of the current frame.
+  - The frames are read through a new command `recording_frame(chat, recording, n)`, with an `allow-recording-frame` entry in `capabilities/default.json`.
+  - No video file and no FFmpeg; a later phase can add exporting a recording as MP4.
+- **Wording:**
+  - `chrome__play`'s description, the system prompt's playtest paragraph and the sample playtest skill: for anything fast (a swing, a hit, a jump), record once (`record`). Read the numbers and the busiest moments, then use `chrome__frames` for the frames that settle it, close up with `around`. Don't replay the same scene just to re-time frames.
+  - The same goes in `extension/README.md`.
+- **Docs:** PROGRESS.md and ARCHITECTURE notes in `crates/oxide-agent/src/recordings.rs`.
+
+**Tests:**
+- **Vitest (extension):**
+  - The stepped clock advances exactly `1000/fps` per frame, runs queued callbacks with that time, restores the real clock continuing from game time, and falls back to live when no callback comes.
+  - `at`, key holds and `until` count in game time when stepped.
+  - The watches are read once per frame, with the frame's time.
+  - The 600-frame and 20 s caps.
+  - Frames are sent in batches; a partial recording is reported.
+- **Rust:**
+  - Saving frames and `index.json`; the motion score on known images.
+  - The busiest-moments summary picks the spans of a planted change.
+  - `chrome__frames` selection by time span with `every` and `count`, by frame list, and `max`.
+  - `around` as a fixed point and as a watched point; clamping at the edges.
+  - Labels; errors for an unknown recording or empty span.
+  - Recordings deleted with their chat, and the 1 GB cap.
+  - The `chrome__play` result text for a recording.
+  - The description, prompt and skill wording.
+- **Frontend (Vitest):** the player steps through frames with the right time and values (fake backend), and the capability entry exists (`acl.rs` tests).
+- **Real Chrome** (ignored test in `crates/oxide-bridge/tests/real_chrome.rs`):
+  - A page whose box moves 10 px per animation frame, recorded at 30 fps for 1 s with `clock: "stepped"`, gives 30 frames 33 ms apart, and each frame's watched x matches the box's position in its picture.
+  - The same page with `clock: "live"` gives frames with increasing times.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.14) and restart Oxide.
+2. In a new Emberfall chat, ask: "Record the skeleton's attack and check that its sword swings forward." The model records once (`record`, stepped clock). From the numbers it finds when the attack happens and asks `chrome__frames` for a few close-ups of that span. It decides in about 3 playtests or fewer, with no downloads or camera changes.
+3. Open the recorded `chrome__play` call in the transcript and scrub through the recording: frames, times and values match what the model reported.
+4. While the game runs with the stepped clock, a 2 s key hold moves the hero as far as 2 s of normal play does, and the game runs normally after the playtest.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

@@ -131,6 +131,24 @@ async fn call(b: &Bridge, session: &str, tool: &str, args: Value) -> McpToolResu
 }
 
 /// The number of the first element on a `read_page` page whose description contains `what`.
+/// The last picture of a result, decoded.
+fn last_image(r: &McpToolResult) -> image::RgbImage {
+    use base64::Engine as _;
+    let data = r
+        .content
+        .iter()
+        .rev()
+        .find_map(|c| match c {
+            McpContent::Image { data, .. } => Some(data),
+            _ => None,
+        })
+        .expect("a picture");
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(data)
+        .expect("base64");
+    image::load_from_memory(&bytes).expect("decodes").to_rgb8()
+}
+
 fn ref_of(page: &str, what: &str) -> u64 {
     for (i, _) in page.match_indices('[') {
         let rest = &page[i + 1..];
@@ -1005,6 +1023,68 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
         }
     }
     assert_eq!(v["got"][2], json!([15, 15]), "{t}");
+
+    // Phase 46f: close-up frames around a 40×40 element come back as squares of the clip's
+    // size (at the device's scale), centred on it; when the selector finds nothing, the frame
+    // is the full viewport and the timeline says why, once.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [
+                {"eval": "const b = document.createElement('div'); b.id = 'box'; b.style.cssText = 'position:fixed;left:300px;top:120px;width:40px;height:40px;background:#f00;z-index:9'; document.body.appendChild(b); 'box'"},
+                {"wait": 300}
+            ],
+            "frames": {"around": "#box", "size": 120, "max": 2}
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("close-up frames around “#box” (120×120 page pixels)"),
+        "{t}"
+    );
+    assert!(!t.contains("full viewport"), "{t}");
+    let dpr: f64 = t
+        .split(" page pixels × ")
+        .nth(1)
+        .and_then(|v| v.split_whitespace().next())
+        .and_then(|v| v.parse().ok())
+        .expect("the device scale");
+    let side = (120.0 * dpr).round() as u32;
+    let last = last_image(&r);
+    assert_eq!((last.width(), last.height()), (side, side), "{t}");
+    let red = |x: u32, y: u32| {
+        let p = last.get_pixel(x, y).0;
+        p[0] > 180 && p[1] < 90 && p[2] < 90
+    };
+    assert!(red(side / 2, side / 2), "the box is in the middle");
+    assert!(!red(3, 3) && !red(side - 4, side - 4), "and only there");
+    // A box 40 wide in 120 reaches a third of the way out on each side, not more.
+    assert!(red(side / 2 - side / 7, side / 2) && !red(side / 2 - side / 4, side / 2));
+
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({
+            "steps": [{"wait": 300}],
+            "frames": {"around": "#nothing-here", "size": 120, "max": 3}
+        }),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert_eq!(
+        t.matches("full viewport instead of a close-up: no element matches")
+            .count(),
+        1,
+        "{t}"
+    );
+    assert!(t.contains("3 of them the full viewport"), "{t}");
+    assert!(last_image(&r).width() > side, "{t}");
 
     // An expression that fails until a later step creates its value is read again, and the
     // summary says when it failed.

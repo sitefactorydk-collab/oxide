@@ -33,6 +33,7 @@ import {
 } from "@/features/tools/toolGroups";
 import { replySegments } from "@/features/tools/toolView";
 import { ReadNote } from "./Notes";
+import { usageTimeText } from "./usageTime";
 import { useStreams } from "./streams";
 import { attachmentsOf, messageText, thinkingOf, type ThinkingInfo } from "./thread";
 
@@ -110,6 +111,9 @@ function usageText(usage: Usage, modelLabel: string | null): string {
         `slowest step ${formatDuration(usage.slowestStepMs)})`,
     );
   }
+  // Where the reply's time went (Phase 46f).
+  const time = usageTimeText(usage);
+  if (time) parts.push(time);
   return (modelLabel ? `${modelLabel} · ` : "") + parts.join(" · ");
 }
 

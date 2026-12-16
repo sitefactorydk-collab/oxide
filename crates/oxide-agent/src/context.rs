@@ -516,7 +516,10 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              runs the old code. To click something in a 3D scene or on a moving page, give \
              the click step an expression that returns its point in page pixels (a helper in \
              the game) or a CSS selector for an element instead of working out screenshot \
-             pixels yourself. A playtest: open \
+             pixels yourself. To see a character or an object up close, use frames.around with \
+             the game's own screen-point helper (e.g. game.debug.screen(x, z)) or a CSS \
+             selector: each frame becomes a sharp close-up around it. Don't move the game's \
+             camera, and don't download, save or crop pictures. A playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
              verified only when a watched number or a frame from this playtest shows it; mark \
@@ -1288,6 +1291,10 @@ mod tests {
         assert!(with(true).contains("instead of storing it on window"));
         assert!(with(true).contains("reload it (chrome__navigate to the same address)"));
         assert!(with(true).contains("an expression that returns its point in page pixels"));
+        // Phase 46f: close-ups with frames.around, not the camera or cropped downloads.
+        assert!(with(true).contains("use frames.around with"));
+        assert!(with(true).contains("Don't move the game's"));
+        assert!(with(true).contains("don't download, save or crop pictures"));
         assert!(!with(false).contains("chrome__play"));
     }
 

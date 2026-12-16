@@ -100,6 +100,16 @@ pub struct Usage {
     pub first_token_ms: u32,
     /// The longest single step, in ms.
     pub slowest_step_ms: u32,
+    /// The reply's wall time, from its start to the end of its last step or tool call, in ms
+    /// (Phase 46f; 0 in replies saved before).
+    pub reply_ms: u32,
+    /// Tool time: the calls' durations summed (calls that ran side by side count each).
+    pub tool_ms: u32,
+    /// Time spent waiting for the user to answer approval cards (overlapping cards count once).
+    pub approval_ms: u32,
+    /// Time spent building each step's request before it was sent: compaction, clearing old
+    /// results and images, counting tokens.
+    pub prepare_ms: u32,
 }
 
 impl Usage {
@@ -119,6 +129,10 @@ impl Usage {
         pick(&mut self.model_ms, other.model_ms);
         pick(&mut self.first_token_ms, other.first_token_ms);
         pick(&mut self.slowest_step_ms, other.slowest_step_ms);
+        pick(&mut self.reply_ms, other.reply_ms);
+        pick(&mut self.tool_ms, other.tool_ms);
+        pick(&mut self.approval_ms, other.approval_ms);
+        pick(&mut self.prepare_ms, other.prepare_ms);
     }
 }
 
@@ -357,6 +371,32 @@ mod tests {
                 ..Default::default()
             }
         );
+    }
+
+    /// Usage saved before Phase 46f (no time split) still reads, with the new parts at 0; new
+    /// usage keeps them.
+    #[test]
+    fn old_usage_json_without_the_time_split_still_reads() {
+        let old: Usage = serde_json::from_str(
+            r#"{"inputTokens":5,"outputTokens":2,"steps":3,"modelMs":900,"firstTokenMs":400,"slowestStepMs":500}"#,
+        )
+        .expect("reads");
+        assert_eq!(old.model_ms, 900);
+        assert_eq!(
+            (old.reply_ms, old.tool_ms, old.approval_ms, old.prepare_ms),
+            (0, 0, 0, 0)
+        );
+        let new = Usage {
+            reply_ms: 5000,
+            tool_ms: 800,
+            approval_ms: 1200,
+            prepare_ms: 300,
+            ..old
+        };
+        let json = serde_json::to_value(new).expect("writes");
+        assert_eq!(json["replyMs"], 5000);
+        assert_eq!(json["approvalMs"], 1200);
+        assert_eq!(serde_json::from_value::<Usage>(json).expect("reads"), new);
     }
 
     #[test]

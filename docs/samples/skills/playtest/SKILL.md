@@ -33,6 +33,11 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
      `{"click": "#inventory .slot[data-index='0']"}`.
    - **Cost:** while you tune moves use `"frames": {"max": 0}` (numbers only). Ask for frames
      when you need to see the page.
+   - **A close look:** to see a character or an object up close (which way a sword swings,
+     whether a door opens), use `"frames": {"around": "game.debug.screen(x, z)", "size": 320}`
+     with the game's own screen-point helper or a CSS selector: each frame is a sharp square
+     around that point, following it as it moves. Don't move the game's camera (many games set
+     it again every frame) and don't download, save or crop pictures.
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the
    watched numbers: did the player move, how far, how high?
 5. **Each mechanic on its own, from a clean start.** Reset (eval, or `chrome__navigate`

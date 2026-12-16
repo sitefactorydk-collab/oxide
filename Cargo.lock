@@ -3897,6 +3897,7 @@ name = "oxide-bridge"
 version = "1.0.21"
 dependencies = [
  "base64 0.22.1",
+ "image",
  "oxide-core",
  "oxide-store",
  "rand 0.8.8",

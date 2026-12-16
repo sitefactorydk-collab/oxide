@@ -100,6 +100,14 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   pixels, or (from 0.1.11) an expression returning the point in page pixels, or (from 0.1.12) a
   CSS selector (the element's middle), read just before the step and converted by the
   extension; a point off the page, or a selector that matches nothing shown, skips the step.
+- Close-up frames (from 0.1.13): `"frames": {"around": "game.debug.screen(x, z)", "size": 320}`
+  takes each frame as a square of `size` page pixels (80–1200, default 320) around the point a
+  CSS selector or an expression gives, read again just before each frame so a moving thing
+  stays in it. The square is taken at the device's scale (sharp, not cut from a scaled-down
+  frame) and moved to stay inside the viewport. When the point is off the page or the
+  selector or expression fails, that frame is the full viewport and the timeline says why
+  (once per reason). Use it instead of moving the game's camera or saving and cropping
+  screenshots.
 - `watch` and `until` expressions must only read: ones that look like changes (assignments,
   `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).
