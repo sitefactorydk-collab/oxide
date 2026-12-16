@@ -28,6 +28,8 @@ rand = "0.8"
 
 [dev-dependencies]
 image.workspace = true
+# The real-Chrome close-up test saves a recording to check its busiest moments (Phase 46h).
+oxide-agent = { path = "../oxide-agent" }
 tempfile.workspace = true
 
 [lints]

@@ -4143,6 +4143,9 @@ impl ChatService {
             Ok(w) => w,
             Err(e) => return ToolOutput::error(e.to_string()),
         };
+        // Close-ups (Phase 46h): record.around, or frames.around beside a recording.
+        let (around, size) = crate::recordings::closeup_args(&input);
+        writer.set_closeup(watch.clone(), around, size);
         let mut feed = c.recording_feed(&id);
         let mut done: Option<Done> = None;
         let mut bad_frames = 0usize;
@@ -4152,6 +4155,14 @@ impl ChatService {
             done: &mut Option<Done>,
             bad: &mut usize,
         ) {
+            // Each batch carries the viewport (Phase 46h).
+            if let Some(page) = msg
+                .get("page")
+                .and_then(|p| serde_json::from_value::<crate::recordings::Size>(p.clone()).ok())
+            {
+                let dpr = msg.get("dpr").and_then(Value::as_f64).unwrap_or(1.0);
+                writer.set_view(page, dpr);
+            }
             if let Some(frames) = msg.get("frames").and_then(Value::as_array) {
                 for f in frames {
                     let n = f.get("n").and_then(Value::as_u64).unwrap_or(0);
@@ -4163,7 +4174,14 @@ impl ChatService {
                         .unwrap_or_default();
                     let n = u32::try_from(n).unwrap_or(u32::MAX);
                     let t = t.max(0.0).round() as u32;
-                    if let Err(e) = writer.add_frame(n, t, data, values).await {
+                    let point = f
+                        .get("at")
+                        .and_then(|v| serde_json::from_value::<[f64; 2]>(v.clone()).ok());
+                    let clip = f.get("clip").and_then(|v| {
+                        serde_json::from_value::<crate::recordings::Rect>(v.clone()).ok()
+                    });
+                    let added = writer.add_frame_at(n, t, data, values, point, clip).await;
+                    if let Err(e) = added {
                         *bad += 1;
                         tracing::warn!("recording {}: {e}", writer.id());
                     }
@@ -4341,6 +4359,7 @@ impl ChatService {
         let out =
             crate::preview::with_stale_code_hint(entry, input, self.tools.previews(), out).await;
         let out = crate::tools::shell::with_tool_name_hint(entry, input, out);
+        let out = chrome_tools::with_sampler_hint(entry, input, out);
         chrome_tools::with_old_extension_hint(entry, out)
     }
 
@@ -4788,12 +4807,29 @@ const UNCHANGED_PLAYTESTS_NUDGE_EVERY: usize = 8;
 /// The reminder after `n` playtests since the last change to a file. It fits checks too
 /// (Phase 46f): a verification that finds nothing wrong is told to report and stop, not to make
 /// a fix that isn't needed.
-fn unchanged_playtests_nudge(n: usize) -> String {
-    format!(
+/// Since Phase 46h, when no playtest in the reply recorded (`recorded` false), it also points
+/// to recording.
+fn unchanged_playtests_nudge(n: usize, recorded: bool) -> String {
+    let mut text = format!(
         "{n} playtests in a row without changing a file. If what you've seen already settles \
          it, either make the change now and test it once, or, if nothing needs changing, say \
          what the runs showed and stop."
-    )
+    );
+    if !recorded {
+        text.push_str(
+            " For something fast, record it once (record) and look with chrome__frames instead \
+             of playing it again.",
+        );
+    }
+    text
+}
+
+/// Whether a playtest's arguments ask for a recording (Phase 46h).
+fn play_records(input_json: &str) -> bool {
+    serde_json::from_str::<Value>(input_json)
+        .ok()
+        .and_then(|v| v.get("record").cloned())
+        .is_some_and(|r| !matches!(r, Value::Null | Value::Bool(false)))
 }
 
 /// Whether a tool changes the shared folders' files (a successful call ends a run of
@@ -5341,7 +5377,14 @@ impl ReplyBuilder {
             if done % PLAYTEST_NUDGE_EVERY == 0 {
                 content.push(ContentBlock::text(playtest_nudge(done)));
             } else if since_change % UNCHANGED_PLAYTESTS_NUDGE_EVERY == 0 {
-                content.push(ContentBlock::text(unchanged_playtests_nudge(since_change)));
+                let recorded = self.blocks.iter().any(|b| {
+                    matches!(b, ContentBlock::ToolUse { name, input_json, .. }
+                        if name == PLAYTEST_TOOL && play_records(input_json))
+                });
+                content.push(ContentBlock::text(unchanged_playtests_nudge(
+                    since_change,
+                    recorded,
+                )));
             }
         }
         self.blocks.push(ContentBlock::ToolResult {
@@ -11901,12 +11944,64 @@ mod playtest_nudge_tests {
         }
         assert_eq!(nudges, [8, 18], "after 8 in a row, and 8 after the edit");
         // Phase 46f: it fits a check that finds nothing to fix, too.
-        let text = unchanged_playtests_nudge(8);
+        let text = unchanged_playtests_nudge(8, true);
         assert!(text.starts_with("8 playtests in a row without changing a file."));
+        assert!(!text.contains("record"), "{text}");
         assert!(text.contains("make the change now and test it once"));
         assert!(text.contains("if nothing needs changing, say what the runs showed and stop"));
         assert!(!text.contains("fix"), "a check may have nothing to fix");
         assert!(changes_files("write_file") && !changes_files("read_file"));
+    }
+
+    /// Phase 46h: the 8-playtest reminder points to recording only when the reply hasn't
+    /// recorded.
+    #[test]
+    fn the_unchanged_playtests_reminder_mentions_record_only_without_a_recording() {
+        let nudge_of = |recorded_at: Option<usize>| {
+            let mut reply = ReplyBuilder::default();
+            let mut last = Vec::new();
+            for i in 1..=8 {
+                let input = if Some(i) == recorded_at {
+                    r#"{"record": {"fps": 30}, "steps": [{"wait": 500}]}"#
+                } else {
+                    r#"{"steps": [{"wait": 500}]}"#
+                };
+                let id = format!("p{i}");
+                reply.blocks.push(ContentBlock::ToolUse {
+                    id: id.clone(),
+                    name: PLAYTEST_TOOL.into(),
+                    input_json: input.into(),
+                    server: None,
+                    tool: None,
+                });
+                reply.push_result(&id, ToolOutput::error("missed"));
+                if let Some(ContentBlock::ToolResult { content, .. }) = reply.blocks.last() {
+                    last = content.clone();
+                }
+            }
+            last.iter()
+                .filter_map(|b| match b {
+                    ContentBlock::Text { text, .. } => Some(text.clone()),
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+                .join("\n")
+        };
+        let without = nudge_of(None);
+        assert!(without.contains("8 playtests in a row"), "{without}");
+        assert!(
+            without.contains(
+                "For something fast, record it once (record) and look with chrome__frames \
+                 instead of playing it again."
+            ),
+            "{without}"
+        );
+        let with = nudge_of(Some(3));
+        assert!(with.contains("8 playtests in a row"), "{with}");
+        assert!(!with.contains("record it once"), "{with}");
+        assert!(play_records(r#"{"record": true}"#));
+        assert!(!play_records(r#"{"record": null}"#) && !play_records(r#"{"record": false}"#));
+        assert!(!play_records("{}"));
     }
 
     #[test]

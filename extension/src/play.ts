@@ -23,6 +23,8 @@ import {
 } from "./watch.js";
 import {
   type ClockKind,
+  type PageRect,
+  type PointSource,
   type Reading,
   type RecordedFrame,
   type RunClock,
@@ -31,14 +33,18 @@ import {
   INSTALL_CLOCK,
   RealClock,
   SteppedClock,
-  captureScale,
   compactReading,
+  frameBatch,
   frameStats,
   holdFor,
   keepLiveFrame,
   parseRecord,
   readAllExpression,
+  readPoint,
+  recordPaced,
+  recordShot,
   recordStepped,
+  setupOnlyFramesNote,
   spreadPick,
   waitFor,
   waitForAnimation,
@@ -584,7 +590,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const fr = (asJson(args.frames, "frames") ?? {}) as Args;
   // A recording (Phase 46g): every frame goes to Oxide, and no pictures come back unless
   // frames.max asks for some.
-  const record = parseRecord(asJson(args.record, "record"));
+  // frames.around beside a recording is taken as record.around (Phase 46h).
+  const record = parseRecord(asJson(args.record, "record"), fr);
   if (record && !opts.sendFrames)
     throw new Error("Recording needs the link to Oxide, which is gone. Try again.");
   if (record && steps.every((s) => s.kind === "eval") && record.durationMs === 0)
@@ -609,7 +616,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   // Close-up frames (Phase 46f): a square of `size` page pixels around a point that a CSS
   // selector or an expression gives, read again before each frame so a moving thing stays in it.
   let around: string | null = null;
-  if (fr.around !== undefined && fr.around !== null) {
+  if (!record && fr.around !== undefined && fr.around !== null) {
     if (typeof fr.around !== "string" || !fr.around.trim())
       throw new Error(
         'frames.around needs a CSS selector or a JavaScript expression that returns a point in page pixels, e.g. "game.debug.screen(5, 3)".',
@@ -628,6 +635,11 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     const bad = readOnlyProblem(w);
     if (bad) throw new Error(bad);
   }
+  // Frames asked of a run of only setup evals all show the end state (Phase 46h).
+  const setupNote = setupOnlyFramesNote(
+    steps.map((s) => s.kind),
+    record ? 0 : maxFrames,
+  );
   const watchEvery = Math.min(
     2_000,
     Math.max(30, Math.round(Number(args.watch_every_ms ?? 100)) || 100),
@@ -706,13 +718,17 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   let clockInstalled = false;
   const recordNotes: string[] = [];
   const recordTimes: number[] = [];
-  let recordScale = 1;
   let recordCapped: string | null = null;
   /** Recorded frames kept for the contact sheet (only with frames.max). */
   const sheetPool: Frame[] = [];
+  // Each batch carries the viewport (Phase 46h), so Oxide maps page pixels while it saves.
   const batcher = new FrameBatcher((batch) =>
-    opts.sendFrames?.({ recording: record?.id, frames: batch }),
+    opts.sendFrames?.(frameBatch(record?.id, batch, cssView, dpr)),
   );
+  // Close-up recordings (Phase 46h): how the point is read, and each fallback reason once.
+  let pointSource: PointSource | null = null;
+  const recordSeen = new Set<string>();
+  let closeups = 0;
   const recorded = (f: RecordedFrame) => {
     recordTimes.push(f.t);
     rows.push({ t: f.t, values: f.values });
@@ -820,17 +836,66 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
    * Every watched value at once, in one task (Phase 46g: a recorded frame's values belong to its
    * moment). Falls back to one expression at a time when the values can't come back together.
    */
-  const readAll = async (): Promise<Reading[]> => {
-    if (!watch.length) return [];
-    const r = await evaluate(readAllExpression(watch), 500);
-    if (r.error === undefined && Array.isArray(r.value) && r.value.length === watch.length)
-      return r.value.map((x) => (x && typeof x === "object" ? (x as Reading) : {}));
+  const readAll = async (): Promise<Reading[]> => (await readFrame()).values;
+
+  /**
+   * A recorded frame's watched values and, with record.around, its close-up point, all read in
+   * one task (Phase 46h).
+   */
+  const readFrame = async (): Promise<{
+    values: Reading[];
+    found: [number, number] | string | null;
+  }> => {
+    const want = watch.length + (pointSource ? 1 : 0);
+    if (want === 0) return { values: [], found: null };
+    const r = await evaluate(readAllExpression(watch, pointSource), 500);
+    if (r.error === undefined && Array.isArray(r.value) && r.value.length === want) {
+      const all = r.value.map((x) => (x && typeof x === "object" ? (x as Reading) : {}));
+      return {
+        values: all.slice(0, watch.length),
+        found: pointSource ? readPoint(all[watch.length], cssView) : null,
+      };
+    }
     const out: Reading[] = [];
     for (const w of watch) {
       const one = await evaluate(w, 250);
       out.push(one.error !== undefined ? { error: one.error } : { v: one.value });
     }
-    return out;
+    let found: [number, number] | string | null = null;
+    if (record?.around) {
+      const l = await locate(record.around);
+      found = typeof l === "string" ? l : l.at;
+    }
+    return { values: out, found };
+  };
+
+  /** One recorded frame's picture: a close-up around `found`, or the full viewport. */
+  const recordedShot = async (
+    found: [number, number] | string | null,
+    t: number,
+  ): Promise<{ data: string; at?: [number, number]; clip?: PageRect } | null> => {
+    if (!record) return null;
+    const plan = recordShot(
+      record.around ? found : null,
+      { size: record.size, maxSide: record.maxSide },
+      dpr,
+      cssView,
+      recordSeen,
+    );
+    if (plan.note) timeline.push(`${secs(t)} recorded frame: ${plan.note}`);
+    try {
+      const shot = await send<{ data: string }>("Page.captureScreenshot", {
+        format: "jpeg",
+        quality: 80,
+        captureBeyondViewport: false,
+        fromSurface: true,
+        clip: plan.clip,
+      });
+      if (plan.at) closeups++;
+      return { data: shot.data, ...(plan.at ? { at: plan.at, clip: plan.rect } : {}) };
+    } catch {
+      return null;
+    }
   };
 
   /**
@@ -958,7 +1023,19 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       }
     }
     const stepped = clockUsed === "stepped";
-    recordScale = record ? captureScale(cssView, dpr, record.maxSide) : 1;
+    // A close-up recording's point (Phase 46h): a CSS selector when one matches an element now,
+    // else a JavaScript expression; read at every frame with the watches.
+    if (record?.around) {
+      const probe = await evaluate(selectorProbe(record.around), 250);
+      pointSource = {
+        kind: probe.value && typeof probe.value === "object" ? "selector" : "js",
+        text: record.around,
+      };
+      if (record.aroundFromFrames)
+        recordNotes.push(
+          `frames.around was taken as record.around: each recorded frame is a close-up of ${record.size}×${record.size} page pixels`,
+        );
+    }
 
     t0 = performance.now();
     clock = stepped ? new SteppedClock() : new RealClock();
@@ -1143,13 +1220,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
         })
         .finally(() => sc.finish());
       const frameMs = 1000 / record.fps;
-      const shotParams = {
-        format: "jpeg",
-        quality: 80,
-        captureBeyondViewport: false,
-        fromSurface: true,
-        clip: { x: 0, y: 0, width: cssView.w, height: cssView.h, scale: recordScale },
-      };
+      // The point read with a frame's values, for that frame's picture.
+      let found: [number, number] | string | null = null;
       const rec = recordStepped(
         sc,
         {
@@ -1169,14 +1241,12 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
               sleep(150),
             ]);
           },
-          read: readAll,
-          shot: async () => {
-            try {
-              return (await send<{ data: string }>("Page.captureScreenshot", shotParams)).data;
-            } catch {
-              return null;
-            }
+          read: async () => {
+            const r = await readFrame();
+            found = r.found;
+            return r.values;
           },
+          shot: () => recordedShot(found, Math.round(sc.now())),
         },
         frameMs,
         record.durationMs,
@@ -1195,6 +1265,30 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       if (stepsDone.status === "rejected") throw stepsDone.reason;
       if (recDone.status === "rejected") throw recDone.reason;
       recordCapped = recDone.value.capped;
+    } else if (record && record.around) {
+      // Live close-ups (Phase 46h): the screencast gives only full frames, so clipped
+      // screenshots instead, at most at fps, timed by real time.
+      let stepsDone = false;
+      const runner = runSteps().finally(() => {
+        stepsDone = true;
+      });
+      const paced = recordPaced(
+        clock,
+        1000 / record.fps,
+        async (t, n) => {
+          const r = await readFrame();
+          const shot = await recordedShot(r.found, t);
+          if (!shot) return false;
+          recorded({ n, t, values: r.values, ...shot });
+          return true;
+        },
+        () => stepsDone && clock.now() >= record.durationMs,
+        check,
+      );
+      const [pacedDone, stepsRun] = await Promise.allSettled([paced, runner]);
+      if (stepsRun.status === "rejected") throw stepsRun.reason;
+      if (pacedDone.status === "rejected") throw pacedDone.reason;
+      recordCapped = pacedDone.value.capped;
     } else if (record) {
       // Live: Chrome's screencast sends a frame each time the page repaints.
       const fps = record.fps;
@@ -1287,6 +1381,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
           watch,
           notes: recordNotes,
           capped: recordCapped,
+          around: record.around,
+          size: record.size,
         },
       });
     }
@@ -1325,7 +1421,12 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       lines.push(
         `Note: ${recordCapped}; the steps after that ran without frames (at most 600 frames and 20 s per recording).`,
       );
+    if (record.around)
+      lines.push(
+        `Close-ups around “${oneLine(record.around, 80)}”: ${closeups} of ${recordTimes.length} recorded frames are ${record.size}×${record.size} page pixels at the screen's resolution${closeups < recordTimes.length ? "; the others are the full viewport (see the timeline)" : ""}.`,
+      );
   }
+  if (setupNote) lines.push(setupNote);
   lines.push("", "Timeline:", ...timeline.map((l) => `  ${l}`));
   if (watch.length) {
     lines.push(

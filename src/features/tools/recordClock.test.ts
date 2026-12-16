@@ -12,13 +12,18 @@ import {
   SteppedClock,
   captureScale,
   compactReading,
+  frameBatch,
   frameStats,
   holdFor,
   installClock,
   keepLiveFrame,
   parseRecord,
   readAllExpression,
+  readPoint,
+  recordPaced,
+  recordShot,
   recordStepped,
+  setupOnlyFramesNote,
   spreadPick,
   waitFor,
   waitForAnimation,
@@ -261,16 +266,18 @@ describe("stepped recordings", () => {
 describe("recording options and frames", () => {
   it("reads record with its defaults and limits", () => {
     expect(parseRecord(undefined)).toBeNull();
+    const plain = { around: null, size: 320, aroundFromFrames: false };
     expect(parseRecord({ id: "r1" })).toEqual({
       id: "r1",
       fps: 20,
       clock: "stepped",
       maxSide: 1280,
       durationMs: 0,
+      ...plain,
     });
     expect(
       parseRecord({ id: "r1", fps: 500, clock: "live", max_side: 100, duration_ms: 99_000 }),
-    ).toEqual({ id: "r1", fps: 60, clock: "live", maxSide: 480, durationMs: 20_000 });
+    ).toEqual({ id: "r1", fps: 60, clock: "live", maxSide: 480, durationMs: 20_000, ...plain });
     expect(() => parseRecord({ fps: 20 })).toThrow(/Update Oxide/);
     expect(() => parseRecord({ id: "r1", clock: "fast" })).toThrow(/stepped/);
     expect(captureScale({ w: 1600, h: 900 }, 2, 1280)).toBeCloseTo(0.4);
@@ -312,5 +319,136 @@ describe("recording options and frames", () => {
     expect(compactReading({ v: "x".repeat(5_000) }).v).toHaveLength(2_000);
     expect(compactReading({ error: "boom" })).toEqual({ error: "boom" });
     expect(compactReading({})).toEqual({});
+  });
+});
+
+describe("close-up recordings (Phase 46h)", () => {
+  it("reads record.around and size, and takes frames.around beside a recording as it", () => {
+    const r = parseRecord({ id: "r1", around: " game.debug.screen(1, 2) ", size: 5_000 });
+    expect(r?.around).toBe("game.debug.screen(1, 2)");
+    expect(r?.size).toBe(1200);
+    expect(r?.aroundFromFrames).toBe(false);
+    const f = parseRecord({ id: "r1" }, { around: "#hero", size: 160 });
+    expect(f).toMatchObject({ around: "#hero", size: 160, aroundFromFrames: true });
+    // record's own around and size win over frames'.
+    const both = parseRecord({ id: "r1", around: "#a", size: 200 }, { around: "#b", size: 90 });
+    expect(both).toMatchObject({ around: "#a", size: 200, aroundFromFrames: false });
+    expect(() => parseRecord({ id: "r1", around: 5 })).toThrow(/record.around needs/);
+    expect(() => parseRecord({ id: "r1" }, { around: "" })).toThrow(/frames.around/);
+  });
+
+  it("clips each frame around its point at the device's scale, not shrunk by max_side", () => {
+    const view = { w: 1280, h: 720 };
+    const seen = new Set<string>();
+    // 1.5× screen, max_side 960: a full frame would be shrunk (960 / 1920 = 0.5)...
+    expect(recordShot("x", { size: 320, maxSide: 960 }, 1.5, view, new Set()).clip.scale).toBe(0.5);
+    // ...but a close-up keeps the screen's resolution: 320 page px = 480 device px < 960.
+    const a = recordShot([640, 360], { size: 320, maxSide: 960 }, 1.5, view, seen);
+    expect(a.clip).toEqual({ x: 480, y: 200, width: 320, height: 320, scale: 1 });
+    expect(a.at).toEqual([640, 360]);
+    expect(a.rect).toEqual({ x: 480, y: 200, width: 320, height: 320 });
+    expect(a.note).toBeUndefined();
+    // Worked out per frame: the next point moves the clip (kept inside the viewport).
+    const b = recordShot([1270, 10], { size: 320, maxSide: 960 }, 1.5, view, seen);
+    expect(b.clip).toMatchObject({ x: 960, y: 0 });
+    // max_side only caps a side larger than itself: 1200 page px × 2 = 2400 > 1920.
+    const big = recordShot(
+      [640, 360],
+      { size: 1200, maxSide: 1920 },
+      2,
+      { w: 1600, h: 1400 },
+      seen,
+    );
+    expect(big.clip.scale).toBeCloseTo(0.8);
+  });
+
+  it("gives a frame whose point can't be found as the full viewport, with the reason once", () => {
+    const view = { w: 800, h: 600 };
+    const seen = new Set<string>();
+    const why = readPoint({ error: "game is not defined" }, view);
+    expect(why).toBe("the point failed: game is not defined");
+    const first = recordShot(why, { size: 320, maxSide: 1280 }, 1, view, seen);
+    expect(first.clip).toEqual({ x: 0, y: 0, width: 800, height: 600, scale: 1 });
+    expect(first.note).toMatch(/full viewport instead of a close-up: the point failed/);
+    expect(first.at).toBeUndefined();
+    expect(recordShot(why, { size: 320, maxSide: 1280 }, 1, view, seen).note).toBeUndefined();
+    const off = readPoint({ v: [900, 10] }, view);
+    expect(recordShot(off, { size: 320, maxSide: 1280 }, 1, view, seen).note).toMatch(/outside/);
+    expect(readPoint({ v: { x: 5, y: 6 } }, view)).toEqual([5, 6]);
+  });
+
+  it("reads the point in the same task as the watches", () => {
+    const expr = readAllExpression(["a.x"], { kind: "js", text: "a.at()" });
+    const a = { x: 3, at: () => [10, 20] };
+    const out = new Function("a", `return ${expr};`)(a) as { v?: unknown }[];
+    expect(out).toEqual([{ v: 3 }, { v: [10, 20] }]);
+    const sel = readAllExpression([], { kind: "selector", text: "#hero" });
+    expect(sel).toContain('document.querySelector("#hero")');
+  });
+
+  it("keeps a close-up frame's point and clip, and batches carry the viewport", async () => {
+    const clock = new SteppedClock();
+    const frames: RecordedFrame[] = [];
+    const steps = waitFor(clock, 100).finally(() => clock.finish());
+    let t = 0;
+    await recordStepped(
+      clock,
+      {
+        step: async (ms) => {
+          t += ms;
+        },
+        presented: async () => undefined,
+        read: async () => [],
+        shot: async () => ({
+          data: `jpeg@${Math.round(t)}`,
+          at: [t, 5] as [number, number],
+          clip: { x: 0, y: 0, width: 80, height: 80 },
+        }),
+      },
+      50,
+      0,
+      (f) => frames.push(f),
+    );
+    await steps;
+    expect(frames.map((f) => f.at?.[0])).toEqual([0, 50, 100]);
+    expect(frames[1]?.clip).toEqual({ x: 0, y: 0, width: 80, height: 80 });
+    expect(frameBatch("rec-1", frames, { w: 800, h: 600 }, 1.5)).toEqual({
+      recording: "rec-1",
+      frames,
+      page: { w: 800, h: 600 },
+      dpr: 1.5,
+    });
+  });
+
+  it("paces live close-ups by real time, at most at fps", async () => {
+    let now = 0;
+    const clock = {
+      now: () => now,
+      sleep: async (ms: number) => {
+        now += ms;
+      },
+    };
+    const times: number[] = [];
+    const r = await recordPaced(
+      clock,
+      100,
+      async (t) => {
+        times.push(t);
+        now += 30; // a screenshot takes 30 ms
+        return true;
+      },
+      () => now >= 500,
+    );
+    expect(r.frames).toBe(times.length);
+    expect(times).toEqual([0, 100, 200, 300, 400]);
+  });
+
+  it("says when every frame shows the end state of setup evals", () => {
+    expect(setupOnlyFramesNote(["eval", "eval", "eval"], 4)).toMatch(
+      /all frames show the end state/,
+    );
+    expect(setupOnlyFramesNote(["eval", "eval"], 4)).toMatch(/\{"wait": 200\}/);
+    expect(setupOnlyFramesNote(["eval", "wait", "eval"], 4)).toBeNull();
+    expect(setupOnlyFramesNote(["eval"], 0)).toBeNull();
   });
 });

@@ -521,8 +521,11 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              selector: each frame becomes a sharp close-up around it. Don't move the game's \
              camera, and don't download, save or crop pictures. For anything fast (a swing, a \
              hit, a jump), record once (chrome__play's record): read the numbers and the \
-             busiest moments it returns, then use chrome__frames for the frames that settle it, \
-             close up with around. Don't replay the same scene just to re-time frames. A \
+             busiest moments it returns, then use chrome__frames for the frames that settle it. \
+             To look closely at something small or fast, record with record.around set to the \
+             game's screen-point helper (e.g. game.debug.screen(x, z)): recorded close-ups are \
+             sharp, and crops of full frames aren't. Don't replay the same scene just to \
+             re-time frames, and don't build your own per-frame sampler: record does that. A \
              playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
@@ -1302,6 +1305,13 @@ mod tests {
         // Phase 46g: record once, then look with chrome__frames.
         assert!(with(true).contains("For anything fast (a swing, a hit, a jump), record once"));
         assert!(with(true).contains("then use chrome__frames for the frames that settle it"));
+        // Phase 46h: sharp close-ups come from record.around.
+        assert!(with(true).contains(
+            "record with record.around set to the game's screen-point helper (e.g. \
+             game.debug.screen(x, z)): recorded close-ups are sharp, and crops of full frames \
+             aren't"
+        ));
+        assert!(with(true).contains("don't build your own per-frame sampler: record does that"));
         assert!(with(true).contains("Don't replay the same scene just to re-time frames"));
         assert!(!with(false).contains("chrome__play"));
     }

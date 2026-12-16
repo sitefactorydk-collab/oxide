@@ -14,6 +14,12 @@
 //!   busiest moments ([`busiest_moments`]) instead, and then the model asks `chrome__frames`
 //!   ([`frames`]) for the frames that settle its question, close up if it wants, served from
 //!   here with Chrome closed or the tab gone.
+//! - Close-ups (Phase 46h): with `record.around`, the extension takes each frame as a square of
+//!   `record.size` page pixels around a point read at that frame, at the screen's resolution.
+//!   Each such frame carries its point and its clip (page pixels) here; `chrome__frames` gives
+//!   them back as recorded and crops inside the clip when asked. When frames have a point (a
+//!   close-up's, or a watched page point), the motion score is also worked out near it
+//!   (`local_motion`), so busiest moments aren't drowned by flicker elsewhere.
 //! - The transcript's player reads frames through the `recording_frame` command
 //!   ([`Recordings::frame_view`]).
 //! - Recordings go with their chat ([`Recordings::forget_chat`]). Past 1 GB in all, the oldest
@@ -47,6 +53,8 @@ const CLOSEUP_MIN: f64 = 80.0;
 const CLOSEUP_MAX: f64 = 1200.0;
 /// A contact sheet's cell width.
 const SHEET_CELL: u32 = 320;
+/// A picture whose shorter side holds fewer stored pixels than this gets a note (Phase 46h).
+pub const LOW_RES_PIXELS: u32 = 200;
 
 #[derive(Debug, thiserror::Error, PartialEq)]
 pub enum RecordingError {
@@ -161,6 +169,21 @@ pub struct Size {
     pub h: f64,
 }
 
+/// A rectangle in page (CSS) pixels: a close-up's clip.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Rect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Rect {
+    fn contains(&self, p: (f64, f64)) -> bool {
+        p.0 >= self.x && p.1 >= self.y && p.0 < self.x + self.width && p.1 < self.y + self.height
+    }
+}
+
 /// One recorded frame.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct FrameEntry {
@@ -177,6 +200,26 @@ pub struct FrameEntry {
     pub motion: f32,
     #[serde(default)]
     pub values: Vec<Reading>,
+    /// A close-up's point, in page pixels (Phase 46h).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub point: Option<[f64; 2]>,
+    /// A close-up's square, in page pixels; none for a full frame.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub clip: Option<Rect>,
+    /// The motion score near the frame's point (Phase 46h), when it has one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub local_motion: Option<f32>,
+}
+
+impl FrameEntry {
+    /// Recording pixels per page pixel, and the page point of the picture's top left.
+    fn mapping(&self, page: Size) -> (f64, (f64, f64)) {
+        match &self.clip {
+            Some(c) if c.width > 0.0 => (f64::from(self.w) / c.width, (c.x, c.y)),
+            _ if page.w > 0.0 => (f64::from(self.w) / page.w, (0.0, 0.0)),
+            _ => (1.0, (0.0, 0.0)),
+        }
+    }
 }
 
 /// A recording's `index.json`.
@@ -204,15 +247,29 @@ pub struct Index {
     #[serde(default)]
     pub notes: Vec<String>,
     pub frames: Vec<FrameEntry>,
+    /// `record.around`: the close-ups' point (Phase 46h).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub around: Option<String>,
+    /// The close-ups' side (or the local motion square's) in page pixels.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub size: Option<f64>,
+    /// What the local motion score is near: `record.around` or a watched page point.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub motion_near: Option<String>,
 }
 
 impl Index {
-    /// Recording pixels per page pixel.
+    /// Recording pixels per page pixel (of the first full frame).
     pub fn scale(&self) -> f64 {
-        match self.frames.first() {
+        match self.frames.iter().find(|f| f.clip.is_none()) {
             Some(f) if self.page.w > 0.0 => f64::from(f.w) / self.page.w,
             _ => 1.0,
         }
+    }
+
+    /// How many frames are close-ups.
+    pub fn closeups(&self) -> usize {
+        self.frames.iter().filter(|f| f.clip.is_some()).count()
     }
 
     fn frame(&self, n: u32) -> Option<&FrameEntry> {
@@ -235,6 +292,9 @@ pub struct Done {
     pub watch: Vec<String>,
     pub notes: Vec<String>,
     pub capped: Option<String>,
+    /// `record.around` and `record.size` (Phase 46h).
+    pub around: Option<String>,
+    pub size: f64,
 }
 
 fn now_ms() -> i64 {
@@ -274,6 +334,40 @@ pub fn motion_score(a: &[u8], b: &[u8]) -> f32 {
     (sum as f64 / a.len() as f64) as f32
 }
 
+/// A playtest's close-up settings (Phase 46h): `record.around` and `record.size`, or
+/// `frames.around` (with `frames.size`) beside a recording, as the extension reads them.
+pub fn closeup_args(input: &Value) -> (Option<String>, f64) {
+    let obj = |key: &str| -> Option<Value> {
+        match input.get(key)? {
+            Value::String(t) => serde_json::from_str::<Value>(t).ok(),
+            v => Some(v.clone()),
+        }
+    };
+    let text = |v: &Value| {
+        v.get("around")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .map(|s| s.chars().take(2_000).collect::<String>())
+    };
+    let size = |v: &Value| num(v, "size");
+    let record = obj("record").unwrap_or(Value::Null);
+    let frames = obj("frames").unwrap_or(Value::Null);
+    let (around, size) = match text(&record) {
+        Some(a) => (Some(a), size(&record)),
+        None => match text(&frames) {
+            Some(a) => (Some(a), size(&record).or_else(|| size(&frames))),
+            None => (None, size(&record)),
+        },
+    };
+    (
+        around,
+        size.unwrap_or(CLOSEUP_DEFAULT)
+            .round()
+            .clamp(CLOSEUP_MIN, CLOSEUP_MAX),
+    )
+}
+
 /// Writes one recording's frames as they arrive, then its index.
 pub struct RecordingWriter {
     dir: PathBuf,
@@ -281,6 +375,48 @@ pub struct RecordingWriter {
     chat: String,
     frames: Vec<FrameEntry>,
     prev: Option<(u32, Vec<u8>)>,
+    /// The viewport (page size, dpr) from the frame batches (Phase 46h).
+    view: Option<(Size, f64)>,
+    watch: Vec<String>,
+    around: Option<String>,
+    size: f64,
+    /// The watched page point the local motion follows, once one was seen.
+    near_watch: Option<usize>,
+    /// The previous full frame in grey, for the local motion score.
+    prev_grey: Option<image::GrayImage>,
+    /// The previous close-up's grey copy.
+    prev_close: Option<(u32, Vec<u8>)>,
+}
+
+/// One frame as it arrives.
+pub struct FrameIn {
+    pub n: u32,
+    pub t: u32,
+    pub bytes: Vec<u8>,
+    pub values: Vec<Reading>,
+    pub point: Option<[f64; 2]>,
+    pub clip: Option<Rect>,
+}
+
+/// Mean absolute difference of two grey pictures over the same rectangle (0–255).
+fn rect_motion(a: &image::GrayImage, b: &image::GrayImage, r: (u32, u32, u32, u32)) -> f32 {
+    let (x, y, w, h) = r;
+    if a.dimensions() != b.dimensions() || w == 0 || h == 0 {
+        return 0.0;
+    }
+    let mut sum: u64 = 0;
+    let mut count: u64 = 0;
+    for py in y..(y + h).min(a.height()) {
+        for px in x..(x + w).min(a.width()) {
+            sum += u64::from(a.get_pixel(px, py).0[0].abs_diff(b.get_pixel(px, py).0[0]));
+            count += 1;
+        }
+    }
+    if count == 0 {
+        0.0
+    } else {
+        (sum as f64 / count as f64) as f32
+    }
 }
 
 impl RecordingWriter {
@@ -290,6 +426,36 @@ impl RecordingWriter {
 
     pub fn frame_count(&self) -> usize {
         self.frames.len()
+    }
+
+    /// The viewport a frame batch carries (Phase 46h).
+    pub fn set_view(&mut self, page: Size, dpr: f64) {
+        if page.w > 0.0 && page.h > 0.0 {
+            self.view = Some((page, if dpr > 0.0 { dpr } else { 1.0 }));
+        }
+    }
+
+    /// The watched expressions, `record.around` and the close-up side (Phase 46h), so frames
+    /// can be scored near their point while they are saved.
+    pub fn set_closeup(&mut self, watch: Vec<String>, around: Option<String>, size: f64) {
+        self.watch = watch;
+        self.around = around.filter(|a| !a.trim().is_empty());
+        self.size = size.clamp(CLOSEUP_MIN, CLOSEUP_MAX);
+    }
+
+    /// Which watched value is a page point inside the viewport at this frame.
+    fn watched_point(&mut self, values: &[Reading]) -> Option<(f64, f64)> {
+        let (page, _) = self.view?;
+        let inside = |p: (f64, f64)| p.0 >= 0.0 && p.1 >= 0.0 && p.0 < page.w && p.1 < page.h;
+        if let Some(j) = self.near_watch {
+            return values
+                .get(j)
+                .and_then(Reading::point)
+                .filter(|p| inside(*p));
+        }
+        let j = values.iter().position(|r| r.point().is_some_and(inside))?;
+        self.near_watch = Some(j);
+        values[j].point()
     }
 
     /// Saves one frame (a base64 JPEG) with its values; works out its motion score.
@@ -303,7 +469,39 @@ impl RecordingWriter {
         let bytes = base64::engine::general_purpose::STANDARD
             .decode(data_b64.trim())
             .map_err(|e| RecordingError::Bad(format!("frame {n} isn't base64: {e}")))?;
-        self.add_frame_bytes(n, t, bytes, values).await
+        self.add(FrameIn {
+            n,
+            t,
+            bytes,
+            values,
+            point: None,
+            clip: None,
+        })
+        .await
+    }
+
+    /// [`RecordingWriter::add_frame`] with a close-up's point and clip (Phase 46h).
+    pub async fn add_frame_at(
+        &mut self,
+        n: u32,
+        t: u32,
+        data_b64: &str,
+        values: Vec<Reading>,
+        point: Option<[f64; 2]>,
+        clip: Option<Rect>,
+    ) -> Result<(), RecordingError> {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(data_b64.trim())
+            .map_err(|e| RecordingError::Bad(format!("frame {n} isn't base64: {e}")))?;
+        self.add(FrameIn {
+            n,
+            t,
+            bytes,
+            values,
+            point,
+            clip,
+        })
+        .await
     }
 
     pub async fn add_frame_bytes(
@@ -313,10 +511,47 @@ impl RecordingWriter {
         bytes: Vec<u8>,
         values: Vec<Reading>,
     ) -> Result<(), RecordingError> {
+        self.add(FrameIn {
+            n,
+            t,
+            bytes,
+            values,
+            point: None,
+            clip: None,
+        })
+        .await
+    }
+
+    /// Saves one frame with its values and, for a close-up, its point and clip; works out its
+    /// motion scores (whole picture, and near its point when it has one).
+    pub async fn add(&mut self, f: FrameIn) -> Result<(), RecordingError> {
+        let FrameIn {
+            n,
+            t,
+            bytes,
+            values,
+            point,
+            clip,
+        } = f;
         let file = format!("{n:05}.jpg");
         let path = self.dir.join(&file);
         let prev = self.prev.take();
-        let (entry, thumb) = tokio::task::spawn_blocking(move || {
+        let closeup = clip.is_some() && point.is_some();
+        // Where the local score looks in a full frame: a watched page point.
+        let near = if closeup {
+            None
+        } else {
+            self.watched_point(&values)
+        };
+        let view = self.view;
+        let size = self.size;
+        let prev_grey = if closeup { None } else { self.prev_grey.take() };
+        let prev_close = if closeup {
+            self.prev_close.take()
+        } else {
+            None
+        };
+        let (entry, thumb, grey, close) = tokio::task::spawn_blocking(move || {
             let img = image::load_from_memory(&bytes)
                 .map_err(|e| RecordingError::Bad(format!("frame {n} isn't a picture: {e}")))?;
             let (w, h) = img.dimensions();
@@ -324,6 +559,32 @@ impl RecordingWriter {
             let motion = match &prev {
                 Some((ph, p)) if *ph == thumb.0 => motion_score(p, &thumb.1),
                 _ => 0.0,
+            };
+            // A close-up's own picture is the square around its point.
+            let (local_motion, grey, close) = if closeup {
+                let local = match &prev_close {
+                    Some((ph, p)) if *ph == thumb.0 => motion_score(p, &thumb.1),
+                    _ => 0.0,
+                };
+                (Some(local), None, Some(thumb.clone()))
+            } else {
+                let grey = img.to_luma8();
+                let local = match (near, view) {
+                    (Some(p), Some((page, _))) => {
+                        let scale = if page.w > 0.0 {
+                            f64::from(w) / page.w
+                        } else {
+                            1.0
+                        };
+                        let r = closeup_rect(p, size, page, scale, (w, h));
+                        Some(match &prev_grey {
+                            Some(pg) => rect_motion(pg, &grey, r),
+                            None => 0.0,
+                        })
+                    }
+                    _ => None,
+                };
+                (local, Some(grey), None)
             };
             std::fs::write(&path, &bytes)?;
             Ok::<_, RecordingError>((
@@ -336,13 +597,24 @@ impl RecordingWriter {
                     bytes: bytes.len() as u64,
                     motion,
                     values,
+                    point,
+                    clip,
+                    local_motion,
                 },
                 thumb,
+                grey,
+                close,
             ))
         })
         .await
         .map_err(|e| RecordingError::Io(e.to_string()))??;
         self.prev = Some(thumb);
+        if grey.is_some() {
+            self.prev_grey = grey;
+        }
+        if close.is_some() {
+            self.prev_close = close;
+        }
         self.frames.push(entry);
         Ok(())
     }
@@ -368,6 +640,23 @@ impl RecordingWriter {
         if let Some(c) = &d.capped {
             notes.push(format!("{c}; the run went on without frames"));
         }
+        let watch = if d.watch.is_empty() { watch } else { d.watch };
+        let around = self.around.or(d.around.filter(|a| !a.trim().is_empty()));
+        let size = if d.size > 0.0 { d.size } else { self.size };
+        let motion_near = if frames.iter().any(|f| f.local_motion.is_some()) {
+            if frames.iter().any(|f| f.clip.is_some()) {
+                around.clone()
+            } else {
+                self.near_watch.and_then(|j| watch.get(j).cloned())
+            }
+        } else {
+            None
+        };
+        let (page, dpr) = match (d.page.w > 0.0, self.view) {
+            (true, _) => (d.page, d.dpr),
+            (false, Some(v)) => v,
+            (false, None) => (d.page, d.dpr),
+        };
         let index = Index {
             id: self.id,
             chat: self.chat,
@@ -377,13 +666,16 @@ impl RecordingWriter {
             fps,
             longest_gap_ms: gap,
             length_ms: times.last().copied().unwrap_or(0),
-            page: d.page,
-            dpr: if d.dpr > 0.0 { d.dpr } else { 1.0 },
-            watch: if d.watch.is_empty() { watch } else { d.watch },
+            page,
+            dpr: if dpr > 0.0 { dpr } else { 1.0 },
+            watch,
             partial,
             frames_taken: d.frames,
             notes,
             frames,
+            size: (around.is_some() || motion_near.is_some()).then_some(size),
+            around,
+            motion_near,
         };
         let body =
             serde_json::to_vec_pretty(&index).map_err(|e| RecordingError::Io(e.to_string()))?;
@@ -462,6 +754,13 @@ impl Recordings {
             chat: chat.to_owned(),
             frames: Vec::new(),
             prev: None,
+            view: None,
+            watch: Vec::new(),
+            around: None,
+            size: CLOSEUP_DEFAULT,
+            near_watch: None,
+            prev_grey: None,
+            prev_close: None,
         })
     }
 
@@ -691,15 +990,60 @@ pub struct Moment {
     pub why: String,
 }
 
+/// Which motion score busiest moments use (Phase 46h).
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum MotionKind {
+    /// Near the frames' point (a close-up's, or a watched page point).
+    Near,
+    /// The whole picture.
+    Whole,
+    /// The whole picture changes about evenly (lights, particles): left out.
+    Even,
+}
+
+/// Whether the recording's frames have a local motion score, else whether whole-picture motion
+/// is spread about evenly (the busiest frame under twice the median frame).
+pub fn motion_kind(index: &Index) -> MotionKind {
+    let fs = &index.frames;
+    if fs.iter().any(|f| f.local_motion.is_some()) {
+        return MotionKind::Near;
+    }
+    let mut m: Vec<f32> = fs.iter().skip(1).map(|f| f.motion).collect();
+    if m.len() < 3 {
+        return MotionKind::Whole;
+    }
+    m.sort_by(f32::total_cmp);
+    let median = m[m.len() / 2];
+    let top = m[m.len() - 1];
+    if median > 0.0 && top < 2.0 * median {
+        MotionKind::Even
+    } else {
+        MotionKind::Whole
+    }
+}
+
 /// Up to `max` spans where the motion score or a watched number changed most, in time order.
 /// Each frame's change is scored against the recording's largest (motion) or the value's whole
-/// range (numbers); a span grows around a peak while the change stays above half of it.
+/// range (numbers); a span grows around a peak while the change stays above half of it. Motion
+/// is the score near the frames' point when they have one (Phase 46h), and left out when the
+/// whole picture changes about evenly.
 pub fn busiest_moments(index: &Index, max: usize) -> Vec<Moment> {
     let fs = &index.frames;
     if fs.len() < 2 {
         return Vec::new();
     }
-    let max_motion = fs.iter().map(|f| f.motion).fold(0.0f32, f32::max);
+    let kind = motion_kind(index);
+    let motion_of = |f: &FrameEntry| match kind {
+        MotionKind::Near => f.local_motion.unwrap_or(0.0),
+        MotionKind::Whole => f.motion,
+        MotionKind::Even => 0.0,
+    };
+    let motion_why = if kind == MotionKind::Near {
+        "motion near"
+    } else {
+        "motion"
+    };
+    let max_motion = fs.iter().map(motion_of).fold(0.0f32, f32::max);
     // Watched values that are numbers at every frame where they were read.
     let numeric: Vec<(usize, f64)> = (0..index.watch.len())
         .filter_map(|j| {
@@ -719,7 +1063,7 @@ pub fn busiest_moments(index: &Index, max: usize) -> Vec<Moment> {
     let mut score = vec![(0.0f64, String::new()); fs.len()];
     for i in 1..fs.len() {
         if max_motion > 0.0 {
-            score[i] = (f64::from(fs[i].motion / max_motion), "motion".into());
+            score[i] = (f64::from(motion_of(&fs[i]) / max_motion), motion_why.into());
         }
         for &(j, range) in &numeric {
             let a = fs[i - 1].values.get(j).and_then(Reading::number);
@@ -793,10 +1137,37 @@ pub fn play_summary(index: &Index) -> String {
         ),
         other => format!("{other} clock, {} fps", fmt_number(index.fps)),
     };
-    let (rw, rh) = index.frames.first().map(|f| (f.w, f.h)).unwrap_or((0, 0));
+    let close = index.closeups();
+    let (rw, rh) = index
+        .frames
+        .iter()
+        .find(|f| (close > 0) == f.clip.is_some())
+        .map(|f| (f.w, f.h))
+        .unwrap_or((0, 0));
+    let what = match (&index.around, close) {
+        (Some(a), c) if c > 0 => format!(
+            "frames are close-ups of {s}×{s} page pixels around “{}” at the screen's \
+             resolution ({rw}×{rh} recording pixels){}",
+            cut(a, 80),
+            if c < n {
+                format!(
+                    "; {} of them the full viewport, where the point couldn't be found",
+                    n - c
+                )
+            } else {
+                String::new()
+            },
+            s = fmt_number(index.size.unwrap_or(CLOSEUP_DEFAULT)),
+        ),
+        (Some(a), _) => format!(
+            "no close-ups: “{}” gave no point at any frame, so frames are the full viewport \
+             ({rw}×{rh} recording pixels)",
+            cut(a, 80)
+        ),
+        (None, _) => format!("frames are {rw}×{rh} recording pixels"),
+    };
     lines.push(format!(
-        "Recording {}: {n} frame{}, {rate}, {} long. Viewport {}×{} page pixels; frames are \
-         {rw}×{rh} recording pixels.",
+        "Recording {}: {n} frame{}, {rate}, {} long. Viewport {}×{} page pixels; {what}.",
         index.id,
         if n == 1 { "" } else { "s" },
         secs(f64::from(index.length_ms)),
@@ -821,13 +1192,30 @@ pub fn play_summary(index: &Index) -> String {
         lines.push(format!("Note: {note}."));
     }
     let moments = busiest_moments(index, 5);
+    let kind = motion_kind(index);
+    let near = index
+        .motion_near
+        .as_deref()
+        .map(|e| format!("motion near “{}”", cut(e, 60)))
+        .unwrap_or_else(|| "motion near the point".into());
+    if kind == MotionKind::Even {
+        lines.push(
+            "The whole picture changes about evenly from frame to frame: lights or particles? \
+             Watch a point, or record with record.around, to see where the action is."
+                .into(),
+        );
+    }
     if !moments.is_empty() {
-        lines.push("Busiest moments:".into());
+        lines.push(if kind == MotionKind::Near {
+            format!("Busiest moments ({near}):")
+        } else {
+            "Busiest moments:".into()
+        });
         for m in &moments {
-            let what = if m.why == "motion" {
-                "the picture changes most".to_owned()
-            } else {
-                format!("{} changes most", m.why)
+            let what = match m.why.as_str() {
+                "motion" => "the picture changes most".to_owned(),
+                "motion near" => format!("{near} is largest"),
+                other => format!("{other} changes most"),
             };
             lines.push(format!(
                 "  {}–{} (frames {}–{}): {what}, at frame {}",
@@ -838,7 +1226,11 @@ pub fn play_summary(index: &Index) -> String {
                 m.peak_n
             ));
         }
-    } else if n > 1 {
+    } else if n > 1 && kind == MotionKind::Near {
+        lines.push(format!(
+            "Busiest moments ({near}): nothing changed between frames."
+        ));
+    } else if n > 1 && kind != MotionKind::Even {
         lines.push("Busiest moments: nothing changed between frames.".into());
     }
     if n > 0 {
@@ -866,6 +1258,8 @@ enum Around {
     Point(f64, f64),
     /// A watched value (by its index in `watch`), read per frame.
     Watched(usize),
+    /// Each close-up's own stored point (`record.around`, Phase 46h).
+    Stored,
 }
 
 fn num(input: &Value, key: &str) -> Option<f64> {
@@ -1152,10 +1546,24 @@ pub async fn frames(
             (Some(x), Some(y)) => Some(Around::Point(x, y)),
             _ => None,
         },
+        Some(Value::String(name))
+            if name.trim() == "point"
+                || index.around.as_deref().map(str::trim) == Some(name.trim()) =>
+        {
+            if !index.frames.iter().any(|f| f.point.is_some()) {
+                return Err(RecordingError::Bad(format!(
+                    "Recording {} has no close-up points (it wasn't recorded with record.around, \
+                     or the point was never found). Give [x, y] in page pixels, or a watched \
+                     value that returns a point.",
+                    index.id
+                )));
+            }
+            Some(Around::Stored)
+        }
         Some(Value::String(name)) => Some(Around::Watched(
             watched_index(&index.watch, name).ok_or_else(|| {
                 RecordingError::Bad(format!(
-                    "around “{name}” isn't one of this recording's watched values ({}). Give \
+                    "around “{name}” isn't one of this recording's watched values ({}){}. Give \
                      [x, y] in page pixels, or a watched value that returns a point.",
                     if index.watch.is_empty() {
                         "it watched none".to_owned()
@@ -1167,6 +1575,10 @@ pub async fn frames(
                             .map(|(i, w)| format!("{}: {}", i + 1, cut(w, 40)))
                             .collect::<Vec<_>>()
                             .join("; ")
+                    },
+                    match &index.around {
+                        Some(a) => format!(", nor its record.around “{}”", cut(a, 60)),
+                        None => String::new(),
                     }
                 ))
             })?,
@@ -1214,7 +1626,6 @@ pub async fn frames(
             .collect(),
         None => (0..index.watch.len()).collect(),
     };
-    let scale = index.scale();
     let as_sheet = input
         .get("sheet")
         .and_then(Value::as_bool)
@@ -1222,6 +1633,8 @@ pub async fn frames(
     let mut pics: Vec<(RgbImage, String)> = Vec::new();
     let mut lines: Vec<String> = Vec::new();
     let mut fell_back = 0;
+    let mut outside_clip = 0;
+    let mut smallest: Option<u32> = None;
     for (k, &i) in chosen.iter().enumerate() {
         let f = &index.frames[i];
         let bytes = recs.frame_bytes(&index, f.n).await?;
@@ -1231,20 +1644,44 @@ pub async fn frames(
         let point = match &around {
             Some(Around::Point(x, y)) => Some((*x, *y)),
             Some(Around::Watched(j)) => f.values.get(*j).and_then(Reading::point),
+            Some(Around::Stored) => f.point.map(|p| (p[0], p[1])),
             None => None,
         };
-        let img = match point {
-            Some(p) => {
+        // A close-up is cropped inside its own clip (page → clip pixels, Phase 46h).
+        let (scale, origin) = f.mapping(index.page);
+        let img = match (point, &f.clip) {
+            (Some(p), Some(c)) if !c.contains(p) => {
+                outside_clip += 1;
+                img
+            }
+            (Some(p), Some(c)) => {
+                let area = Size {
+                    w: c.width,
+                    h: c.height,
+                };
+                let local = (p.0 - origin.0, p.1 - origin.1);
+                let (x, y, w, h) = closeup_rect(local, size, area, scale, img.dimensions());
+                image::imageops::crop_imm(&img, x, y, w, h).to_image()
+            }
+            (Some(p), None) => {
                 let (x, y, w, h) = closeup_rect(p, size, index.page, scale, img.dimensions());
                 image::imageops::crop_imm(&img, x, y, w, h).to_image()
             }
-            None => {
+            (None, _) => {
                 if around.is_some() {
                     fell_back += 1;
                 }
                 img
             }
         };
+        // A close-up kept at the screen's resolution is as sharp as it gets.
+        let sharp = f
+            .clip
+            .is_some_and(|c| f64::from(f.w) + 1.0 >= c.width * index.dpr);
+        if !sharp {
+            let side = img.width().min(img.height());
+            smallest = Some(smallest.map_or(side, |s| s.min(side)));
+        }
         let values: Vec<String> = show
             .iter()
             .take(3)
@@ -1299,8 +1736,24 @@ pub async fn frames(
         ),
         _ => String::new(),
     };
+    let mut notes = String::new();
+    if outside_clip > 0 {
+        notes.push_str(&format!(
+            "\nNote: at {outside_clip} frame{} the point is outside the recorded close-up, so \
+             {} shown as recorded, uncropped.",
+            if outside_clip == 1 { "" } else { "s" },
+            if outside_clip == 1 {
+                "it is"
+            } else {
+                "they are"
+            }
+        ));
+    }
+    if let Some(n) = smallest.filter(|&n| n < LOW_RES_PIXELS) {
+        notes.push_str(&format!("\n{}", low_res_note(n)));
+    }
     let text = format!(
-        "Recording {} ({} clock, {} frames, {}): {how}{close}. {}\n{}",
+        "Recording {} ({} clock, {} frames, {}): {how}{close}. {}\n{}{notes}",
         index.id,
         index.clock,
         index.frames.len(),
@@ -1319,7 +1772,21 @@ fn point_name(around: &Option<Around>, index: &Index) -> Option<String> {
     match around.as_ref()? {
         Around::Point(x, y) => Some(format!("[{}, {}]", fmt_number(*x), fmt_number(*y))),
         Around::Watched(j) => Some(format!("“{}”", cut(&index.watch[*j], 60))),
+        Around::Stored => Some(format!(
+            "each close-up's own point (“{}”)",
+            cut(index.around.as_deref().unwrap_or("point"), 60)
+        )),
     }
+}
+
+/// What a picture with only `n` stored pixels across says (Phase 46h). No upscaling: a small
+/// crop of a shrunk frame holds no more than this.
+pub fn low_res_note(n: u32) -> String {
+    format!(
+        "Low resolution: a picture here holds only {n} recording pixels across, so small \
+         details may not be readable. Record again with record.around for sharp close-ups at \
+         screen resolution, or a larger max_side."
+    )
 }
 
 /// The frames tool's arguments for a usage label ("frames 1.20–1.60 s of rec-…").

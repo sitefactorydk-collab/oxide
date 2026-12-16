@@ -10,7 +10,13 @@
 // Frames go to Oxide as they are taken (`record_frame` messages, a few frames each), so a long
 // recording never has to fit in one answer, and the frames sent so far survive a lost link.
 //
+// Close-ups (Phase 46h): with `record.around`, each recorded frame is a square of `record.size`
+// page pixels around a point read at that frame, taken at the screen's own resolution with
+// `Page.captureScreenshot`'s clip (not cut from a frame already shrunk to `max_side`).
+//
 // Everything here is free of `chrome`, so Vitest can test it.
+
+import { type Clip, closeupClip, closeupSize, cssPoint, selectorProbe } from "./watch.js";
 
 /** The longest timed part a recording covers, and the most frames it keeps. */
 export const RECORD_MAX_MS = 20_000;
@@ -31,6 +37,15 @@ export interface RecordOptions {
   maxSide: number;
   /** Keep recording at least this long (ms of the timed part), even after the last step. */
   durationMs: number;
+  /**
+   * Close-ups (Phase 46h): a CSS selector or a page-point expression read at every frame; each
+   * frame is then a square of `size` page pixels around it. Null for full frames.
+   */
+  around: string | null;
+  /** The close-up square's side in page pixels (80–1200, 320). */
+  size: number;
+  /** `around` came from `frames.around` (models reach for it from Phase 46f). */
+  aroundFromFrames: boolean;
 }
 
 const int = (v: unknown, dflt: number, lo: number, hi: number) => {
@@ -38,8 +53,22 @@ const int = (v: unknown, dflt: number, lo: number, hi: number) => {
   return Number.isFinite(n) ? Math.min(hi, Math.max(lo, n)) : dflt;
 };
 
-/** `record` as the model (and Oxide, which adds the id) gave it; null without one. */
-export function parseRecord(raw: unknown): RecordOptions | null {
+const AROUND_HELP =
+  'record.around needs a CSS selector or a JavaScript expression that returns a point in page pixels, e.g. "game.debug.screen(5, 3)".';
+
+/** A close-up point's text, or null when none was given. */
+function aroundText(v: unknown, help: string): string | null {
+  if (v === undefined || v === null) return null;
+  if (typeof v !== "string" || !v.trim()) throw new Error(help);
+  return v.trim().slice(0, 2_000);
+}
+
+/**
+ * `record` as the model (and Oxide, which adds the id) gave it; null without one. `frames` is
+ * the call's `frames` argument: its `around` (with its `size`) becomes `record.around` when the
+ * recording has none (Phase 46h).
+ */
+export function parseRecord(raw: unknown, frames?: Record<string, unknown>): RecordOptions | null {
   if (raw === undefined || raw === null || raw === false) return null;
   const r = (raw === true ? {} : raw) as Record<string, unknown>;
   if (typeof r !== "object") throw new Error('record needs an object, e.g. {"fps": 20}.');
@@ -51,13 +80,113 @@ export function parseRecord(raw: unknown): RecordOptions | null {
   const clock = r.clock === undefined ? "stepped" : String(r.clock);
   if (clock !== "stepped" && clock !== "live")
     throw new Error(`record.clock is "stepped" or "live", not “${clock}”.`);
+  let around = aroundText(r.around, AROUND_HELP);
+  let size = closeupSize(r.size);
+  let aroundFromFrames = false;
+  if (around === null && frames) {
+    around = aroundText(
+      frames.around,
+      AROUND_HELP.replace("record.around", "frames.around (taken as record.around)"),
+    );
+    if (around !== null) {
+      aroundFromFrames = true;
+      if (r.size === undefined) size = closeupSize(frames.size);
+    }
+  }
   return {
     id,
     fps: int(r.fps, 20, 1, 60),
     clock,
     maxSide: int(r.max_side, 1280, 480, 1920),
     durationMs: int(r.duration_ms, 0, 0, RECORD_MAX_MS),
+    around,
+    size,
+    aroundFromFrames,
   };
+}
+
+/** A page-pixel rectangle (a close-up's clip as stored with its frame). */
+export interface PageRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+}
+
+/** How one recorded frame is taken (Phase 46h). */
+export interface RecordShot {
+  /** `Page.captureScreenshot`'s clip. */
+  clip: Clip;
+  /** The point it is centred on, in page pixels (close-ups only). */
+  at?: [number, number];
+  /** The close-up's square in page pixels (close-ups only). */
+  rect?: PageRect;
+  /** Why this frame is the full viewport instead, the first time that reason comes up. */
+  note?: string;
+}
+
+/**
+ * One recorded frame's screenshot: with a point, the close-up square around it at the device's
+ * scale (`max_side` only caps a side larger than itself); without one, the full viewport scaled
+ * to fit `max_side`, with the reason once per reason (`seen`).
+ */
+export function recordShot(
+  found: [number, number] | string | null,
+  opts: { size: number; maxSide: number },
+  dpr: number,
+  view: { w: number; h: number },
+  seen: Set<string>,
+): RecordShot {
+  if (Array.isArray(found)) {
+    const { clip, pixels } = closeupClip(found, opts.size, dpr, view);
+    const scale = Math.min(1, opts.maxSide / Math.max(1, pixels));
+    const rect = { x: clip.x, y: clip.y, width: clip.width, height: clip.height };
+    return { clip: { ...clip, scale }, at: [found[0], found[1]], rect };
+  }
+  const full = {
+    clip: {
+      x: 0,
+      y: 0,
+      width: view.w,
+      height: view.h,
+      scale: captureScale(view, dpr, opts.maxSide),
+    },
+  };
+  if (found === null || seen.has(found)) return full;
+  seen.add(found);
+  return { ...full, note: `full viewport instead of a close-up: ${found}` };
+}
+
+/** How a close-up point is read in the page: as a CSS selector or as an expression. */
+export interface PointSource {
+  kind: "selector" | "js";
+  text: string;
+}
+
+/**
+ * The page code for a close-up point as one more reading (`{v: point}` or `{error}`), read in
+ * the same task as the watches (`readAllExpression`).
+ */
+export function pointReading(src: PointSource): string {
+  if (src.kind === "js")
+    return `(() => { try { return { v: (${src.text}) }; } catch (e) { return { error: String((e && e.message) || e) }; } })()`;
+  return `(() => { const h = ${selectorProbe(src.text)}; if (h && typeof h === "object" && !h.hidden) return { v: { x: h.x, y: h.y } }; return { error: h && typeof h === "object" ? "the element " + (h.el || "") + " matches but isn't shown (no size)" : "no element matches the selector" }; })()`;
+}
+
+/** A point reading as a page point, or why it can't be used. */
+export function readPoint(r: Reading | undefined, view: { w: number; h: number }) {
+  if (!r) return "the point wasn't read";
+  if (r.error !== undefined) return `the point failed: ${r.error}`;
+  return cssPoint(r.v, view);
+}
+
+/**
+ * A run that asks for frames but has only setup evals (Phase 46h): they run before frames
+ * start, so every frame shows the end state. A note saying so, or null.
+ */
+export function setupOnlyFramesNote(kinds: string[], maxFrames: number): string | null {
+  if (maxFrames <= 0 || kinds.length === 0 || kinds.some((k) => k !== "eval")) return null;
+  return 'Note: every step here is a setup eval, and setup evals run before frames start, so all frames show the end state, not the changes one by one. To see each change, put a {"wait": 200} step between them (eval, wait, eval, wait, …), or record the run (record) and look with chrome__frames.';
 }
 
 /** The screenshot scale that keeps a frame's longest side within `maxSide` recording pixels. */
@@ -353,6 +482,30 @@ export interface RecordedFrame {
   /** The JPEG, base64. */
   data: string;
   values: Reading[];
+  /** A close-up's point, in page pixels (Phase 46h). */
+  at?: [number, number];
+  /** A close-up's square, in page pixels; none for a full frame. */
+  clip?: PageRect;
+}
+
+/** A recorded frame's picture as the page took it. */
+export interface Shot {
+  data: string;
+  at?: [number, number];
+  clip?: PageRect;
+}
+
+/**
+ * One `record_frame` message with frames (Phase 46h): each batch carries the viewport, so Oxide
+ * can map page pixels to recording pixels while it saves.
+ */
+export function frameBatch(
+  id: string | undefined,
+  frames: RecordedFrame[],
+  page: { w: number; h: number },
+  dpr: number,
+): Record<string, unknown> {
+  return { recording: id, frames, page, dpr };
 }
 
 /** Longest JSON a watched value may take in a frame; longer ones are cut (as text). */
@@ -376,10 +529,12 @@ export function compactReading(r: Reading): Reading {
  * Page code that reads every watched expression at once, in one task, so all of a frame's
  * values belong to the same moment: an array of `{v}` or `{error}`.
  */
-export function readAllExpression(watch: string[]): string {
-  const one = (w: string) =>
-    `(() => { try { return { v: (${w}) }; } catch (e) { return { error: String((e && e.message) || e) }; } })()`;
-  return `[${watch.map(one).join(",\n")}]`;
+export function readAllExpression(watch: string[], point?: PointSource | null): string {
+  const one = (w: string) => pointReading({ kind: "js", text: w });
+  const all = watch.map(one);
+  // A close-up's point is read last, in the same task (Phase 46h).
+  if (point) all.push(pointReading(point));
+  return `[${all.join(",\n")}]`;
 }
 
 /** Sends frames to Oxide a few at a time, and counts what it sent. */
@@ -445,8 +600,8 @@ export interface SteppedPage {
   presented(): Promise<void>;
   /** Every watched value now. */
   read(): Promise<Reading[]>;
-  /** The picture now (JPEG, base64), or null when none could be taken. */
-  shot(): Promise<string | null>;
+  /** The picture now (JPEG, base64, or with a close-up's point), or null when none was taken. */
+  shot(): Promise<string | Shot | null>;
 }
 
 export interface SteppedResult {
@@ -482,10 +637,11 @@ export async function recordStepped(
       return;
     }
     const values = await page.read();
-    const data = await page.shot();
-    if (data === null) return;
+    const got = await page.shot();
+    if (got === null) return;
+    const shot = typeof got === "string" ? { data: got } : got;
     n++;
-    onFrame({ n, t: Math.round(at), data, values });
+    onFrame({ n, t: Math.round(at), values, ...shot });
   };
   await clock.idle();
   stop();
@@ -506,4 +662,45 @@ export async function recordStepped(
     if (clock.now() > RECORD_MAX_MS + frameMs && clock.done) break;
   }
   return { frames: n, t: Math.round(clock.now()), capped };
+}
+
+// ---- Live close-ups -------------------------------------------------------------------------------
+
+/**
+ * Live close-ups (Phase 46h): the screencast only gives full frames, so with `record.around`
+ * the live clock takes clipped screenshots instead, at most one per `frameMs` of real time. It
+ * stops when `done` says so, or past the caps. `take(t)` takes one frame at `t` ms.
+ */
+export async function recordPaced(
+  clock: RunClock,
+  frameMs: number,
+  take: (t: number, n: number) => Promise<boolean>,
+  done: () => boolean,
+  stop: () => void = () => undefined,
+): Promise<{ frames: number; capped: string | null }> {
+  let n = 0;
+  let k = 0;
+  for (;;) {
+    stop();
+    if (done()) break;
+    const at = k * frameMs;
+    const wait = at - clock.now();
+    if (wait > 0) {
+      await clock.sleep(Math.min(wait, 100));
+      continue;
+    }
+    const t = Math.round(clock.now());
+    if (!withinCaps(n, t))
+      return {
+        frames: n,
+        capped:
+          n >= RECORD_MAX_FRAMES
+            ? `the recording stopped at ${RECORD_MAX_FRAMES} frames`
+            : `the recording stopped at ${RECORD_MAX_MS / 1000} s`,
+      };
+    if (await take(t, n + 1)) n++;
+    // The next frame slot after now (a slow screenshot skips slots rather than bunching up).
+    k = Math.floor(clock.now() / frameMs) + 1;
+  }
+  return { frames: n, capped: null };
 }

@@ -45,10 +45,17 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
      1000/fps ms per frame, so nothing is missed between frames; step times, key holds and
      `until` count in game time. The result has numbers and the busiest moments, no pictures.
      Then ask `chrome__frames` for the frames that settle it, e.g.
-     `{"from_ms": 1200, "to_ms": 1500, "count": 6, "around": "game.debug.screen(sk.x, sk.z)"}`
-     (watch that helper too, and give its expression as `around`, so each close-up follows the
-     character). Look again at other frames as often as you need.
-     Don't replay the same scene just to re-time frames.
+     `{"from_ms": 1200, "to_ms": 1500, "count": 6}`. Look again at other frames as often as you
+     need. Don't replay the same scene just to re-time frames, and don't build your own
+     per-frame sampler in an eval step (a `requestAnimationFrame` loop pushing values into a
+     list): `record` with `watch` does that, with a picture per frame.
+   - **A close look at something small or fast** (which way a sword swings): record with
+     `record.around` set to the game's screen-point helper,
+     `"record": {"fps": 30, "around": "game.debug.screen(sk.x, sk.z)", "size": 320}`. Each
+     recorded frame is then a sharp close-up at screen resolution that follows the character;
+     crops of full recorded frames are only as sharp as `max_side` and often too blurry to
+     tell. The busiest moments then measure motion near that point, not torch flicker
+     elsewhere.
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the
    watched numbers: did the player move, how far, how high?
 5. **Each mechanic on its own, from a clean start.** Reset (eval, or `chrome__navigate`

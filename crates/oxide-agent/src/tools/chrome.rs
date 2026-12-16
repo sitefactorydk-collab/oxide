@@ -235,9 +235,15 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              the game's time exactly 1000/fps ms per frame, so step times, key holds and until \
              count in game time (timers and audio stay on real time), and the live clock (for \
              pages not driven by requestAnimationFrame) takes frames when the page repaints. \
-             A recording returns numbers and its busiest moments, no pictures (frames.max still \
-             works beside it); then ask chrome__frames for the frames that settle it, close up \
-             with around. Don't replay the same scene just to re-time frames. Console \
+             To look closely at something small or fast, record with record.around set to the \
+             game's screen-point helper or a CSS selector (\"record\": {\"fps\": 30, \
+             \"around\": \"game.debug.screen(x, z)\", \"size\": 320}): each recorded frame \
+             is then a sharp close-up at screen resolution, read at that frame so a moving \
+             thing stays in the middle; crops of full recorded frames aren't sharp. A \
+             recording returns numbers and its busiest moments (near the point when there is \
+             one), no pictures (frames.max still works beside it); then ask chrome__frames for \
+             the frames that settle it. Don't replay the same scene just to re-time frames, and \
+             don't build your own per-frame sampler in an eval step: record does that. Console \
              errors during the run are listed. Example: [{\"eval\":\"player.setPosition(0,1,0)\"},\
              {\"down\":\"KeyW\"},{\"until\":\"player.getPosition().z < -5\",\"timeout\":3000},\
              {\"press\":\"Space\",\"ms\":150},{\"wait\":700},{\"up\":\"KeyW\"}]. Chrome shows a \
@@ -280,7 +286,9 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                             "fps": { "type": "integer", "minimum": 1, "maximum": 60, "description": "Frames per second (default 20)." },
                             "clock": { "type": "string", "enum": ["stepped", "live"], "description": "stepped (default): game time moves exactly 1000/fps ms per frame (games driven by requestAnimationFrame; falls back to live otherwise). live: Chrome's screencast, real time, any page." },
                             "max_side": { "type": "integer", "minimum": 480, "maximum": 1920, "description": "Longest side of a recorded frame in pixels (default 1280)." },
-                            "duration_ms": { "type": "integer", "minimum": 0, "maximum": 20000, "description": "Keep recording at least this long, also after the last step." }
+                            "duration_ms": { "type": "integer", "minimum": 0, "maximum": 20000, "description": "Keep recording at least this long, also after the last step." },
+                            "around": { "type": "string", "description": "Close-up recording: a CSS selector or a read-only JavaScript expression returning a point in page pixels (e.g. the game's \"game.debug.screen(x, z)\"), read at every frame with watch; each frame is a sharp square around it at screen resolution (max_side only caps a larger side). A frame whose point can't be found is the full viewport, saying why." },
+                            "size": { "type": "integer", "minimum": 80, "maximum": 1200, "description": "Side of the close-up square in page pixels (default 320)." }
                         }
                     }
                 },
@@ -296,7 +304,11 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              (max, default 6). around makes close-ups: [x, y] in page pixels, or the name or \
              number of a watched value that returns a point (e.g. the watch expression \
              \"game.debug.screen(x, z)\"), read at each frame so a moving thing stays in the \
-             middle; size is the square's side in page pixels (default 320). More than 4 frames \
+             middle; size is the square's side in page pixels (default 320). A close-up \
+             recording (record.around) comes back as recorded, sharp; around then crops inside \
+             each close-up (\"point\" or the record.around expression uses each frame's own \
+             point). Crops of full frames are only as sharp as the recording's max_side: to look \
+             closely at something small, record again with record.around. More than 4 frames \
              come as one contact sheet (sheet: false for separate pictures). Each picture is \
              labelled with its frame number and time, and the text lists the watched values at \
              each (show picks which, up to 3).",
@@ -310,7 +322,7 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                     "count": { "type": "integer", "minimum": 1, "maximum": 12, "description": "That many frames spread evenly over the span." },
                     "frames": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 50, "description": "Frame numbers instead of a span." },
                     "max": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Most pictures (default 6)." },
-                    "around": { "description": "Close-ups around [x, y] in page pixels, or the name or number of a watched value that returns a point." },
+                    "around": { "description": "Close-ups around [x, y] in page pixels, the name or number of a watched value that returns a point, or \"point\" (each close-up's own point from record.around)." },
                     "size": { "type": "integer", "minimum": 80, "maximum": 1200, "description": "Side of the close-up square in page pixels (default 320)." },
                     "sheet": { "type": "boolean", "description": "One contact sheet (default when more than 4 frames) or separate pictures." },
                     "show": { "type": "array", "items": {}, "description": "Watched values to list per frame (names or numbers; default all, up to 3)." }
@@ -444,9 +456,236 @@ pub(crate) fn with_old_extension_hint(
     out
 }
 
+/// The text between the bracket at `open` and its partner (strings and nesting respected).
+fn balanced(code: &str, open: usize) -> Option<&str> {
+    let bytes = code.as_bytes();
+    let (o, c) = match bytes.get(open)? {
+        b'(' => (b'(', b')'),
+        b'[' => (b'[', b']'),
+        b'{' => (b'{', b'}'),
+        _ => return None,
+    };
+    let mut depth = 0usize;
+    let mut quote: Option<u8> = None;
+    let mut i = open;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if let Some(q) = quote {
+            if b == b'\\' {
+                i += 1;
+            } else if b == q {
+                quote = None;
+            }
+        } else if b == b'"' || b == b'\'' || b == b'`' {
+            quote = Some(b);
+        } else if b == o {
+            depth += 1;
+        } else if b == c {
+            depth -= 1;
+            if depth == 0 {
+                return code.get(open + 1..i);
+            }
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Splits at the commas not inside brackets or strings.
+fn top_level_parts(s: &str) -> Vec<&str> {
+    let mut out = Vec::new();
+    let (mut depth, mut start) = (0i32, 0usize);
+    let mut quote: Option<char> = None;
+    let mut escaped = false;
+    for (i, ch) in s.char_indices() {
+        if let Some(q) = quote {
+            if escaped {
+                escaped = false;
+            } else if ch == '\\' {
+                escaped = true;
+            } else if ch == q {
+                quote = None;
+            }
+            continue;
+        }
+        match ch {
+            '"' | '\'' | '`' => quote = Some(ch),
+            '(' | '[' | '{' => depth += 1,
+            ')' | ']' | '}' => depth -= 1,
+            ',' if depth == 0 => {
+                out.push(&s[start..i]);
+                start = i + 1;
+            }
+            _ => {}
+        }
+    }
+    out.push(&s[start..]);
+    out.into_iter()
+        .map(str::trim)
+        .filter(|p| !p.is_empty())
+        .collect()
+}
+
+/// The expressions a hand-made sampler pushes each frame, as watch candidates: the values of an
+/// object literal or the items of an array, keeping the ones that read the page (a dotted path
+/// or a call), not the callback's own time.
+fn sampled_expressions(code: &str) -> Vec<String> {
+    let mut out: Vec<String> = Vec::new();
+    let mut from = 0;
+    while let Some(k) = code[from..].find(".push(") {
+        let open = from + k + ".push".len();
+        from = open + 1;
+        let Some(arg) = balanced(code, open) else {
+            continue;
+        };
+        let arg = arg.trim();
+        let parts: Vec<&str> = if arg.starts_with('{') || arg.starts_with('[') {
+            balanced(arg, 0).map(top_level_parts).unwrap_or_default()
+        } else {
+            top_level_parts(arg)
+        };
+        for p in parts {
+            let expr = if arg.starts_with('{') {
+                match p.split_once(':') {
+                    Some((_, v)) => v.trim(),
+                    None => p,
+                }
+            } else {
+                p
+            };
+            let reads_page = expr.contains('.') || expr.contains('(');
+            let own_time = ["performance.now", "Date.now", "__oxClock"]
+                .iter()
+                .any(|t| expr.contains(t));
+            if reads_page
+                && !own_time
+                && expr.parse::<f64>().is_err()
+                && expr.len() <= 200
+                && !out.iter().any(|o| o == expr)
+            {
+                out.push(expr.to_owned());
+            }
+        }
+    }
+    out.truncate(6);
+    out
+}
+
+/// A play run's eval codes (steps may come as JSON text).
+fn eval_codes(input: &serde_json::Value) -> Vec<String> {
+    let steps = match input.get("steps") {
+        Some(serde_json::Value::String(t)) => serde_json::from_str(t).unwrap_or_default(),
+        Some(v) => v.clone(),
+        None => serde_json::Value::Null,
+    };
+    steps
+        .as_array()
+        .map(|a| {
+            a.iter()
+                .filter_map(|s| s.get("eval").and_then(serde_json::Value::as_str))
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// The hint for a playtest that builds its own per-frame sampler (Phase 46h), or none: a
+/// `chrome__play` without `record` whose eval code runs `requestAnimationFrame` and pushes into
+/// a list. The watch list is filled in from what the sampler reads, when that can be found.
+pub(crate) fn sampler_hint(input: &serde_json::Value) -> Option<String> {
+    let records = input
+        .get("record")
+        .is_some_and(|r| !matches!(r, serde_json::Value::Null | serde_json::Value::Bool(false)));
+    if records {
+        return None;
+    }
+    let codes: Vec<String> = eval_codes(input)
+        .into_iter()
+        .filter(|c| c.contains("requestAnimationFrame") && c.contains(".push("))
+        .collect();
+    if codes.is_empty() {
+        return None;
+    }
+    let exprs: Vec<String> = codes.iter().flat_map(|c| sampled_expressions(c)).collect();
+    let watch = if exprs.is_empty() {
+        "\"<what your sampler reads>\"".to_owned()
+    } else {
+        exprs
+            .iter()
+            .take(6)
+            .map(|e| serde_json::Value::String(e.clone()).to_string())
+            .collect::<Vec<_>>()
+            .join(", ")
+    };
+    Some(format!(
+        "This run sets up its own per-frame sampler. chrome__play's record does that for you, \
+         with a picture per frame: {{\"record\": {{\"fps\": 30, \"duration_ms\": 2000}}, \
+         \"watch\": [{watch}]}}, then chrome__frames. To see something small up close, add \
+         record.around (the game's screen-point helper or a CSS selector)."
+    ))
+}
+
+/// Adds [`sampler_hint`] to a `chrome__play` result.
+pub(crate) fn with_sampler_hint(
+    entry: Option<&ToolEntry>,
+    input: &serde_json::Value,
+    mut out: super::ToolOutput,
+) -> super::ToolOutput {
+    let play =
+        entry.is_some_and(|e| matches!(&e.kind, ToolKind::Chrome { tool } if tool == CHROME_PLAY));
+    if play && let Some(hint) = sampler_hint(input) {
+        out.content.push(oxide_core::ContentBlock::text(hint));
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_hand_made_sampler_is_pointed_to_record() {
+        let sampler = r#"window.__samples = []; const loop = () => { window.__samples.push({ t: performance.now(), arm: skel.arm.rotation.x, blade: game.blade.position.z }); requestAnimationFrame(loop); }; requestAnimationFrame(loop);"#;
+        let input = serde_json::json!({"steps": [{"eval": sampler}, {"wait": 1000}]});
+        let hint = sampler_hint(&input).expect("a hint");
+        assert!(
+            hint.starts_with("This run sets up its own per-frame sampler. chrome__play's record does that for you, with a picture per frame: {\"record\": {\"fps\": 30, \"duration_ms\": 2000}, \"watch\": [\"skel.arm.rotation.x\", \"game.blade.position.z\"]}, then chrome__frames."),
+            "{hint}"
+        );
+        // Steps as JSON text, and an array pushed: still found.
+        let text = serde_json::json!({"steps": serde_json::json!([{"eval": "requestAnimationFrame(function f(){ s.push([hero.x, hero.hp]); requestAnimationFrame(f); })"}]).to_string()});
+        assert!(
+            sampler_hint(&text)
+                .expect("hint")
+                .contains("[\"hero.x\", \"hero.hp\"]")
+        );
+        // Nothing to name: a placeholder.
+        let bare =
+            serde_json::json!({"steps": [{"eval": "requestAnimationFrame(t => out.push(t))"}]});
+        assert!(
+            sampler_hint(&bare)
+                .expect("hint")
+                .contains("\"<what your sampler reads>\"")
+        );
+        // Not with record, and not for a plain eval.
+        let recorded = serde_json::json!({"record": {"fps": 30}, "steps": [{"eval": sampler}]});
+        assert!(sampler_hint(&recorded).is_none());
+        let plain = serde_json::json!({"steps": [{"eval": "game.hero.hp = 10; list.push(1)"}]});
+        assert!(sampler_hint(&plain).is_none());
+        // Only chrome__play results get it.
+        let play = chrome_entries()
+            .into_iter()
+            .find(|e| e.tool() == CHROME_PLAY)
+            .expect("play");
+        let out = with_sampler_hint(Some(&play), &input, super::super::ToolOutput::error("ran"));
+        assert_eq!(out.content.len(), 2);
+        let other = chrome_entries()
+            .into_iter()
+            .find(|e| e.tool() != CHROME_PLAY)
+            .expect("another");
+        let out = with_sampler_hint(Some(&other), &input, super::super::ToolOutput::error("ran"));
+        assert_eq!(out.content.len(), 1);
+    }
 
     #[test]
     fn entries_are_namespaced_and_only_looking_is_read_only() {
@@ -541,6 +780,26 @@ mod tests {
                 .contains("Don't replay the same scene just to re-time frames")
         );
         assert!(play.description.contains("count in game time"));
+        // Phase 46h: close-up recordings.
+        assert_eq!(record["size"]["minimum"], json!(80));
+        assert_eq!(record["size"]["maximum"], json!(1200));
+        assert!(
+            record["around"]["description"]
+                .as_str()
+                .is_some_and(|d| d.contains("sharp square around it at screen resolution"))
+        );
+        assert!(play.description.contains(
+            "To look closely at something small or fast, record with record.around set to the \
+             game's screen-point helper"
+        ));
+        assert!(
+            play.description
+                .contains("crops of full recorded frames aren't sharp")
+        );
+        assert!(
+            play.description
+                .contains("don't build your own per-frame sampler")
+        );
     }
 
     #[test]
@@ -554,6 +813,11 @@ mod tests {
         assert_eq!(p["size"]["minimum"], json!(80));
         assert!(f.description.contains("works with Chrome closed"));
         assert!(f.description.contains("without playing again"));
+        assert!(
+            f.description
+                .contains("A close-up recording (record.around) comes back as recorded, sharp")
+        );
+        assert!(f.description.contains("record again with record.around"));
         assert_eq!(
             chrome_label(CHROME_FRAMES, &json!({"from_ms": 1000, "to_ms": 1500})).as_deref(),
             Some("1.00 s–1.50 s")

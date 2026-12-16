@@ -1905,6 +1905,10 @@ mod tests {
         // Phase 46g: record once, then chrome__frames.
         assert!(body.contains("\"record\": {\"fps\": 30}"));
         assert!(body.contains("chrome__frames"));
+        // Phase 46h: sharp close-ups come from record.around.
+        assert!(body.contains("record.around"));
+        assert!(body.contains("\"around\": \"game.debug.screen(sk.x, sk.z)\""));
+        assert!(body.contains("don't build your own\n     per-frame sampler"));
         assert!(body.contains("Don't replay the same scene just to re-time frames"));
     }
 

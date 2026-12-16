@@ -1633,6 +1633,80 @@ Today a playtest takes at most 16 frames, at least 50 ms apart. The model must g
 3. Open the recorded `chrome__play` call in the transcript and scrub through the recording: frames, times and values match what the model reported.
 4. While the game runs with the stepped clock, a 2 s key hold moves the hero as far as 2 s of normal play does, and the game runs normally after the playtest.
 
+### Phase 46h — Sharp recorded close-ups; motion near the point; nudges toward recording
+Requested by the user on 2026-12-16, after the two Phase 46g exit-check chats in Emberfall (Strata `qwen4-35b-a3b-ud-q4_k_xl`, exports in `C:\AI Apps\Emberfall\oxide.logs`): "Skeleton Attack Animation Debugging" (unprompted) and "Filming skeleton attack close-ups" (told to use `record` and `chrome__frames`).
+
+**What happened:**
+1. **Unprompted, the model never used `record` (8 playtests, 810K input tokens).**
+   - It built its own recorder: an eval step installed a `requestAnimationFrame` loop that pushed the arm angle and blade position into `window.__samples`. That run caught a real attack: the arm reached +2.0 rad, and the blade moved 0.21 m toward the hero. But it took no pictures.
+   - Then it posed the arm by hand (`arm.rotation.x = …`). In one run all the poses were setup evals, which run before frames start, so every frame showed only the last pose.
+   - Its report misread its own numbers ("dz +0.26, the hero is in +x"; the hero is in −x) and described frames that its thinking said it couldn't make out.
+2. **Prompted, the mechanics worked, but the close-ups were useless.**
+   - What worked: five recordings on the stepped clock, each frame exactly 33.3 ms of game time and about 3 s real time per recording. `chrome__frames` by span, by number and with `around`. The error for an unwatched `around` expression led the model to add `game.debug.screen(...)` to `watch` and record again.
+   - Why the close-ups were useless: the skeleton is about 40 page pixels tall. The model recorded with `max_side: 960`, so frames held 0.75 recording pixels per page pixel on a 1.5× screen. A 120-page-pixel crop was therefore about 90 stored pixels, blown up to a 320-pixel cell.
+   - The verdict contradicted itself: the table says the arm swings "down/forward toward the hero", and observation 1 says it "seems to swing backwards".
+   - Phase 46f's live close-ups use the screen's full resolution. Recorded ones are cut from frames that were already shrunk.
+3. **"Busiest moments" didn't help.** The motion score covers the whole frame, and torch flicker filled every span ("the picture changes most"); the small swing didn't stand out.
+4. **5 recordings instead of about 3:** two lost to setup mistakes (the hero took damage, `god` came late), and one because `around` needs a watched point.
+
+**Clean-room:** Oxide's own feature and wording.
+
+**Tasks:**
+- **Recorded close-ups (extension 0.1.15; `extension/src/record.ts`, `play.ts`, `watch.ts`):**
+  - `record.around`: a CSS selector or a page-point expression, resolved by the shared `locate()` like `frames.around` (Phase 46f). It is read at every recorded frame, in the same task as the watches. `record.size`: 80–1200 page pixels, default 320.
+  - With `record.around`, each recorded frame is a close-up taken with `Page.captureScreenshot`'s `clip` at the device's scale (46f's `closeupClip`). It is not shrunk by `max_side`, which only caps a side larger than itself.
+  - A point that can't be found gives that frame as the full viewport (scaled by `max_side`), with a timeline note once per reason, as in 46f.
+  - Each recorded frame carries its point (`at`, page pixels) and its clip (`clip`, a page-pixel rectangle; none for a full frame).
+  - Each `record_frame` batch carries the viewport (page size, dpr), so Oxide can map page pixels to recording pixels while it saves.
+  - `frames.around` given together with `record` is taken as `record.around` (with `frames.size`), since models reach for it from 46f.
+  - The live clock gets the same close-ups. Screencast frames are full frames, so with `record.around` the live clock takes `captureScreenshot` clips instead, at most at `fps`, timed by real time.
+- **Storing and `chrome__frames` (`crates/oxide-agent/src/recordings.rs`):**
+  - `FrameEntry` gets optional `point` and `clip`; `Index` gets `around` and `size` (serde default, so old recordings still read).
+  - A close-up recording's frames come back as recorded when `around` isn't given.
+  - `around` on a close-up recording crops inside the clip (page → clip pixels). A point outside the clip gives the frame uncropped, with a note.
+  - `around` may also name the recording's own `record.around` expression (its stored point is used), or `"point"`.
+  - **Low-resolution note:** when a picture's side holds fewer than 200 stored pixels, the text says so ("only N recording pixels across: record again with record.around for sharp close-ups at screen resolution, or a larger max_side"). No upscaling.
+- **Motion near the point (busiest moments):**
+  - When frames have a point (`record.around`, or a watched value that is a page point inside the viewport), the motion score is worked out on the square of `record.size` (default 320) page pixels around that frame's point. A close-up's own picture already is that square.
+  - The summary then says "motion near “<expr>”".
+  - When whole-frame motion is spread evenly (the top span's score is under twice the median frame's), the summary says so ("the whole picture changes about evenly: lights or particles? Watch a point, or record with record.around") instead of listing flicker spans.
+- **Nudges toward recording (`chat.rs`, `with_result_hints`, the extension's result):**
+  - **A hand-made recorder:** a `chrome__play` without `record` whose eval code calls `requestAnimationFrame` and pushes into an array or a `window.__…` list. Its result gets: "This run sets up its own per-frame sampler. chrome__play's record does that for you, with a picture per frame: {"record": {"fps": 30, "duration_ms": 2000}, "watch": [ … ]}, then chrome__frames." The watch list is filled in from the expressions the sampler reads when they can be found; otherwise it's left as a placeholder.
+  - **Frames after setup only:** when frames are asked for and every step is a setup eval, the extension's result says that all frames show the end state (setup evals run before frames start). It suggests putting a `{"wait": 200}` between the changes, or recording.
+  - **The 8-playtest reminder** (`unchanged_playtests_nudge`) adds, when no `chrome__play` in the reply used `record`: "For something fast, record it once (record) and look with chrome__frames instead of playing it again." The 25th-reminder precedence stays.
+- **Wording:** `chrome__play`'s description and schema (`record.around`, `record.size`), `chrome__frames`' description, the system prompt's playtest paragraph, the playtest skill and `extension/README.md`: to look closely at something small or fast, record with `record.around` set to the game's screen-point helper; recorded close-ups are sharp, and crops of full frames aren't.
+
+**Tests:**
+- **Vitest (extension):**
+  - The `record.around` clip is worked out per frame at device scale and not shrunk by `max_side`.
+  - A failed point gives a full frame with the reason once.
+  - `frames.around` with `record` becomes `record.around`.
+  - The setup-only frames note.
+  - Batches carry the viewport.
+- **Rust:**
+  - A close-up recording's index keeps point, clip, around and size; old index JSON still reads.
+  - `chrome__frames` on a close-up recording: no crop by default; `around` crops inside the clip; a point outside the clip gives the frame uncropped with a note.
+  - The low-resolution note at its threshold.
+  - Local motion finds a small planted change near the point while a big flicker elsewhere is ignored.
+  - The "about evenly" note.
+  - The hand-made-recorder hint: given for an rAF sampler, not for a run with `record`, and not for a plain eval.
+  - The 8-playtest reminder mentions `record` only when no recording was made in the reply.
+  - The description, prompt and skill wording.
+- **Real Chrome** (ignored test in `crates/oxide-bridge/tests/real_chrome.rs`): a page with a 20×20 box moving 1 px per animation frame and a big flickering area elsewhere, recorded at 30 fps for 0.5 s with `record.around` on the box. Expect:
+  - frames that are squares of `size × dpr` device pixels with the box in the middle;
+  - each frame's stored point matching the box;
+  - busiest moments saying "motion near" and not naming the flicker.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.15) and restart Oxide.
+2. In a new Emberfall chat, ask: "Record the skeleton's attack and check that its sword swings forward." Expect:
+   - The model records, by itself or after the hint, with `record.around` set to `game.debug.screen(...)` on the skeleton.
+   - In its close-ups the sword is clearly visible.
+   - Its verdict agrees with the numbers.
+   - About 3 playtests or fewer.
+3. Scrub the recording in the transcript: the player shows the sharp close-ups.
+4. Phase 46g's check 4, if not done yet: under the stepped clock, a 2 s key hold (or 2 s of walking to a click) moves the hero as far as 2 s of normal play, and the game runs normally afterwards.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

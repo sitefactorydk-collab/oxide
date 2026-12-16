@@ -456,6 +456,27 @@ function frame() {
 requestAnimationFrame(frame);
 </script></body></html>"#;
 
+/// Phase 46h: a 20×20 box moving 1 page pixel per animation frame on the right, and a big
+/// area on the left that flickers every frame. `boxPoint()` gives the box's middle.
+const CLOSEUP: &str = r#"<!doctype html><html><head><title>Closeup</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#123}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas><script>
+const c = document.getElementById('c'), g = c.getContext('2d');
+c.width = innerWidth; c.height = innerHeight;
+var boxX = Math.round(innerWidth * 0.7), tick = 0;
+function boxPoint() { return { x: boxX + 10, y: 210 }; }
+function frame() {
+  boxX += 1; tick++;
+  g.fillStyle = '#123'; g.fillRect(0, 0, c.width, c.height);
+  const v = (tick * 97) % 255;
+  g.fillStyle = 'rgb(' + v + ',' + (255 - v) + ',' + ((v * 3) % 255) + ')';
+  g.fillRect(0, 0, Math.round(c.width * 0.45), c.height);
+  g.fillStyle = '#fc3'; g.fillRect(boxX, 200, 20, 20);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>"#;
+
 /// The box game served on 127.0.0.1, and a Chrome with the extension paired to a bridge.
 async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -481,6 +502,8 @@ async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
                 let req = String::from_utf8_lossy(&buf[..n]).into_owned();
                 let page = if req.starts_with("GET /mover") {
                     MOVER
+                } else if req.starts_with("GET /closeup") {
+                    CLOSEUP
                 } else {
                     GAME
                 };
@@ -1280,6 +1303,104 @@ async fn play_records_with_the_stepped_and_the_live_clock() {
     let times: Vec<u64> = frames.iter().map(|f| f["t"].as_u64().expect("t")).collect();
     assert!(times.windows(2).all(|w| w[1] > w[0]), "{times:?}");
     assert!(frames.iter().all(|f| f["values"][0]["v"].is_number()));
+
+    bridge.release(s, true).await;
+    let _ = d.stdin.write_all(b"quit\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
+}
+
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_records_sharp_closeups_around_a_moving_point() {
+    use base64::Engine as _;
+    let (bridge, mut d, origin, dir) = game_session().await;
+    let s = "chat-closeup";
+    let r = call(
+        &bridge,
+        s,
+        "tabs_create",
+        json!({"url": format!("{origin}/closeup")}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text(&r));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Stepped at 30 fps for 0.5 s, close-ups around the box.
+    let (r, frames, done) = record(
+        &bridge,
+        s,
+        "rec-closeup",
+        json!({"steps": [{"wait": 500}], "watch": ["boxX"],
+               "record": {"fps": 30, "around": "boxPoint()"}}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("Close-ups around “boxPoint()”: 16 of 16"), "{t}");
+    assert_eq!(frames.len(), 16, "0 to 500 ms every 33.3 ms: {done}");
+    assert_eq!(done["around"], json!("boxPoint()"));
+    let dpr = done["dpr"].as_f64().expect("dpr");
+    let side = (320.0 * dpr).round() as u32;
+    let mut writer_frames = Vec::new();
+    for f in &frames {
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(f["data"].as_str().expect("data"))
+            .expect("base64");
+        let img = image::load_from_memory(&bytes).expect("jpeg").to_rgb8();
+        // A square of size × dpr device pixels...
+        assert_eq!(img.dimensions(), (side, side), "frame {}", f["n"]);
+        // ...whose stored point is the box...
+        let x = f["values"][0]["v"].as_f64().expect("boxX");
+        let at = f["at"].as_array().expect("a point");
+        assert!(
+            (at[0].as_f64().expect("x") - (x + 10.0)).abs() < 0.01,
+            "frame {}: {at:?} vs boxX {x}",
+            f["n"]
+        );
+        assert_eq!(at[1].as_f64(), Some(210.0));
+        let clip = &f["clip"];
+        assert_eq!(clip["width"].as_f64(), Some(320.0), "{clip}");
+        // ...with the box in the middle.
+        let mid = side / 2;
+        let p = img.get_pixel(mid, mid).0;
+        assert!(
+            p[0] > 200 && p[1] > 150 && p[2] < 120,
+            "frame {}: {p:?} at the middle",
+            f["n"]
+        );
+        writer_frames.push((f.clone(), bytes));
+    }
+
+    // Saved as Oxide saves it: busiest moments look near the point, not at the flicker.
+    let recs = oxide_agent::recordings::Recordings::new(dir.path().join("recordings"));
+    let mut w = recs.writer(s, "rec-closeup").await.expect("writer");
+    w.set_view(
+        serde_json::from_value(done["page"].clone()).expect("page"),
+        dpr,
+    );
+    w.set_closeup(vec!["boxX".into()], Some("boxPoint()".into()), 320.0);
+    for (f, bytes) in writer_frames {
+        w.add(oxide_agent::recordings::FrameIn {
+            n: u32::try_from(f["n"].as_u64().expect("n")).expect("small"),
+            t: u32::try_from(f["t"].as_u64().expect("t")).expect("small"),
+            bytes,
+            values: serde_json::from_value(f["values"].clone()).expect("values"),
+            point: serde_json::from_value(f["at"].clone()).ok(),
+            clip: serde_json::from_value(f["clip"].clone()).ok(),
+        })
+        .await
+        .expect("saves");
+    }
+    let done: oxide_agent::recordings::Done = serde_json::from_value(done).expect("done");
+    let index = w.finish(Some(done), Vec::new()).await.expect("index");
+    let summary = oxide_agent::recordings::play_summary(&index);
+    eprintln!("{summary}");
+    assert!(
+        summary.contains("frames are close-ups of 320×320 page pixels around “boxPoint()”"),
+        "{summary}"
+    );
+    assert!(summary.contains("motion near “boxPoint()”"), "{summary}");
+    assert!(!summary.contains("the picture changes most"), "{summary}");
 
     bridge.release(s, true).await;
     let _ = d.stdin.write_all(b"quit\n").await;

@@ -108,6 +108,21 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   selector or expression fails, that frame is the full viewport and the timeline says why
   (once per reason). Use it instead of moving the game's camera or saving and cropping
   screenshots.
+- Close-up recordings (from 0.1.15): `"record": {"fps": 30, "around": "game.debug.screen(x, z)",
+  "size": 320}` takes each recorded frame as a square of `size` page pixels (80–1200, default
+  320) around the point a CSS selector or an expression gives, read at that frame in the same
+  task as `watch`. The square is taken with `Page.captureScreenshot`'s clip at the device's
+  scale, so it is sharp; `max_side` only caps a side larger than itself. A frame whose point
+  can't be found is the full viewport (scaled to `max_side`), and the timeline says why once
+  per reason. Each recorded frame carries its point (`at`) and clip (`clip`, page pixels; none
+  for a full frame), and each `record_frame` batch carries the viewport (`page`, `dpr`).
+  `frames.around` (with `frames.size`) given beside `record` is taken as `record.around`. With
+  the live clock, close-ups are clipped screenshots at most at `fps`, timed by real time
+  (Chrome's screencast only gives full frames). To look closely at something small or fast,
+  record this way: crops of full recorded frames are only as sharp as `max_side`.
+- Frames asked of a run whose steps are all setup evals (from 0.1.15): the result says that
+  every frame shows the end state (setup evals run before frames start) and suggests a
+  `{"wait": 200}` between the changes, or recording.
 - Recordings (from 0.1.14): `"record": {"fps": 20, "clock": "stepped", "max_side": 1280,
   "duration_ms": 0}` records the timed part of the run (after the setup evals, until the last
   step or `duration_ms`), at most 20 s and 600 frames; `watch` is read at every recorded frame,
@@ -150,7 +165,7 @@ first message (within 10 seconds). Messages are JSON-RPC 2.0:
 | → Oxide | `hello {browserId, token, name, version, protocol: 1}` → `{browserId, oxideVersion}` |
 | → Oxide | `ping` every 20 s → `"pong"` (keeps the service worker awake) |
 | → Oxide | `session/stopped {session}` (notification: Stop was pressed) |
-| → Oxide | `record_frame {recording, frames: [{n, t, data, values}]}` or `{recording, done: {…}}` (notifications while a recorded `play` runs; from 0.1.14) |
+| → Oxide | `record_frame {recording, frames: [{n, t, data, values, at?, clip?}], page, dpr}` or `{recording, done: {…, around, size}}` (notifications while a recorded `play` runs; from 0.1.14; `at`, `clip`, `page`, `dpr`, `around` and `size` from 0.1.15) |
 | ← Oxide | `tools/call {session, name, arguments}` → `{content: [{type: "text" \| "image", …}], isError}` |
 | ← Oxide | `session/release {session, closeTabs}` (notification: the chat's reply ended; banners come down; with `closeTabs` the tabs Oxide opened for the chat close) |
 
