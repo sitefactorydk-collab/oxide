@@ -2,12 +2,15 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { commands, type Attachment, type AttachmentSource } from "@/bindings";
 import { formatBytes, maxAnyBytes } from "./limits";
 import { useAttachmentLimits } from "./queries";
+import { base64ToBlob, takeVideoStills } from "./videoStills";
 
 /** A file in the composer: being prepared, ready to send, or refused. */
 export interface PendingAttachment {
   key: string;
   name: string;
   status: "loading" | "ready" | "error";
+  /** What a loading file is waiting for ("Taking stills…"). */
+  detail?: string;
   attachment?: Attachment;
   error?: string;
 }
@@ -41,6 +44,28 @@ function pastedName(file: File): string {
 }
 
 /**
+ * A video with the stills models get, taken by the window's player from `file` (or from the
+ * stored copy). If none can be taken it's still attached, with a note saying so.
+ */
+async function withStills(a: Attachment, file?: Blob): Promise<Attachment> {
+  try {
+    let blob = file;
+    if (!blob) {
+      const media = await commands.attachmentMedia(a.path);
+      if (media.status !== "ok") throw new Error(media.error.message);
+      blob = base64ToBlob(media.data, a.mediaType);
+    }
+    const { frames, info } = await takeVideoStills(blob);
+    const res = await commands.saveVideoFrames(a, frames, info);
+    if (res.status !== "ok") throw new Error(res.error.message);
+    return res.data;
+  } catch (e) {
+    const why = e instanceof Error ? e.message : String(e);
+    return { ...a, note: `No stills could be taken (${why}), so models only get its name.` };
+  }
+}
+
+/**
  * The composer's attachments. Files are prepared by the backend as soon as they're added
  * (copied, resized, checked), so problems show on the chip before sending.
  */
@@ -65,7 +90,7 @@ export function useAttachments() {
   }, []);
 
   const start = useCallback(
-    (entries: Array<{ name: string; source: () => Promise<AttachmentSource> }>) => {
+    (entries: Array<{ name: string; source: () => Promise<AttachmentSource>; file?: Blob }>) => {
       const room = Math.max(0, limits.maxFiles - itemsRef.current.length);
       const added: PendingAttachment[] = entries.map((e, i) => {
         seq += 1;
@@ -86,7 +111,11 @@ export function useAttachments() {
           try {
             const source = await entries[i]!.source();
             const res = await commands.prepareAttachment(source);
-            if (res.status === "ok") {
+            if (res.status === "ok" && res.data.kind === "video") {
+              update(item.key, { name: res.data.name, detail: "Taking stills…" });
+              const video = await withStills(res.data, entries[i]!.file);
+              update(item.key, { status: "ready", attachment: video, detail: undefined });
+            } else if (res.status === "ok") {
               update(item.key, { status: "ready", attachment: res.data, name: res.data.name });
             } else {
               update(item.key, { status: "error", error: res.error.message });
@@ -124,6 +153,7 @@ export function useAttachments() {
           const name = pasted ? pastedName(file) : file.name || "file";
           return {
             name,
+            file,
             source: async () => {
               if (file.size > max) {
                 throw new Error(

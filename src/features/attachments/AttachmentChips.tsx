@@ -2,6 +2,7 @@ import {
   AlertCircle,
   FileCode2,
   FileText,
+  Film,
   Image as ImageIcon,
   LoaderCircle,
   X,
@@ -24,6 +25,8 @@ function detail(a: Attachment): string {
         : `PDF · ${formatBytes(a.size)}`;
     case "text":
       return formatBytes(a.size);
+    case "video":
+      return `Video · ${formatBytes(a.size)}`;
   }
 }
 
@@ -52,7 +55,9 @@ export function AttachmentChips({
               ? ImageIcon
               : a?.kind === "text"
                 ? FileCode2
-                : FileText;
+                : a?.kind === "video"
+                  ? Film
+                  : FileText;
         const chip = (
           <li
             aria-busy={item.status === "loading"}
@@ -92,7 +97,7 @@ export function AttachmentChips({
                 )}
               >
                 {item.status === "loading"
-                  ? "Preparing…"
+                  ? (item.detail ?? "Preparing…")
                   : item.status === "error"
                     ? "Can’t attach"
                     : a

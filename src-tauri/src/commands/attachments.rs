@@ -1,6 +1,6 @@
 //! Attaching files: the native file picker, preparing files, and image previews.
 
-use oxide_core::{Attachment, AttachmentLimits, AttachmentSource};
+use oxide_core::{Attachment, AttachmentLimits, AttachmentSource, VideoFrame, VideoInfo};
 use tauri::{AppHandle, State};
 use tauri_plugin_dialog::DialogExt;
 
@@ -16,11 +16,12 @@ pub async fn pick_files(app: AppHandle) -> CmdResult<Vec<String>> {
         .file()
         .set_title("Add files")
         .add_filter(
-            "Images, PDFs, text and code",
+            "Images, PDFs, videos, text and code",
             &[
-                "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "txt", "md", "csv", "json",
-                "yaml", "yml", "toml", "xml", "html", "css", "js", "ts", "tsx", "jsx", "py", "rs",
-                "go", "java", "c", "cpp", "h", "cs", "rb", "php", "sh", "ps1", "sql", "log",
+                "png", "jpg", "jpeg", "gif", "webp", "bmp", "pdf", "mp4", "m4v", "mov", "webm",
+                "txt", "md", "csv", "json", "yaml", "yml", "toml", "xml", "html", "css", "js",
+                "ts", "tsx", "jsx", "py", "rs", "go", "java", "c", "cpp", "h", "cs", "rb", "php",
+                "sh", "ps1", "sql", "log",
             ],
         )
         .add_filter("All files", &["*"])
@@ -51,6 +52,22 @@ pub async fn prepare_attachment(
     source: AttachmentSource,
 ) -> CmdResult<Attachment> {
     Ok(state.attachments.prepare(source).await?)
+}
+
+/// Keeps the stills the window took from a video attachment, for models that can see images.
+/// Returns the attachment with a thumbnail and a note.
+#[tauri::command]
+#[specta::specta]
+pub async fn save_video_frames(
+    state: State<'_, AppState>,
+    attachment: Attachment,
+    frames: Vec<VideoFrame>,
+    info: VideoInfo,
+) -> CmdResult<Attachment> {
+    Ok(state
+        .attachments
+        .save_video_frames(attachment, frames, info)
+        .await?)
 }
 
 /// A stored attachment image as a `data:` URL, scaled to fit `max_side` pixels (full size

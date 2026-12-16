@@ -43,6 +43,7 @@
     "allow-create-demo-conversation",
     "allow-pick-files",
     "allow-prepare-attachment",
+    "allow-save-video-frames",
     "allow-attachment-preview",
     "allow-attachment-limits",
     "allow-list-artifacts",

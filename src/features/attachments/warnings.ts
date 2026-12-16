@@ -10,6 +10,9 @@ export function modelWarning(
   if (a.kind === "image" && !caps.images && kind !== "strata") {
     return "This model can’t see images; it will be told one was attached.";
   }
+  if (a.kind === "video" && !caps.images && kind !== "strata") {
+    return "This model can’t see images, so it only gets the video’s name and length.";
+  }
   if (a.kind === "pdf" && !(kind === "anthropic" && caps.pdfs)) {
     return a.pages === null
       ? "This model gets PDFs as text, and none could be extracted from this one."

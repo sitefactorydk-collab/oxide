@@ -8,6 +8,9 @@
 //! - PDFs are checked for size and page count, and their text is extracted once into a
 //!   `<file>.pdf.txt` sidecar for models that can't read PDFs natively.
 //! - Text and code files must be UTF-8 (a BOM is dropped; invalid bytes are replaced).
+//! - Videos (mp4, mov, webm) are stored unchanged. The window then takes stills from them
+//!   ([`AttachmentStore::save_video_frames`]), kept in a `<file>.frames.json` sidecar that
+//!   models able to see images get instead of the video.
 //!
 //! Messages store the copy's path; [`AttachmentStore::blocks`] only accepts paths inside the
 //! folder, so the UI can't make Oxide send arbitrary files.
@@ -18,11 +21,17 @@ use std::path::{Path, PathBuf};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use image::{DynamicImage, GenericImageView, ImageFormat, RgbImage};
-use oxide_core::attachment::{TEXT_EXTENSIONS, text_media_type};
-use oxide_core::{
-    ATTACHMENT_LIMITS, Attachment, AttachmentKind, AttachmentLimits, AttachmentSource, ContentBlock,
+use oxide_core::attachment::{
+    MAX_VIDEO_FRAMES, TEXT_EXTENSIONS, text_media_type, video_extension, video_media_type,
 };
-use oxide_llm::media::{join_pages, pdf_pages, pdf_text_sidecar};
+use oxide_core::{
+    ATTACHMENT_LIMITS, Attachment, AttachmentKind, AttachmentLimits, AttachmentSource,
+    ContentBlock, VideoFrame, VideoInfo,
+};
+use oxide_llm::media::{
+    StoredFrame, VideoFrames, join_pages, pdf_pages, pdf_text_sidecar, video_clock,
+    video_frames_sidecar,
+};
 use oxide_store::new_id;
 
 /// Images at most this large (and within the side limit) are stored unchanged.
@@ -51,7 +60,7 @@ pub enum AttachmentError {
         pages: u32,
         limit: u32,
     },
-    #[error("{name} isn't a file type Oxide can read. Attach images, PDFs, text or code.")]
+    #[error("{name} isn't a file type Oxide can read. Attach images, PDFs, videos, text or code.")]
     Unsupported { name: String },
     #[error("{name} couldn't be read: {reason}")]
     Unreadable { name: String, reason: String },
@@ -118,6 +127,10 @@ impl AttachmentStore {
         let ext = extension(&name);
         let kind = detect(&bytes, &ext)
             .ok_or_else(|| AttachmentError::Unsupported { name: name.clone() })?;
+        // Checked before anything else is done with it, so a large file fails fast.
+        if kind == AttachmentKind::Video {
+            self.check_size(&name, bytes.len(), self.limits.max_video_bytes, "videos")?;
+        }
         let mut attachment = Attachment {
             id: id.clone(),
             name: name.clone(),
@@ -195,6 +208,12 @@ impl AttachmentStore {
                 }
                 text.into_bytes()
             }
+            AttachmentKind::Video => {
+                attachment.media_type = video_media_type(&bytes, &ext)
+                    .unwrap_or("video/mp4")
+                    .to_owned();
+                bytes
+            }
         };
 
         let file_ext = match kind {
@@ -202,6 +221,7 @@ impl AttachmentStore {
             AttachmentKind::Pdf => "pdf",
             AttachmentKind::Text if !ext.is_empty() && ext.len() <= 12 => ext.as_str(),
             AttachmentKind::Text => "txt",
+            AttachmentKind::Video => video_extension(&attachment.media_type),
         };
         let path = self.stored_path(&id, file_ext);
         attachment.size = u32::try_from(stored.len()).unwrap_or(u32::MAX);
@@ -224,6 +244,73 @@ impl AttachmentStore {
                 .map_err(|e| unreadable(name, e))?;
         }
         Ok(att)
+    }
+
+    /// Keeps the stills the window took from a video attachment (JPEG or PNG, base64), each
+    /// checked and scaled like an image, in the video's sidecar for the models. Returns the
+    /// attachment with the first still as its thumbnail and a note saying what models get.
+    pub async fn save_video_frames(
+        &self,
+        mut attachment: Attachment,
+        frames: Vec<VideoFrame>,
+        info: VideoInfo,
+    ) -> Result<Attachment> {
+        if !self.owns(&attachment.path) {
+            return Err(AttachmentError::Foreign);
+        }
+        let name = attachment.name.clone();
+        if attachment.kind != AttachmentKind::Video {
+            return Err(AttachmentError::Unsupported { name });
+        }
+        let limits = self.limits;
+        let n = name.clone();
+        let (stored, thumb) = tokio::task::spawn_blocking(move || -> Result<_> {
+            let mut stored = Vec::new();
+            let mut thumb = None;
+            for f in frames.into_iter().take(MAX_VIDEO_FRAMES) {
+                let bytes = STANDARD
+                    .decode(f.data.trim())
+                    .map_err(|e| unreadable(&n, e))?;
+                if bytes.len() > MAX_STORED_IMAGE_BYTES {
+                    return Err(unreadable(&n, "a still from it is too large"));
+                }
+                let image = process_image(&n, bytes, limits)?;
+                if !matches!(image.format, ImageFormat::Jpeg | ImageFormat::Png) {
+                    return Err(unreadable(&n, "a still from it isn't a JPEG or PNG"));
+                }
+                thumb.get_or_insert(image.thumbnail);
+                stored.push(StoredFrame {
+                    time_ms: f.time_ms.min(info.duration_ms),
+                    media_type: image.format.to_mime_type().to_owned(),
+                    data: STANDARD.encode(&image.bytes),
+                });
+            }
+            stored.sort_by_key(|f| f.time_ms);
+            Ok((stored, thumb))
+        })
+        .await
+        .map_err(|e| unreadable(&name, e))??;
+
+        let length = video_clock(info.duration_ms, false);
+        attachment.note = Some(match stored.len() {
+            0 => format!(
+                "{length} long. No stills could be taken from it, so models only get its name."
+            ),
+            1 => format!("{length} long. Models that can see images get 1 still from it."),
+            n => format!("{length} long. Models that can see images get {n} stills from it."),
+        });
+        let sidecar = VideoFrames {
+            duration_ms: info.duration_ms,
+            frames: stored,
+        };
+        let json = serde_json::to_string(&sidecar).map_err(|e| unreadable(&name, e))?;
+        tokio::fs::write(video_frames_sidecar(&attachment.path), json)
+            .await
+            .map_err(|e| unreadable(&name, e))?;
+        attachment.width = (info.width > 0).then_some(info.width);
+        attachment.height = (info.height > 0).then_some(info.height);
+        attachment.thumbnail = thumb;
+        Ok(attachment)
     }
 
     /// Stores generated audio or video (Phase 19) unchanged. Returns its path.
@@ -364,7 +451,12 @@ impl AttachmentStore {
     /// The largest file of any kind; anything bigger is refused before it's read.
     fn max_any(&self) -> u64 {
         let l = self.limits;
-        u64::from(l.max_image_bytes.max(l.max_pdf_bytes).max(l.max_text_bytes))
+        u64::from(
+            l.max_image_bytes
+                .max(l.max_pdf_bytes)
+                .max(l.max_text_bytes)
+                .max(l.max_video_bytes),
+        )
     }
 
     async fn read_source(&self, source: AttachmentSource) -> Result<(String, Vec<u8>)> {
@@ -480,6 +572,9 @@ fn detect(bytes: &[u8], ext: &str) -> Option<AttachmentKind> {
         )
     {
         return Some(AttachmentKind::Image);
+    }
+    if video_media_type(bytes, ext).is_some() {
+        return Some(AttachmentKind::Video);
     }
     if ext == "pdf" {
         return None; // claims to be a PDF but isn't one
@@ -772,6 +867,103 @@ pub(crate) mod tests {
             .expect_err("too large");
         let text = err.to_string();
         assert!(text.contains("notes.md") && text.contains("10 B"), "{text}");
+    }
+
+    /// The start of an MP4 file (enough for detection; nothing decodes it here).
+    fn mp4() -> Vec<u8> {
+        let mut b = vec![0, 0, 0, 0x18];
+        b.extend_from_slice(b"ftypisom\0\0\x02\0isommp41");
+        b.extend_from_slice(&[0u8; 64]);
+        b
+    }
+
+    #[tokio::test]
+    async fn videos_are_kept_unchanged_and_get_their_stills() {
+        let (_tmp, mut s) = store();
+        let video = s
+            .prepare(bytes("Recording 2026-12-16.mp4", &mp4()))
+            .await
+            .expect("prepares");
+        assert_eq!(video.kind, AttachmentKind::Video);
+        assert_eq!(video.media_type, "video/mp4");
+        assert!(video.path.ends_with(".mp4"), "{}", video.path);
+        assert_eq!(std::fs::read(&video.path).expect("stored"), mp4());
+
+        let png = png(64, 36, false);
+        let frames = vec![
+            VideoFrame {
+                time_ms: 2_000,
+                data: STANDARD.encode(&png),
+            },
+            VideoFrame {
+                time_ms: 0,
+                data: STANDARD.encode(&png),
+            },
+        ];
+        let info = VideoInfo {
+            duration_ms: 2_500,
+            width: 1920,
+            height: 1080,
+        };
+        let done = s
+            .save_video_frames(video.clone(), frames, info)
+            .await
+            .expect("saves stills");
+        assert!(
+            done.thumbnail
+                .as_deref()
+                .is_some_and(|t| t.starts_with("data:image/"))
+        );
+        assert_eq!((done.width, done.height), (Some(1920), Some(1080)));
+        let note = done.note.expect("a note");
+        assert!(
+            note.contains("0:02 long") && note.contains("2 stills"),
+            "{note}"
+        );
+        let sidecar: VideoFrames = serde_json::from_str(
+            &std::fs::read_to_string(video_frames_sidecar(&video.path)).expect("sidecar"),
+        )
+        .expect("parses");
+        assert_eq!(sidecar.duration_ms, 2_500);
+        let times: Vec<u32> = sidecar.frames.iter().map(|f| f.time_ms).collect();
+        assert_eq!(times, [0, 2_000], "sorted by time");
+        assert_eq!(sidecar.frames[0].media_type, "image/png");
+        // It stays a document for the message; the providers find the sidecar.
+        assert!(matches!(
+            s.blocks(std::slice::from_ref(&video)).expect("ours")[0],
+            ContentBlock::Document { .. }
+        ));
+
+        // No stills: still attached, and the note says what models get.
+        let none = s
+            .save_video_frames(video.clone(), Vec::new(), info)
+            .await
+            .expect("saves");
+        assert!(none.note.expect("note").contains("only get its name"));
+
+        // Only videos in the attachments folder.
+        let mut foreign = video.clone();
+        foreign.path = "/elsewhere/v.mp4".into();
+        assert!(matches!(
+            s.save_video_frames(foreign, Vec::new(), info).await,
+            Err(AttachmentError::Foreign)
+        ));
+        let text = s.prepare(bytes("a.txt", b"hi")).await.expect("text");
+        assert!(matches!(
+            s.save_video_frames(text, Vec::new(), info).await,
+            Err(AttachmentError::Unsupported { .. })
+        ));
+
+        // Videos have their own size limit.
+        s.limits.max_video_bytes = 10;
+        let err = s
+            .prepare(bytes("big.mp4", &mp4()))
+            .await
+            .expect_err("too large");
+        assert!(
+            err.to_string().contains("The limit for videos is 10 B"),
+            "{err}"
+        );
     }
 
     #[tokio::test]

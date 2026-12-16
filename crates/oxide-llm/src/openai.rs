@@ -21,7 +21,10 @@ use crate::capabilities::{
     OpenAiModel, known_reasoning_levels, lmstudio_from_native, openai_curated,
 };
 use crate::http::{describe, send_with_retry, status_error, streaming_client};
-use crate::media::{IMAGE_OMITTED, base64_of, is_text, pdf_as_text, text_of};
+use crate::media::{
+    IMAGE_OMITTED, VideoPart, base64_of, is_text, pdf_as_text, text_of, video_frames_of,
+    video_parts,
+};
 use crate::sse::SseEvent;
 use crate::stream::{Decoder, Out, sse_stream};
 use crate::{
@@ -528,6 +531,26 @@ async fn user_messages(
                 name,
                 source,
             } => {
+                // A video goes as the stills the window took from it.
+                if media_type.starts_with("video/")
+                    && let Some(video) = video_frames_of(source).await
+                {
+                    for part in video_parts(name, &video, req.images) {
+                        match part {
+                            VideoPart::Text(text) => {
+                                parts.push(json!({ "type": "text", "text": text }));
+                            }
+                            VideoPart::Image { media_type, data } => {
+                                has_media = true;
+                                let url = format!("data:{media_type};base64,{data}");
+                                parts.push(
+                                    json!({ "type": "image_url", "image_url": { "url": url } }),
+                                );
+                            }
+                        }
+                    }
+                    continue;
+                }
                 let text = if is_text(media_type) {
                     format!(
                         "<file name=\"{name}\">\n{}\n</file>",
@@ -1085,6 +1108,69 @@ mod tests {
             m[3]["content"][1]["image_url"]["url"],
             "data:image/png;base64,AAA"
         );
+    }
+
+    #[tokio::test]
+    async fn videos_go_as_stills_and_others_say_what_they_are() {
+        use crate::media::{StoredFrame, VideoFrames, video_frames_sidecar};
+        let dir = std::env::temp_dir().join(format!("oxide-openai-video-{}", std::process::id()));
+        tokio::fs::create_dir_all(&dir).await.expect("dir");
+        let path = dir.join("v.mp4").to_string_lossy().into_owned();
+        let frames = VideoFrames {
+            duration_ms: 2_000,
+            frames: vec![StoredFrame {
+                time_ms: 1_000,
+                media_type: "image/jpeg".into(),
+                data: "/9j/".into(),
+            }],
+        };
+        tokio::fs::write(
+            video_frames_sidecar(&path),
+            serde_json::to_string(&frames).expect("serializes"),
+        )
+        .await
+        .expect("writes");
+        let video = |path: &str| ContentBlock::Document {
+            media_type: "video/mp4".into(),
+            name: "cape.mp4".into(),
+            source: MediaSource::Path { path: path.into() },
+        };
+        let missing = dir.join("none.mp4").to_string_lossy().into_owned();
+        let mut req = ChatRequest::new(
+            "m",
+            vec![ChatMessage {
+                role: Role::User,
+                content: vec![video(&path), video(&missing), ContentBlock::text("why?")],
+            }],
+        );
+        req.images = true;
+        let body = request_body(ProviderKind::OpenAi, &req)
+            .await
+            .expect("builds");
+        let parts = body["messages"][0]["content"].as_array().expect("parts");
+        assert!(
+            parts[0]["text"]
+                .as_str()
+                .expect("header")
+                .contains("1 still taken from it follows")
+        );
+        assert_eq!(parts[1]["text"], "[cape.mp4 at 0:01.0]");
+        assert_eq!(parts[2]["image_url"]["url"], "data:image/jpeg;base64,/9j/");
+        // A video without stills (or a generated one) is named as before.
+        assert!(
+            parts[3]["text"]
+                .as_str()
+                .expect("text")
+                .contains("can't be read by this model")
+        );
+        req.images = false;
+        let body = request_body(ProviderKind::OpenAi, &req)
+            .await
+            .expect("builds");
+        let content = body["messages"][0]["content"].as_str().expect("text only");
+        assert!(content.contains("cape.mp4 (0:02 long)"), "{content}");
+        assert!(!content.contains("/9j/"), "{content}");
+        tokio::fs::remove_dir_all(&dir).await.ok();
     }
 
     #[tokio::test]

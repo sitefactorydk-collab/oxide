@@ -12,7 +12,10 @@ use serde_json::{Map, Value, json};
 
 use crate::capabilities::anthropic_from_api;
 use crate::http::{describe, send_with_retry, streaming_client};
-use crate::media::{IMAGE_OMITTED, base64_of, is_text, pdf_as_text, text_of};
+use crate::media::{
+    IMAGE_OMITTED, VideoPart, base64_of, is_text, pdf_as_text, text_of, video_frames_of,
+    video_parts,
+};
 use crate::sse::SseEvent;
 use crate::stream::{Decoder, Out, sse_stream};
 use crate::{
@@ -451,6 +454,21 @@ async fn convert_blocks(
                 name,
                 source,
             } => {
+                // A video goes as the stills the window took from it.
+                if media_type.starts_with("video/")
+                    && let Some(video) = video_frames_of(source).await
+                {
+                    for part in video_parts(name, &video, req.images) {
+                        out.push(match part {
+                            VideoPart::Text(text) => json!({ "type": "text", "text": text }),
+                            VideoPart::Image { media_type, data } => json!({
+                                "type": "image",
+                                "source": { "type": "base64", "media_type": media_type, "data": data },
+                            }),
+                        });
+                    }
+                    continue;
+                }
                 if media_type == "application/pdf" && !req.native_pdfs {
                     out.push(json!({ "type": "text", "text": pdf_as_text(name, source).await }));
                 } else if media_type == "application/pdf" {

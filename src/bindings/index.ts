@@ -336,6 +336,18 @@ async prepareAttachment(source: AttachmentSource) : Promise<Result<Attachment, C
 }
 },
 /**
+ * Keeps the stills the window took from a video attachment, for models that can see images.
+ * Returns the attachment with a thumbnail and a note.
+ */
+async saveVideoFrames(attachment: Attachment, frames: VideoFrame[], info: VideoInfo) : Promise<Result<Attachment, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_video_frames", { attachment, frames, info }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * A stored attachment image as a `data:` URL, scaled to fit `max_side` pixels (full size
  * when `None`). Only files in the attachments folder can be read.
  */
@@ -3506,7 +3518,12 @@ export type AttachmentKind = "image" | "pdf" |
 /**
  * Plain text or source code, inlined into the prompt with a filename header.
  */
-"text"
+"text" | 
+/**
+ * A video (mp4, mov, webm), stored unchanged. No model API takes video, so the window
+ * takes stills from it ([`VideoFrame`]) and models that can see images get those.
+ */
+"video"
 /**
  * Limits on attachments, shown in the UI and enforced when files are added.
  */
@@ -3518,7 +3535,7 @@ maxImageBytes: number;
 /**
  * Images are scaled down to fit inside this many pixels on each side.
  */
-maxImageSide: number; maxPdfBytes: number; maxPdfPages: number; maxTextBytes: number }
+maxImageSide: number; maxPdfBytes: number; maxPdfPages: number; maxTextBytes: number; maxVideoBytes: number }
 /**
  * Where a new attachment comes from.
  */
@@ -7595,6 +7612,15 @@ folder: string | null;
  * Why the app can't run (a broken manifest, a missing entry file).
  */
 problem: string | null }
+/**
+ * A still the window took from a video attachment: a JPEG, base64-encoded, and where in the
+ * video it is.
+ */
+export type VideoFrame = { timeMs: number; data: string }
+/**
+ * What the window learned about a video when it loaded it.
+ */
+export type VideoInfo = { durationMs: number; width: number; height: number }
 /**
  * Masked hints of the web search API keys in the keychain.
  */

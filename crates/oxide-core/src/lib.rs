@@ -51,7 +51,8 @@ pub use artifact::{
     ARTIFACT_TOOL, Artifact, ArtifactDetail, ArtifactKind, ArtifactSummary, ArtifactVersion,
 };
 pub use attachment::{
-    ATTACHMENT_LIMITS, Attachment, AttachmentKind, AttachmentLimits, AttachmentSource,
+    ATTACHMENT_LIMITS, Attachment, AttachmentKind, AttachmentLimits, AttachmentSource, VideoFrame,
+    VideoInfo,
 };
 pub use benchmark::{
     BenchmarkChange, BenchmarkImport, BenchmarkLive, BenchmarkRun, BenchmarkStatus, FindingGroup,

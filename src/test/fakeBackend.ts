@@ -402,6 +402,7 @@ export const FAKE_LIMITS: AttachmentLimits = {
   maxPdfBytes: 32 * 1024 * 1024,
   maxPdfPages: 100,
   maxTextBytes: 1024 * 1024,
+  maxVideoBytes: 200 * 1024 * 1024,
 };
 
 /** What the fake backend makes of a file name (only the extension matters). */
@@ -431,10 +432,13 @@ function fakeAttachment(name: string, bytes: number): Attachment | string {
     };
   }
   if (ext === "pdf") return { ...base, kind: "pdf", mediaType: "application/pdf", pages: 3 };
+  if (["mp4", "mov", "webm"].includes(ext)) {
+    return { ...base, kind: "video", mediaType: ext === "mp4" ? "video/mp4" : `video/${ext}` };
+  }
   if (["txt", "md", "rs", "ts", "py", "json", "csv"].includes(ext)) {
     return { ...base, kind: "text", mediaType: "text/plain" };
   }
-  return `${name} isn't a file type Oxide can read. Attach images, PDFs, text or code.`;
+  return `${name} isn't a file type Oxide can read. Attach images, PDFs, videos, text or code.`;
 }
 
 function blockOf(a: Attachment): ContentBlock {
@@ -1486,6 +1490,21 @@ export const fakeCommands: typeof RealCommands = {
     const bytes = source.kind === "bytes" ? Math.floor((source.data.length * 3) / 4) : 1234;
     const a = fakeAttachment(name, bytes);
     if (typeof a === "string") return fail("invalid", a);
+    state.attachments.set(a.path, a);
+    return ok(a);
+  },
+  saveVideoFrames: (attachment, frames, info) => {
+    if (!state.attachments.has(attachment.path)) {
+      return fail("invalid", "an attachment isn't in Oxide's attachments folder");
+    }
+    const secs = Math.floor(info.durationMs / 1000);
+    const a: Attachment = {
+      ...attachment,
+      width: info.width,
+      height: info.height,
+      thumbnail: frames[0] ? `data:image/jpeg;base64,${frames[0].data}` : null,
+      note: `${Math.floor(secs / 60)}:${String(secs % 60).padStart(2, "0")} long. Models that can see images get ${frames.length} stills from it.`,
+    };
     state.attachments.set(a.path, a);
     return ok(a);
   },

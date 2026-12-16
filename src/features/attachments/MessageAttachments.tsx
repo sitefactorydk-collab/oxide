@@ -3,6 +3,7 @@ import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { IconButton } from "@/components/ui/IconButton";
 import { attachmentPath, type AttachedBlock } from "@/features/chat/thread";
+import { MediaPlayer } from "@/features/generation/GeneratedMedia";
 import { useAttachmentPreview } from "./queries";
 
 /** Preview size for images in the thread (fits 2× DPI at the shown height). */
@@ -83,6 +84,13 @@ export function MessageAttachments({ blocks }: { blocks: AttachedBlock[] }) {
           return (
             <li key={`${path}-${i}`}>
               <ImageThumb path={path} index={n} />
+            </li>
+          );
+        }
+        if (b.mediaType.startsWith("video/") && path) {
+          return (
+            <li key={`${path}-${i}`} className="max-w-full">
+              <MediaPlayer path={path} mediaType={b.mediaType} name={b.name} />
             </li>
           );
         }

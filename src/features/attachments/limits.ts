@@ -8,6 +8,7 @@ export const DEFAULT_LIMITS: AttachmentLimits = {
   maxPdfBytes: 32 * 1024 * 1024,
   maxPdfPages: 100,
   maxTextBytes: 1024 * 1024,
+  maxVideoBytes: 200 * 1024 * 1024,
 };
 
 /** "512 B", "820 KB", "4.2 MB". */
@@ -23,11 +24,11 @@ export function limitsSummary(l: AttachmentLimits): string {
   return (
     `Up to ${l.maxFiles} files. Images up to ${formatBytes(l.maxImageBytes)}, ` +
     `PDFs up to ${formatBytes(l.maxPdfBytes)} and ${l.maxPdfPages} pages, ` +
-    `text and code up to ${formatBytes(l.maxTextBytes)}.`
+    `videos up to ${formatBytes(l.maxVideoBytes)}, text and code up to ${formatBytes(l.maxTextBytes)}.`
   );
 }
 
 /** The largest file of any kind. */
 export function maxAnyBytes(l: AttachmentLimits): number {
-  return Math.max(l.maxImageBytes, l.maxPdfBytes, l.maxTextBytes);
+  return Math.max(l.maxImageBytes, l.maxPdfBytes, l.maxTextBytes, l.maxVideoBytes);
 }

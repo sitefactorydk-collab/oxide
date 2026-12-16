@@ -95,6 +95,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             // Attachments
             attachments::pick_files,
             attachments::prepare_attachment,
+            attachments::save_video_frames,
             attachments::attachment_preview,
             attachments::attachment_limits,
             // Artifacts

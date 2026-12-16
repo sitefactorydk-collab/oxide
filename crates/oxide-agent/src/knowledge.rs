@@ -18,7 +18,7 @@ use crate::tools::{Builtin, ToolEntry, ToolKind, ToolOutput};
 pub const DEFAULT_SEARCH_RESULTS: u32 = 6;
 
 /// Reads a file the user adds to a project and returns its text. Text and code files are
-/// read as UTF-8, PDFs through their extracted text; images aren't accepted.
+/// read as UTF-8, PDFs through their extracted text; images and videos aren't accepted.
 pub async fn read_knowledge_file(
     attachments: &AttachmentStore,
     source: AttachmentSource,
@@ -28,6 +28,10 @@ pub async fn read_knowledge_file(
     let result = match att.kind {
         AttachmentKind::Image => Err(AgentError::Invalid(format!(
             "{} is an image. Project knowledge takes text, code and PDF files.",
+            att.name
+        ))),
+        AttachmentKind::Video => Err(AgentError::Invalid(format!(
+            "{} is a video. Project knowledge takes text, code and PDF files.",
             att.name
         ))),
         AttachmentKind::Text => tokio::fs::read_to_string(&stored)
