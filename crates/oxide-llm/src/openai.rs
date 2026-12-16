@@ -22,7 +22,7 @@ use crate::capabilities::{
 };
 use crate::http::{describe, send_with_retry, status_error, streaming_client};
 use crate::media::{
-    IMAGE_OMITTED, VideoPart, base64_of, is_text, pdf_as_text, text_of, video_frames_of,
+    IMAGE_OMITTED, VideoPart, base64_of, is_text, path_of, pdf_as_text, text_of, video_frames_of,
     video_parts,
 };
 use crate::sse::SseEvent;
@@ -535,7 +535,7 @@ async fn user_messages(
                 if media_type.starts_with("video/")
                     && let Some(video) = video_frames_of(source).await
                 {
-                    for part in video_parts(name, &video, req.images) {
+                    for part in video_parts(name, path_of(source), &video, req.images) {
                         match part {
                             VideoPart::Text(text) => {
                                 parts.push(json!({ "type": "text", "text": text }));

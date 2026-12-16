@@ -34,6 +34,8 @@ pub const MAX_LIST_ENTRIES: usize = 1_000;
 pub const MAX_SEARCH_FILES: usize = 20_000;
 /// Most matches `search_files` returns.
 pub const MAX_SEARCH_MATCHES: usize = 200;
+/// Largest image `read_file` shows (the attachment limit; it is scaled down for the model).
+pub const MAX_READ_IMAGE_BYTES: u64 = oxide_core::ATTACHMENT_LIMITS.max_image_bytes as u64;
 /// Largest file whose text `search_files` reads.
 const MAX_SEARCH_BYTES: u64 = 2 * 1024 * 1024;
 
@@ -307,6 +309,33 @@ impl Sandbox {
             }
         }
         Ok(())
+    }
+
+    /// An image `read_file` was asked for (by its extension), so the caller can show it to
+    /// the model. `Ok(None)` for any other file.
+    pub fn read_image(&self, input: &Value) -> Result<Option<ImageFile>, String> {
+        let path = self.existing(&required(input, "path", READ_FILE)?)?;
+        let Some(media_type) = image_media_type(&path) else {
+            return Ok(None);
+        };
+        if path.is_dir() {
+            return Ok(None);
+        }
+        let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        if size > MAX_READ_IMAGE_BYTES {
+            return Err(format!(
+                "“{}” is {}, too large to show (at most {}).",
+                display_path(&path),
+                human_size(size),
+                human_size(MAX_READ_IMAGE_BYTES)
+            ));
+        }
+        let bytes = fs::read(&path).map_err(|e| format!("The file can't be read: {e}"))?;
+        Ok(Some(ImageFile {
+            shown: display_path(&path),
+            media_type,
+            bytes,
+        }))
     }
 
     fn read_file(&self, input: &Value) -> Result<String, String> {
@@ -642,6 +671,28 @@ impl Sandbox {
     }
 }
 
+/// An image file `read_file` shows as a picture.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ImageFile {
+    /// Its path as shown to the model.
+    pub shown: String,
+    pub media_type: &'static str,
+    pub bytes: Vec<u8>,
+}
+
+/// The media type of an image file `read_file` shows, by extension (`None` for others).
+pub fn image_media_type(path: &Path) -> Option<&'static str> {
+    let ext = path.extension()?.to_str()?.to_ascii_lowercase();
+    Some(match ext.as_str() {
+        "png" => "image/png",
+        "jpg" | "jpeg" => "image/jpeg",
+        "gif" => "image/gif",
+        "webp" => "image/webp",
+        "bmp" => "image/bmp",
+        _ => return None,
+    })
+}
+
 /// Adds `p`'s matches (its path for a name-only search, else its matching lines) to
 /// `matches`. Returns true when a match didn't fit because `matches` is full, so the
 /// search must say it stopped early. Reaching exactly the limit isn't a cut.
@@ -844,7 +895,9 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
         FileOp::Read => (
             "Read file",
             "Read a text file in a shared folder. Long files are cut; pass start_line to \
-             read on.",
+             read on. An image (png, jpg, gif, webp, bmp) comes back as the picture itself, so \
+             you can look at it: also one a script or command of yours just wrote, such as a \
+             frame or crop taken from a video.",
             json!({"type": "object", "properties": {
                 "path": path,
                 "start_line": {"type": "integer", "minimum": 1},
@@ -953,6 +1006,30 @@ mod tests {
 
     fn run(s: &Sandbox, op: FileOp, v: Value) -> Result<String, String> {
         s.run(op, &v)
+    }
+
+    #[test]
+    fn images_are_read_as_pictures_and_only_inside_the_grant() {
+        let (_t, root, outside) = setup();
+        fs::write(root.join("sub").join("Crop.PNG"), b"\x89PNG fake").expect("write");
+        fs::write(outside.join("x.png"), b"\x89PNG").expect("write");
+        let s = sandbox(&[&root], false);
+        let img = s
+            .read_image(&json!({"path": "sub/Crop.PNG"}))
+            .expect("reads")
+            .expect("an image");
+        assert!(img.shown.ends_with("Crop.PNG"), "{}", img.shown);
+        assert_eq!(img.media_type, "image/png");
+        assert_eq!(img.bytes, b"\x89PNG fake");
+        // Text files go the usual way.
+        assert_eq!(s.read_image(&json!({"path": "a.txt"})).expect("ok"), None);
+        // The grant still holds.
+        let err = s
+            .read_image(&json!({"path": outside.join("x.png").to_string_lossy()}))
+            .expect_err("outside");
+        assert!(err.contains("outside"), "{err}");
+        assert_eq!(image_media_type(Path::new("a.jpeg")), Some("image/jpeg"));
+        assert_eq!(image_media_type(Path::new("a.svg")), None);
     }
 
     #[test]

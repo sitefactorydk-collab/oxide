@@ -13,7 +13,7 @@ use serde_json::{Map, Value, json};
 use crate::capabilities::anthropic_from_api;
 use crate::http::{describe, send_with_retry, streaming_client};
 use crate::media::{
-    IMAGE_OMITTED, VideoPart, base64_of, is_text, pdf_as_text, text_of, video_frames_of,
+    IMAGE_OMITTED, VideoPart, base64_of, is_text, path_of, pdf_as_text, text_of, video_frames_of,
     video_parts,
 };
 use crate::sse::SseEvent;
@@ -458,7 +458,7 @@ async fn convert_blocks(
                 if media_type.starts_with("video/")
                     && let Some(video) = video_frames_of(source).await
                 {
-                    for part in video_parts(name, &video, req.images) {
+                    for part in video_parts(name, path_of(source), &video, req.images) {
                         out.push(match part {
                             VideoPart::Text(text) => json!({ "type": "text", "text": text }),
                             VideoPart::Image { media_type, data } => json!({

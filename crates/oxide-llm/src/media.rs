@@ -126,6 +126,14 @@ pub struct StoredFrame {
     pub data: String,
 }
 
+/// The stored file of an attachment (`None` for inline data).
+pub(crate) fn path_of(source: &MediaSource) -> Option<&str> {
+    match source {
+        MediaSource::Path { path } => Some(path),
+        MediaSource::Base64 { .. } => None,
+    }
+}
+
 /// The stills of a video attachment, if the window took any (only stored files have them).
 pub(crate) async fn video_frames_of(source: &MediaSource) -> Option<VideoFrames> {
     let MediaSource::Path { path } = source else {
@@ -160,23 +168,35 @@ pub(crate) enum VideoPart<'a> {
 }
 
 /// The parts that stand for a video attachment: a header, then each still after its time.
-/// Models that can't see images get one line saying a video was attached.
+/// Models that can't see images get one line saying a video was attached. Both say where
+/// the stored video is (`path`), so a model with command or script tools can take a closer
+/// look itself instead of searching the disk for the user's copy.
 pub(crate) fn video_parts<'a>(
     name: &str,
+    path: Option<&str>,
     video: &'a VideoFrames,
     images: bool,
 ) -> Vec<VideoPart<'a>> {
     let length = video_clock(video.duration_ms, false);
     if !images || video.frames.is_empty() {
+        let at = path.map_or(String::new(), |p| format!(" The file is at {p}."));
         return vec![VideoPart::Text(format!(
             "[A video, {name} ({length} long), was attached here, but this model can't see \
-             images, so it can't watch it.]"
+             images, so it can't watch it.{at}]"
         ))];
     }
+    let closer = path.map_or(String::new(), |p| {
+        format!(
+            " The video file itself is at {p}. For a closer look (more frames around a \
+             moment, or a part of the picture enlarged), take frames from that file with a \
+             command or script (ffmpeg, if it's installed) and open each image with read_file \
+             to see it; don't measure pixels in code."
+        )
+    });
     let mut parts = vec![VideoPart::Text(format!(
         "<video name=\"{name}\" length=\"{length}\">The user attached a video. Models can't \
          take video directly, so {count} taken from it {follow} in order, each after its time \
-         in the video.</video>",
+         in the video.{closer}</video>",
         count = match video.frames.len() {
             1 => "1 still".to_owned(),
             n => format!("{n} stills"),
@@ -352,13 +372,17 @@ mod tests {
                 },
             ],
         };
-        let parts = video_parts("cape.mp4", &video, true);
+        let parts = video_parts("cape.mp4", Some("C:/data/v.mp4"), &video, true);
         assert_eq!(parts.len(), 5);
         let VideoPart::Text(head) = &parts[0] else {
             panic!("header first")
         };
         assert!(
             head.contains("cape.mp4") && head.contains("0:03") && head.contains("2 stills taken")
+        );
+        assert!(
+            head.contains("at C:/data/v.mp4") && head.contains("read_file"),
+            "{head}"
         );
         assert_eq!(parts[3], VideoPart::Text("[cape.mp4 at 0:01.5]".into()));
         assert_eq!(
@@ -368,9 +392,14 @@ mod tests {
                 data: "BBB"
             }
         );
-        let blind = video_parts("cape.mp4", &video, false);
+        let blind = video_parts("cape.mp4", None, &video, false);
         assert_eq!(blind.len(), 1);
         assert!(matches!(&blind[0], VideoPart::Text(t) if t.contains("can't see images")));
+        assert!(matches!(&blind[0], VideoPart::Text(t) if !t.contains("The file is at")));
+        let blind = video_parts("cape.mp4", Some("C:/data/v.mp4"), &video, false);
+        assert!(
+            matches!(&blind[0], VideoPart::Text(t) if t.contains("The file is at C:/data/v.mp4"))
+        );
     }
 
     #[tokio::test]

@@ -3734,6 +3734,39 @@ impl ChatService {
         Vec::new()
     }
 
+    /// `read_file` on an image: its line and the picture (stored and scaled like an
+    /// attachment, so the APIs take it), or the error. `None` when the file isn't an image, so
+    /// it's read as text.
+    async fn read_image(&self, sandbox: &Sandbox, input: &Value) -> Option<ToolOutput> {
+        let (sb, input) = (sandbox.clone(), input.clone());
+        let found = match tokio::task::spawn_blocking(move || sb.read_image(&input)).await {
+            Ok(Ok(found)) => found?,
+            Ok(Err(e)) => return Some(ToolOutput::error(e)),
+            Err(e) => return Some(ToolOutput::error(format!("The file tool failed: {e}"))),
+        };
+        let crate::tools::files::ImageFile {
+            shown,
+            media_type,
+            bytes,
+        } = found;
+        use base64::Engine as _;
+        let size = crate::attachments::format_bytes(bytes.len() as u64);
+        let data = base64::engine::general_purpose::STANDARD.encode(&bytes);
+        let stem = std::path::Path::new(&shown)
+            .file_stem()
+            .map(|s| s.to_string_lossy().into_owned())
+            .unwrap_or_else(|| "image".to_owned());
+        let image = self.tools.image_block(media_type, data, &stem).await;
+        Some(ToolOutput {
+            content: vec![
+                ContentBlock::text(format!("{shown} ({size}), an image: the picture follows.")),
+                image,
+            ],
+            is_error: false,
+            duration_ms: 0,
+        })
+    }
+
     #[allow(clippy::too_many_arguments)]
     async fn run_workspace_tool(
         &self,
@@ -3759,6 +3792,12 @@ impl ChatService {
                 }
             }
             Builtin::File(op) => {
+                // An image comes back as the picture, for models that can see images.
+                if op == FileOp::Read
+                    && let Some(out) = self.read_image(sandbox, input).await
+                {
+                    return out;
+                }
                 let (sb, input) = (sandbox.clone(), input.clone());
                 match tokio::task::spawn_blocking(move || sb.run(op, &input)).await {
                     Ok(Ok(t)) => text(t),
@@ -6983,6 +7022,54 @@ pub(crate) mod tests {
         );
         assert!(kinds.contains(&(ToolUsageKind::File, Some("a.txt → Text/a.txt".into()))));
         assert!(kinds.contains(&(ToolUsageKind::File, Some(".".into()))));
+    }
+
+    #[tokio::test]
+    async fn read_file_shows_an_image_as_the_picture() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let work = tmp.path().join("work");
+        std::fs::create_dir_all(work.join("_to_delete")).expect("mkdir");
+        std::fs::write(
+            work.join("_to_delete").join("crop.png"),
+            crate::attachments::tests::png(40, 30, false),
+        )
+        .expect("write");
+        let mut first = call("i1", "read_file", r#"{"path":"_to_delete/crop.png"}"#);
+        first.extend(call("i2", "read_file", r#"{"path":"_to_delete/none.png"}"#));
+        let f = fixture(vec![
+            turn(first, StopReason::ToolUse),
+            turn(vec![text("The legs are still.")], StopReason::EndTurn),
+            title_step(),
+        ])
+        .await;
+        let root = crate::tools::files::resolve_grant(&work.to_string_lossy()).expect("grant");
+        f.store
+            .add_chat_folder(&f.chat.id, &root)
+            .await
+            .expect("adds");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+
+        let m = saved(&f);
+        let (line, err) = result_of(&m, "i1");
+        assert!(!err && line.contains("crop.png") && line.contains("the picture follows"));
+        let picture = m.content.iter().find_map(|b| match b {
+            ContentBlock::ToolResult {
+                tool_use_id,
+                content,
+                ..
+            } if tool_use_id == "i1" => content.iter().find_map(|c| match c {
+                ContentBlock::Image { media_type, .. } => Some(media_type.clone()),
+                _ => None,
+            }),
+            _ => None,
+        });
+        assert_eq!(picture.as_deref(), Some("image/png"));
+        let (missing, err) = result_of(&m, "i2");
+        assert!(err && missing.contains("doesn't exist"), "{missing}");
     }
 
     #[tokio::test]
