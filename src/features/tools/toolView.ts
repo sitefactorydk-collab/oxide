@@ -211,6 +211,7 @@ export const CHROME_TOOL_VERBS: Record<string, [string, string]> = {
   screenshot: ["Taking a screenshot in Chrome", "Took a screenshot in Chrome"],
   get_console: ["Reading Chrome's console", "Read Chrome's console"],
   play: ["Playtesting in Chrome", "Playtested in Chrome"],
+  frames: ["Looking at recorded frames", "Looked at recorded frames"],
 };
 
 /** Oxide's generation tools (Phase 19): verbs while running and after. */
@@ -337,7 +338,9 @@ export function callDetail(call: Pick<ToolCallView, "tool" | "server" | "inputJs
       case "form_input":
         return ref ?? "";
       case "play":
-        return playDetail(input);
+        return input.record ? `${playDetail(input)} · recorded` : playDetail(input);
+      case "frames":
+        return framesDetail(input);
       case "tabs_select":
       case "tabs_close":
         return tab ?? "";
@@ -737,6 +740,34 @@ export function previewUrl(call: Pick<ToolCallView, "result" | "isError">): stri
     if (b.type !== "text") continue;
     const m = /http:\/\/127\.0\.0\.1:\d+\/p\/[^\s]+/.exec(b.text);
     if (m) return m[0];
+  }
+  return null;
+}
+
+/** `chrome__frames`' detail (Phase 46g): which frames ("1.20–1.60 s", "frames 3, 4"). */
+export function framesDetail(input: Record<string, unknown>): string {
+  if (Array.isArray(input.frames)) return `frames ${input.frames.join(", ")}`;
+  const s = (k: string) => (typeof input[k] === "number" ? (input[k] as number) / 1000 : null);
+  const from = s("from_ms");
+  const to = s("to_ms");
+  if (from !== null && to !== null) return `${from.toFixed(2)}–${to.toFixed(2)} s`;
+  if (from !== null) return `from ${from.toFixed(2)} s`;
+  if (to !== null) return `to ${to.toFixed(2)} s`;
+  return "";
+}
+
+/**
+ * The recording a `chrome__play` call made (Phase 46g): its id from the result's
+ * "Recording <id>: …" line, or null.
+ */
+export function recordingOf(
+  call: Pick<ToolCallView, "server" | "tool" | "result" | "isError">,
+): string | null {
+  if (call.server !== "chrome" || call.tool !== "play" || !call.result) return null;
+  for (const b of call.result) {
+    if (b.type !== "text") continue;
+    const m = /^Recording ([A-Za-z0-9_-]+): \d+ frames?,/m.exec(b.text);
+    if (m) return m[1] ?? null;
   }
   return null;
 }

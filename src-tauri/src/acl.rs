@@ -80,6 +80,8 @@ mod tests {
             "list_conversations",
             "delete_all_data",
             "install_update",
+            // Phase 46g: the transcript's recording player.
+            "recording_frame",
         ] {
             assert!(cmds.iter().any(|x| x == c), "{c}");
         }
@@ -107,6 +109,8 @@ mod tests {
             missing.is_empty() && unknown.is_empty(),
             "capabilities/default.json is out of step with collect_commands!: missing {missing:?}, unknown {unknown:?}"
         );
+        // Phase 46g: the recording player reads frames in the main window.
+        assert!(have.contains("allow-recording-frame"));
     }
 
     #[test]

@@ -21,6 +21,30 @@ import {
   summarizeWatch,
   unknownStepMessage,
 } from "./watch.js";
+import {
+  type ClockKind,
+  type Reading,
+  type RecordedFrame,
+  type RunClock,
+  CLOCK_ARM_MS,
+  FrameBatcher,
+  INSTALL_CLOCK,
+  RealClock,
+  SteppedClock,
+  captureScale,
+  compactReading,
+  frameStats,
+  holdFor,
+  keepLiveFrame,
+  parseRecord,
+  readAllExpression,
+  recordStepped,
+  spreadPick,
+  waitFor,
+  waitForAnimation,
+  waitUntil,
+  withinCaps,
+} from "./record.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export interface PlayResult {
@@ -478,6 +502,11 @@ interface Frame {
 interface PlayOptions {
   /** True once the user pressed Stop in Chrome. */
   stopped: () => boolean;
+  /**
+   * Sends a `record_frame` message to Oxide (Phase 46g): a few recorded frames, or the
+   * recording's closing facts. Missing when there is no link to send them over.
+   */
+  sendFrames?: (params: Record<string, unknown>) => void;
 }
 
 function base64(buf: ArrayBuffer): string {
@@ -553,14 +582,25 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       `These steps take ${secs(planned)}; one play call may take at most ${MAX_MS / 1000} s. Split them over several calls.`,
     );
   const fr = (asJson(args.frames, "frames") ?? {}) as Args;
+  // A recording (Phase 46g): every frame goes to Oxide, and no pictures come back unless
+  // frames.max asks for some.
+  const record = parseRecord(asJson(args.record, "record"));
+  if (record && !opts.sendFrames)
+    throw new Error("Recording needs the link to Oxide, which is gone. Try again.");
+  if (record && steps.every((s) => s.kind === "eval") && record.durationMs === 0)
+    throw new Error(
+      'A recording covers the timed part of the run: add steps after the setup evals (e.g. {"wait": 2000}), or give record.duration_ms.',
+    );
   // Fewer frames by default when the numbers are watched (Phase 41): pictures cost the most.
   const rawWatchEarly = asJson(args.watch, "watch");
   const watching = Array.isArray(rawWatchEarly) ? rawWatchEarly.length > 0 : Boolean(rawWatchEarly);
   // None for a run of only eval steps (Phase 46b): it looks things up, nothing moves.
-  const defaultFrames = defaultFrameCount(
-    watching,
-    steps.every((s) => s.kind === "eval"),
-  );
+  const defaultFrames = record
+    ? 0
+    : defaultFrameCount(
+        watching,
+        steps.every((s) => s.kind === "eval"),
+      );
   const askedMax = Math.round(Number(fr.max ?? defaultFrames));
   const maxFrames = Math.min(16, Math.max(0, Number.isFinite(askedMax) ? askedMax : defaultFrames));
   const askedEvery = Math.min(2_000, Math.max(50, Math.round(Number(fr.every_ms ?? 200)) || 200));
@@ -657,8 +697,28 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   // The page's size in CSS ("page") pixels: what an expression's point is measured in.
   let cssView = { w: 0, h: 0 };
   let t0 = 0;
+  // The time steps count in (Phase 46g): game time with a stepped recording, else real time.
+  let clock: RunClock = new RealClock();
   let running = true;
   let stoppedNote: string | null = null;
+  // The recording's own facts, for the result and Oxide.
+  let clockUsed: ClockKind | null = record ? record.clock : null;
+  let clockInstalled = false;
+  const recordNotes: string[] = [];
+  const recordTimes: number[] = [];
+  let recordScale = 1;
+  let recordCapped: string | null = null;
+  /** Recorded frames kept for the contact sheet (only with frames.max). */
+  const sheetPool: Frame[] = [];
+  const batcher = new FrameBatcher((batch) =>
+    opts.sendFrames?.({ recording: record?.id, frames: batch }),
+  );
+  const recorded = (f: RecordedFrame) => {
+    recordTimes.push(f.t);
+    rows.push({ t: f.t, values: f.values });
+    if (maxFrames > 0) sheetPool.push({ t: f.t, data: f.data });
+    batcher.push({ ...f, values: f.values.map(compactReading) });
+  };
 
   const check = () => {
     if (detached)
@@ -745,7 +805,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   /** One reading of every watch expression. */
   const sample = async () => {
     if (!watch.length || rows.length >= MAX_READINGS) return;
-    const t = Math.round(performance.now() - t0);
+    const t = Math.round(clock.now());
     // An expression that fails is read again next time (Phase 42): it may need something that
     // a step creates later.
     const values: { v?: unknown; error?: string }[] = [];
@@ -754,6 +814,23 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       values.push(r.error !== undefined ? { error: r.error } : { v: r.value });
     }
     rows.push({ t, values });
+  };
+
+  /**
+   * Every watched value at once, in one task (Phase 46g: a recorded frame's values belong to its
+   * moment). Falls back to one expression at a time when the values can't come back together.
+   */
+  const readAll = async (): Promise<Reading[]> => {
+    if (!watch.length) return [];
+    const r = await evaluate(readAllExpression(watch), 500);
+    if (r.error === undefined && Array.isArray(r.value) && r.value.length === watch.length)
+      return r.value.map((x) => (x && typeof x === "object" ? (x as Reading) : {}));
+    const out: Reading[] = [];
+    for (const w of watch) {
+      const one = await evaluate(w, 250);
+      out.push(one.error !== undefined ? { error: one.error } : { v: one.value });
+    }
+    return out;
   };
 
   /**
@@ -787,7 +864,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   // Each reason a close-up fell back to the full viewport is told once (Phase 46f).
   const aroundSeen = new Set<string>();
   const snap = async () => {
-    const t = Math.round(performance.now() - t0);
+    const t = Math.round(clock.now());
     try {
       let clip: Clip | undefined;
       if (around) {
@@ -857,25 +934,53 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       lead++;
     }
 
+    // The stepped clock (Phase 46g): installed now, without a reload; the game loop picks it up
+    // at its next frame. No animation callback in time means a page not driven by
+    // requestAnimationFrame, so the recording goes live instead.
+    if (record && record.clock === "stepped") {
+      const installed = await evaluate(INSTALL_CLOCK, 1_000);
+      clockInstalled = installed.error === undefined;
+      const armed =
+        clockInstalled &&
+        (await waitForAnimation(async () => {
+          const p = await evaluate("window.__oxClock ? window.__oxClock.pending() : -1", 250);
+          return typeof p.value === "number" ? p.value : -1;
+        }));
+      if (!armed) {
+        if (clockInstalled) await evaluate("window.__oxClock && window.__oxClock.restore()", 1_000);
+        clockInstalled = false;
+        clockUsed = "live";
+        recordNotes.push(
+          installed.error !== undefined
+            ? `The stepped clock couldn't be installed (${installed.error}), so this recording used the live clock.`
+            : `No animation frame callback came within ${CLOCK_ARM_MS} ms (the page isn't driven by requestAnimationFrame, or it is paused), so this recording used the live clock: frame times are real and come when the page repaints.`,
+        );
+      }
+    }
+    const stepped = clockUsed === "stepped";
+    recordScale = record ? captureScale(cssView, dpr, record.maxSide) : 1;
+
     t0 = performance.now();
-    // Timed frames, alongside the steps (the last one is taken after them).
+    clock = stepped ? new SteppedClock() : new RealClock();
+    // Timed frames, alongside the steps (the last one is taken after them). Not with a
+    // recording: its frames are the recorded ones.
     const ticker = (async () => {
-      if (maxFrames < 2) return;
+      if (maxFrames < 2 || record) return;
       let next = 0;
       while (running && frames.length < maxFrames - 1) {
-        const wait = next - (performance.now() - t0);
+        const wait = next - clock.now();
         if (wait > 0) await sleep(wait);
         if (!running) break;
         await snap();
         next += every;
       }
     })();
-    // Watch readings on their own clock.
+    // Watch readings on their own clock (a recording reads them at every frame instead).
     const sampler = (async () => {
-      if (!watch.length) return;
+      if (!watch.length || record) return;
       let next = 0;
       while (running && rows.length < MAX_READINGS) {
-        const wait = next - (performance.now() - t0);
+        const wait = next - clock.now();
         if (wait > 0) await sleep(wait);
         if (!running) break;
         await sample();
@@ -884,155 +989,307 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     })();
     let endedEarly: string | null = null;
 
-    for (const [i, s] of steps.entries()) {
-      if (i < lead) continue;
-      check();
-      const line = timeline.push(`${secs(performance.now() - t0)} ${describeStep(s)}`) - 1;
-      const note = (extra: string) => {
-        timeline[line] += ` → ${extra}`;
-      };
-      // Where a mouse step acts; an expression is read now, in page pixels (Phase 46c).
-      let at: Point = [0, 0];
-      if ("at" in s) {
-        if (Array.isArray(s.at)) at = s.at;
-        else {
-          // A CSS selector first (the element's middle), then the text as JavaScript.
-          const found = await locate(s.at.expr);
-          if (typeof found === "string") {
-            note(`skipped: ${found}`);
-            continue;
-          }
-          at = [Math.round(found.at[0] * dpr), Math.round(found.at[1] * dpr)];
-          note(`at ${at.join(",")}${found.label}`);
-        }
-      }
-      switch (s.kind) {
-        case "eval": {
-          const r = await evaluate(scoped(s.code), 2_000);
-          note(r.error !== undefined ? `error: ${evalError(r.error)}` : evalText(r.value));
-          break;
-        }
-        case "until": {
-          const start = performance.now();
-          const end = start + Math.min(s.timeout, MAX_UNTIL);
-          let last: { value?: unknown; error?: string } = {};
-          let met = false;
-          while (performance.now() < end) {
-            check();
-            last = await evaluate(s.expr, 250);
-            if (last.error !== undefined) break;
-            if (last.value) {
-              met = true;
-              break;
+    const runSteps = async () => {
+      for (const [i, s] of steps.entries()) {
+        if (i < lead) continue;
+        check();
+        const line = timeline.push(`${secs(clock.now())} ${describeStep(s)}`) - 1;
+        const note = (extra: string) => {
+          timeline[line] += ` → ${extra}`;
+        };
+        // Where a mouse step acts; an expression is read now, in page pixels (Phase 46c).
+        let at: Point = [0, 0];
+        if ("at" in s) {
+          if (Array.isArray(s.at)) at = s.at;
+          else {
+            // A CSS selector first (the element's middle), then the text as JavaScript.
+            const found = await locate(s.at.expr);
+            if (typeof found === "string") {
+              note(`skipped: ${found}`);
+              continue;
             }
-            await sleep(30);
+            at = [Math.round(found.at[0] * dpr), Math.round(found.at[1] * dpr)];
+            note(`at ${at.join(",")}${found.label}`);
           }
-          if (met) note(`met after ${Math.round(performance.now() - start)} ms`);
-          else if (last.error !== undefined) note(`error: ${last.error}`);
-          else note(`TIMED OUT (last value ${fmtValue(last.value)})`);
-          if (!met && s.stop) {
-            endedEarly = `Step ${i + 1} (until) ${last.error !== undefined ? "failed" : "timed out"}, so the run stopped there; ${steps.length - i - 1} later step${steps.length - i - 1 === 1 ? "" : "s"} didn't run.`;
-          }
-          break;
         }
-        case "down":
-          await key("down", s.key);
-          break;
-        case "up":
-          await key("up", s.key);
-          break;
-        case "press":
-          await key("down", s.key);
-          await sleep(s.ms);
-          await key("up", s.key);
-          break;
-        case "wait": {
-          const end = performance.now() + s.ms;
-          while (performance.now() < end) {
-            check();
-            await sleep(Math.min(100, end - performance.now()));
+        switch (s.kind) {
+          case "eval": {
+            const r = await evaluate(scoped(s.code), 2_000);
+            note(r.error !== undefined ? `error: ${evalError(r.error)}` : evalText(r.value));
+            break;
           }
-          break;
-        }
-        case "move":
-          await mouseEvent("mouseMoved", at);
-          break;
-        case "mouse_down":
-          await mouseEvent("mouseMoved", at);
-          buttons |= BUTTON_BITS[s.button] ?? 1;
-          await mouseEvent("mousePressed", at, s.button, 1);
-          break;
-        case "mouse_up":
-          buttons &= ~(BUTTON_BITS[s.button] ?? 1);
-          await mouseEvent("mouseReleased", at, s.button, 1);
-          break;
-        case "click":
-          await mouseEvent("mouseMoved", at);
-          for (let c = 1; c <= s.count; c++) {
-            if (c > 1) await sleep(CLICK_GAP_MS);
-            buttons |= BUTTON_BITS[s.button] ?? 1;
-            await mouseEvent("mousePressed", at, s.button, c);
-            if (s.ms > 0) await sleep(s.ms);
-            buttons &= ~(BUTTON_BITS[s.button] ?? 1);
-            await mouseEvent("mouseReleased", at, s.button, c);
+          case "until": {
+            const u = await waitUntil(
+              clock,
+              () => evaluate(s.expr, 250),
+              Math.min(s.timeout, MAX_UNTIL),
+              check,
+            );
+            if (u.met) note(`met after ${Math.round(u.after)} ms`);
+            else if (u.last.error !== undefined) note(`error: ${u.last.error}`);
+            else note(`TIMED OUT (last value ${fmtValue(u.last.value)})`);
+            if (!u.met && s.stop) {
+              endedEarly = `Step ${i + 1} (until) ${u.last.error !== undefined ? "failed" : "timed out"}, so the run stopped there; ${steps.length - i - 1} later step${steps.length - i - 1 === 1 ? "" : "s"} didn't run.`;
+            }
+            break;
           }
-          break;
-        case "drag": {
-          await mouseEvent("mouseMoved", s.from);
-          buttons |= BUTTON_BITS[s.button] ?? 1;
-          await mouseEvent("mousePressed", s.from, s.button, 1);
-          const n = Math.max(2, Math.round(s.ms / 16));
-          const start = performance.now();
-          for (let i = 1; i <= n; i++) {
-            const f = i / n;
-            const at: Point = [
-              s.from[0] + (s.to[0] - s.from[0]) * f,
-              s.from[1] + (s.to[1] - s.from[1]) * f,
-            ];
+          case "down":
+            await key("down", s.key);
+            break;
+          case "up":
+            await key("up", s.key);
+            break;
+          case "press":
+            await holdFor(
+              clock,
+              s.ms,
+              () => key("down", s.key),
+              () => key("up", s.key),
+            );
+            break;
+          case "wait":
+            await waitFor(clock, s.ms, check);
+            break;
+          case "move":
             await mouseEvent("mouseMoved", at);
-            const due = start + s.ms * f - performance.now();
-            if (due > 0) await sleep(due);
-          }
-          buttons &= ~(BUTTON_BITS[s.button] ?? 1);
-          await mouseEvent("mouseReleased", s.to, s.button, 1);
-          break;
-        }
-        case "wheel":
-          await send("Input.dispatchMouseEvent", {
-            type: "mouseWheel",
-            ...css(at),
-            deltaX: s.dx,
-            deltaY: s.dy,
-            modifiers: mods,
-          });
-          mouse = at;
-          break;
-        case "type":
-          for (const ch of s.text) {
-            const k = charKey(ch);
-            if (!k) {
-              await send("Input.insertText", { text: ch });
-            } else {
-              await key("down", k.info, k.shift ? 8 : 0);
-              await key("up", k.info, k.shift ? 8 : 0);
+            break;
+          case "mouse_down":
+            await mouseEvent("mouseMoved", at);
+            buttons |= BUTTON_BITS[s.button] ?? 1;
+            await mouseEvent("mousePressed", at, s.button, 1);
+            break;
+          case "mouse_up":
+            buttons &= ~(BUTTON_BITS[s.button] ?? 1);
+            await mouseEvent("mouseReleased", at, s.button, 1);
+            break;
+          case "click":
+            await mouseEvent("mouseMoved", at);
+            for (let c = 1; c <= s.count; c++) {
+              if (c > 1) await clock.sleep(CLICK_GAP_MS);
+              await holdFor(
+                clock,
+                s.ms,
+                async () => {
+                  buttons |= BUTTON_BITS[s.button] ?? 1;
+                  await mouseEvent("mousePressed", at, s.button, c);
+                },
+                async () => {
+                  buttons &= ~(BUTTON_BITS[s.button] ?? 1);
+                  await mouseEvent("mouseReleased", at, s.button, c);
+                },
+              );
             }
-            await sleep(20);
+            break;
+          case "drag": {
+            await mouseEvent("mouseMoved", s.from);
+            buttons |= BUTTON_BITS[s.button] ?? 1;
+            await mouseEvent("mousePressed", s.from, s.button, 1);
+            const n = Math.max(2, Math.round(s.ms / 16));
+            const start = clock.now();
+            for (let i = 1; i <= n; i++) {
+              const f = i / n;
+              const at: Point = [
+                s.from[0] + (s.to[0] - s.from[0]) * f,
+                s.from[1] + (s.to[1] - s.from[1]) * f,
+              ];
+              await mouseEvent("mouseMoved", at);
+              const due = start + s.ms * f - clock.now();
+              if (due > 0) await clock.sleep(due);
+            }
+            buttons &= ~(BUTTON_BITS[s.button] ?? 1);
+            await mouseEvent("mouseReleased", s.to, s.button, 1);
+            break;
           }
-          break;
-        case "frame":
-          await snap();
-          break;
+          case "wheel":
+            await send("Input.dispatchMouseEvent", {
+              type: "mouseWheel",
+              ...css(at),
+              deltaX: s.dx,
+              deltaY: s.dy,
+              modifiers: mods,
+            });
+            mouse = at;
+            break;
+          case "type":
+            for (const ch of s.text) {
+              const k = charKey(ch);
+              if (!k) {
+                await send("Input.insertText", { text: ch });
+              } else {
+                await key("down", k.info, k.shift ? 8 : 0);
+                await key("up", k.info, k.shift ? 8 : 0);
+              }
+              await clock.sleep(20);
+            }
+            break;
+          case "frame":
+            // A recording already takes every frame.
+            if (!record) await snap();
+            break;
+        }
+        if (endedEarly) break;
       }
-      if (endedEarly) break;
+    };
+
+    if (record && stepped) {
+      // Stepped: the recorder moves game time one frame at a time, and the steps take their
+      // turn between frames.
+      const sc = clock as SteppedClock;
+      let stepsFailed = false;
+      const runner: Promise<void> = runSteps()
+        .catch((e: unknown) => {
+          stepsFailed = true;
+          throw e;
+        })
+        .finally(() => sc.finish());
+      const frameMs = 1000 / record.fps;
+      const shotParams = {
+        format: "jpeg",
+        quality: 80,
+        captureBeyondViewport: false,
+        fromSurface: true,
+        clip: { x: 0, y: 0, width: cssView.w, height: cssView.h, scale: recordScale },
+      };
+      const rec = recordStepped(
+        sc,
+        {
+          step: async (ms) => {
+            const r = await evaluate(
+              `window.__oxClock ? window.__oxClock.step(${ms}) : null`,
+              1_000,
+            );
+            if (r.error !== undefined || !r.value)
+              throw new Error(
+                "The page's stepped clock went away during the recording (did the page reload?). Record again, or use clock “live”.",
+              );
+          },
+          presented: async () => {
+            await Promise.race([
+              evaluate("window.__oxClock ? window.__oxClock.presented() : 0", 1_000),
+              sleep(150),
+            ]);
+          },
+          read: readAll,
+          shot: async () => {
+            try {
+              return (await send<{ data: string }>("Page.captureScreenshot", shotParams)).data;
+            } catch {
+              return null;
+            }
+          },
+        },
+        frameMs,
+        record.durationMs,
+        recorded,
+        () => {
+          check();
+          if (stepsFailed) throw new Error("the steps failed");
+        },
+      ).catch((e: unknown) => {
+        // Let the steps finish rather than wait on a clock that no longer moves.
+        sc.finish();
+        throw e;
+      });
+      const [recDone, stepsDone] = await Promise.allSettled([rec, runner]);
+      // The steps' own error says more than the recorder's.
+      if (stepsDone.status === "rejected") throw stepsDone.reason;
+      if (recDone.status === "rejected") throw recDone.reason;
+      recordCapped = recDone.value.capped;
+    } else if (record) {
+      // Live: Chrome's screencast sends a frame each time the page repaints.
+      const fps = record.fps;
+      const epoch0 = Date.now() - clock.now();
+      let lastKept: number | null = null;
+      let busy = false;
+      let on = true;
+      let n = 0;
+      const onFrame = (src: Debuggee, method: string, params?: unknown) => {
+        if (src.tabId !== tabId || method !== "Page.screencastFrame") return;
+        const p = (params ?? {}) as {
+          data?: string;
+          sessionId?: number;
+          metadata?: { timestamp?: number };
+        };
+        send("Page.screencastFrameAck", { sessionId: p.sessionId }).catch(() => undefined);
+        if (!on || busy || !p.data) return;
+        const ts = Number(p.metadata?.timestamp ?? 0);
+        const t = Math.max(0, Math.round(ts > 0 ? ts * 1000 - epoch0 : clock.now()));
+        if (!withinCaps(n, t)) {
+          recordCapped ??= `the recording stopped at ${n >= 600 ? "600 frames" : "20 s"}`;
+          return;
+        }
+        if (!keepLiveFrame(lastKept, t, fps)) return;
+        busy = true;
+        lastKept = t;
+        const data = p.data;
+        void readAll()
+          .then((values) => {
+            n++;
+            recorded({ n, t, data, values });
+          })
+          .finally(() => {
+            busy = false;
+          });
+      };
+      d.onEvent.addListener(onFrame);
+      try {
+        const side = record.maxSide;
+        await send("Page.startScreencast", {
+          format: "jpeg",
+          quality: 75,
+          maxWidth: side,
+          maxHeight: side,
+          everyNthFrame: 1,
+        });
+        await runSteps();
+        while (clock.now() < record.durationMs) {
+          check();
+          await sleep(Math.min(100, record.durationMs - clock.now()));
+        }
+        // The frame being read now still counts.
+        for (let i = 0; busy && i < 20; i++) await sleep(25);
+      } finally {
+        on = false;
+        await send("Page.stopScreencast").catch(() => undefined);
+        d.onEvent.removeListener(onFrame);
+      }
+    } else {
+      await runSteps();
     }
     running = false;
     await ticker;
     await sampler;
     check();
-    if (maxFrames > 0) await snap();
-    await sample();
+    if (maxFrames > 0 && !record) await snap();
+    if (!record) await sample();
     stoppedNote = endedEarly;
   } finally {
+    running = false;
+    // A stepped recording gives the page its real clock back, continuing from game time.
+    if (clockInstalled)
+      await evaluate("window.__oxClock && window.__oxClock.restore()", 1_000).catch(
+        () => undefined,
+      );
+    if (record) {
+      batcher.flush();
+      const stats = frameStats(recordTimes);
+      opts.sendFrames?.({
+        recording: record.id,
+        done: {
+          clock: clockUsed,
+          fpsAsked: record.fps,
+          fps: stats.fps,
+          longestGap: stats.longestGap,
+          frames: batcher.sent,
+          lengthMs: recordTimes.length ? recordTimes[recordTimes.length - 1] : 0,
+          page: cssView,
+          dpr,
+          watch,
+          notes: recordNotes,
+          capped: recordCapped,
+        },
+      });
+    }
     running = false;
     // Never leave a key or a button held down.
     for (const k of [...held.values()]) await key("up", k).catch(() => undefined);
@@ -1056,9 +1313,27 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels = ${cssView.w}×${cssView.h} page pixels × ${Math.round(dpr * 100) / 100} ([x, y] in steps are screenshot pixels; an expression returns page pixels, e.g. what getBoundingClientRect or a 3D projection gives).`,
   );
   if (stoppedNote) lines.push(stoppedNote);
+  if (record) {
+    // Oxide adds the recording's id, frame rate and busiest moments after this text.
+    lines.push(
+      clockUsed === "stepped"
+        ? `Recorded with the stepped clock: game time moved exactly ${Math.round((1000 / record.fps) * 100) / 100} ms per frame, and step times below are game time (timers and audio stay on real time).`
+        : "Recorded with the live clock: frame times are real.",
+      ...recordNotes,
+    );
+    if (recordCapped)
+      lines.push(
+        `Note: ${recordCapped}; the steps after that ran without frames (at most 600 frames and 20 s per recording).`,
+      );
+  }
   lines.push("", "Timeline:", ...timeline.map((l) => `  ${l}`));
   if (watch.length) {
-    lines.push("", `Watched (${rows.length} readings, every ${watchEvery} ms):`);
+    lines.push(
+      "",
+      record
+        ? `Watched at every recorded frame (${rows.length} readings; watch_every_ms doesn't apply to a recording):`
+        : `Watched (${rows.length} readings, every ${watchEvery} ms):`,
+    );
     watch.forEach((w, i) => {
       const readings = rows.map((r) => ({ t: r.t, ...(r.values[i] ?? {}) }));
       lines.push(...summarizeWatch(i + 1, w, readings));
@@ -1071,6 +1346,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       : "Console during the run: no errors or warnings.",
   );
   const content: Content[] = [];
+  // With a recording, frames.max picks that many of the recorded frames for the sheet.
+  if (record) frames.push(...spreadPick(sheetPool, maxFrames));
   const sheet = await contactSheet(frames).catch(() => null);
   const last = frames[frames.length - 1];
   if (sheet) {
@@ -1082,6 +1359,8 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       "",
       `Frames: ${frames.length}${maxFrames > 1 ? ` (about every ${every} ms, the last at the end)` : ""}${closeNote}. The first picture is a contact sheet, each frame labelled with its number and time; the second is the last frame larger.`,
     );
+  } else if (record) {
+    // The recording's own line (from Oxide) says how to see its frames.
   } else if (maxFrames === 0) {
     lines.push(
       "",

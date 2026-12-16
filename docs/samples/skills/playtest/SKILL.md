@@ -38,6 +38,17 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
      with the game's own screen-point helper or a CSS selector: each frame is a sharp square
      around that point, following it as it moves. Don't move the game's camera (many games set
      it again every frame) and don't download, save or crop pictures.
+   - **Anything fast** (a swing, a hit, a jump, an animation): record once instead of guessing
+     when to take frames. `"record": {"fps": 30}` records the timed part densely (up to 600
+     frames and 20 s; `"duration_ms"` keeps recording after the last step), with your `watch`
+     values read at every frame. The stepped clock (the default) moves the game's time exactly
+     1000/fps ms per frame, so nothing is missed between frames; step times, key holds and
+     `until` count in game time. The result has numbers and the busiest moments, no pictures.
+     Then ask `chrome__frames` for the frames that settle it, e.g.
+     `{"from_ms": 1200, "to_ms": 1500, "count": 6, "around": "game.debug.screen(sk.x, sk.z)"}`
+     (watch that helper too, and give its expression as `around`, so each close-up follows the
+     character). Look again at other frames as often as you need.
+     Don't replay the same scene just to re-time frames.
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the
    watched numbers: did the player move, how far, how high?
 5. **Each mechanic on its own, from a clean start.** Reset (eval, or `chrome__navigate`

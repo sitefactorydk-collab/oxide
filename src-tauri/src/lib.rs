@@ -260,6 +260,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             chrome::chrome_cancel_pairing,
             chrome::chrome_forget,
             chrome::chrome_open_extension_folder,
+            chrome::recording_frame,
             // Benchmarks (Phase 37)
             benchmarks::benchmark_start,
             benchmarks::benchmark_stop,

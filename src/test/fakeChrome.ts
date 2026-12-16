@@ -2,6 +2,7 @@ import type {
   ChromeStatus,
   CommandError,
   PairedBrowser,
+  RecordingFrame,
   Result,
   commands as RealCommands,
 } from "@/bindings";
@@ -15,6 +16,8 @@ interface FakeChrome {
   status: ChromeStatus;
   forgotten: string[];
   pairings: number;
+  /** Playtest recordings (Phase 46g): "<chat>/<id>" → frames. */
+  recordings: Record<string, { tMs: number; values: string[] }[]>;
 }
 
 let ch: FakeChrome;
@@ -40,7 +43,7 @@ function initial(): ChromeStatus {
 }
 
 export function resetFakeChrome(): void {
-  ch = { status: initial(), forgotten: [], pairings: 0 };
+  ch = { status: initial(), forgotten: [], pairings: 0, recordings: {} };
 }
 
 export function fakeChromeState(): Readonly<FakeChrome> {
@@ -65,6 +68,15 @@ export function configureFakeChrome(enabled: boolean, port: number, taken = fals
     pairing: enabled ? ch.status.pairing : null,
     connected: enabled ? ch.status.connected : null,
   });
+}
+
+/** A playtest recording the player can read (Phase 46g). */
+export function addFakeRecording(
+  chat: string,
+  id: string,
+  frames: { tMs: number; values: string[] }[],
+): void {
+  ch.recordings[`${chat}/${id}`] = frames;
 }
 
 /** The extension typed the code: a paired, connected browser. */
@@ -101,6 +113,7 @@ export const fakeChromeCommands: Pick<
   | "chromeCancelPairing"
   | "chromeForget"
   | "chromeOpenExtensionFolder"
+  | "recordingFrame"
 > = {
   chromeStatus: () => ok(ch.status),
   chromeStartPairing: () => {
@@ -124,4 +137,23 @@ export const fakeChromeCommands: Pick<
     return ok(null);
   },
   chromeOpenExtensionFolder: () => ok(null),
+  recordingFrame: (conversationId, recording, n) => {
+    const frames = ch.recordings[`${conversationId}/${recording}`];
+    if (!frames?.length)
+      return Promise.resolve({
+        status: "error",
+        error: { kind: "notFound", message: `No recording “${recording}” in this chat.` },
+      });
+    const k = Math.min(Math.max(1, n), frames.length);
+    const f = frames[k - 1] as { tMs: number; values: string[] };
+    const frame: RecordingFrame = {
+      n: k,
+      count: frames.length,
+      tMs: f.tMs,
+      clock: "stepped",
+      values: f.values,
+      dataUrl: `data:image/jpeg;base64,ZnJhbWUt${k}`,
+    };
+    return ok(frame);
+  },
 };

@@ -108,6 +108,29 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   selector or expression fails, that frame is the full viewport and the timeline says why
   (once per reason). Use it instead of moving the game's camera or saving and cropping
   screenshots.
+- Recordings (from 0.1.14): `"record": {"fps": 20, "clock": "stepped", "max_side": 1280,
+  "duration_ms": 0}` records the timed part of the run (after the setup evals, until the last
+  step or `duration_ms`), at most 20 s and 600 frames; `watch` is read at every recorded frame,
+  in the same task as the picture (so `watch_every_ms` doesn't apply). Oxide adds the
+  recording's id. The frames go to Oxide as they are taken, a few per `record_frame`
+  message, and a closing `record_frame` with `done` gives the clock used, the real frame rate,
+  the longest gap, the viewport and the number of frames sent. The result carries no pictures
+  unless `frames.max` picks some of the recorded frames; Oxide adds the recording's facts and
+  busiest moments, and serves its frames with `chrome__frames` (from disk, also with Chrome
+  closed).
+  - `"clock": "stepped"` (default, for games driven by `requestAnimationFrame`): a small clock
+    installed in the page without a reload replaces `performance.now`, `Date.now`,
+    `requestAnimationFrame` and `cancelAnimationFrame`. Each frame it moves game time exactly
+    `1000/fps` ms, runs the queued animation callbacks with the new time, waits for the page to
+    present (two real animation frames, or 150 ms in a background tab), reads `watch` and takes
+    the picture. Step times, key holds, `until` and waits count in game time; timers and audio
+    stay on real time. Afterwards the real clock comes back, continuing from the game time
+    reached (no jump); if nothing steps the clock for 3 s it restores itself. A game that
+    keeps its own copy of `requestAnimationFrame` or `performance.now` from before isn't
+    stepped: with no animation callback within 500 ms the run falls back to live and says so.
+  - `"clock": "live"` (any page): Chrome's screencast (`Page.startScreencast`, JPEG), frames
+    acknowledged as they come and kept at most `fps` a second; times come from the
+    screencast's own timestamps. Chrome sends a frame only when the page repaints.
 - `watch` and `until` expressions must only read: ones that look like changes (assignments,
   `++`, `set…(`, `push(`, …) are refused before the run, with a pointer to `eval`.
 - Only the top frame of a page is read and acted on (not iframes).
@@ -127,6 +150,7 @@ first message (within 10 seconds). Messages are JSON-RPC 2.0:
 | → Oxide | `hello {browserId, token, name, version, protocol: 1}` → `{browserId, oxideVersion}` |
 | → Oxide | `ping` every 20 s → `"pong"` (keeps the service worker awake) |
 | → Oxide | `session/stopped {session}` (notification: Stop was pressed) |
+| → Oxide | `record_frame {recording, frames: [{n, t, data, values}]}` or `{recording, done: {…}}` (notifications while a recorded `play` runs; from 0.1.14) |
 | ← Oxide | `tools/call {session, name, arguments}` → `{content: [{type: "text" \| "image", …}], isError}` |
 | ← Oxide | `session/release {session, closeTabs}` (notification: the chat's reply ended; banners come down; with `closeTabs` the tabs Oxide opened for the chat close) |
 

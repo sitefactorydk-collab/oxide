@@ -3,10 +3,10 @@
 //! Chrome through `oxide-bridge`; the descriptions here match `extension/src/background.ts`.
 
 use oxide_core::chrome::{
-    CHROME_CLICK, CHROME_FIND, CHROME_FORM_INPUT, CHROME_GET_CONSOLE, CHROME_NAVIGATE, CHROME_PLAY,
-    CHROME_PRESS_KEY, CHROME_READ_PAGE, CHROME_SCREENSHOT, CHROME_SCROLL, CHROME_SERVER,
-    CHROME_TABS_CLOSE, CHROME_TABS_CREATE, CHROME_TABS_LIST, CHROME_TABS_SELECT, CHROME_TOOLS,
-    CHROME_TYPE, chrome_tool_reads_only,
+    CHROME_CLICK, CHROME_FIND, CHROME_FORM_INPUT, CHROME_FRAMES, CHROME_GET_CONSOLE,
+    CHROME_NAVIGATE, CHROME_PLAY, CHROME_PRESS_KEY, CHROME_READ_PAGE, CHROME_SCREENSHOT,
+    CHROME_SCROLL, CHROME_SERVER, CHROME_TABS_CLOSE, CHROME_TABS_CREATE, CHROME_TABS_LIST,
+    CHROME_TABS_SELECT, CHROME_TOOLS, CHROME_TYPE, chrome_tool_reads_only,
 };
 use serde_json::{Value, json};
 
@@ -228,7 +228,16 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              \"game.debug.screen(x, z)\", \"size\": 320}): each frame is then a sharp square of \
              that many page pixels around the point, read again before each frame so a moving \
              thing stays in it. Don't move the game's camera, and don't download or crop \
-             pictures. Console \
+             pictures. For anything fast (a swing, a hit, a jump), record once instead of \
+             re-timing frames: \"record\": {\"fps\": 20} records the timed part densely (up \
+             to 600 frames and 20 s; record.duration_ms keeps recording after the last step) \
+             with the watch values read at every frame; the stepped clock (the default) moves \
+             the game's time exactly 1000/fps ms per frame, so step times, key holds and until \
+             count in game time (timers and audio stay on real time), and the live clock (for \
+             pages not driven by requestAnimationFrame) takes frames when the page repaints. \
+             A recording returns numbers and its busiest moments, no pictures (frames.max still \
+             works beside it); then ask chrome__frames for the frames that settle it, close up \
+             with around. Don't replay the same scene just to re-time frames. Console \
              errors during the run are listed. Example: [{\"eval\":\"player.setPosition(0,1,0)\"},\
              {\"down\":\"KeyW\"},{\"until\":\"player.getPosition().z < -5\",\"timeout\":3000},\
              {\"press\":\"Space\",\"ms\":150},{\"wait\":700},{\"up\":\"KeyW\"}]. Chrome shows a \
@@ -262,10 +271,50 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                         "type": "integer",
                         "minimum": 30,
                         "maximum": 2000,
-                        "description": "How often to read watch (default 100)."
+                        "description": "How often to read watch (default 100; a recording reads watch at every frame instead)."
+                    },
+                    "record": {
+                        "type": "object",
+                        "description": "Record the timed part densely to disk (up to 600 frames, 20 s), each frame with its time and the watch values at that moment; then look with chrome__frames.",
+                        "properties": {
+                            "fps": { "type": "integer", "minimum": 1, "maximum": 60, "description": "Frames per second (default 20)." },
+                            "clock": { "type": "string", "enum": ["stepped", "live"], "description": "stepped (default): game time moves exactly 1000/fps ms per frame (games driven by requestAnimationFrame; falls back to live otherwise). live: Chrome's screencast, real time, any page." },
+                            "max_side": { "type": "integer", "minimum": 480, "maximum": 1920, "description": "Longest side of a recorded frame in pixels (default 1280)." },
+                            "duration_ms": { "type": "integer", "minimum": 0, "maximum": 20000, "description": "Keep recording at least this long, also after the last step." }
+                        }
                     }
                 },
                 "required": ["steps"]
+            }),
+        ),
+        CHROME_FRAMES => (
+            "Recording frames",
+            "Look at frames of a chrome__play recording (served from disk, so it works with \
+             Chrome closed and after the tab is gone), as often as you like, without playing \
+             again. Pick frames by time (from_ms / to_ms, with every for each Nth frame or count \
+             to spread them evenly) or by number (frames: [12, 14, 16]); at most 12 per call \
+             (max, default 6). around makes close-ups: [x, y] in page pixels, or the name or \
+             number of a watched value that returns a point (e.g. the watch expression \
+             \"game.debug.screen(x, z)\"), read at each frame so a moving thing stays in the \
+             middle; size is the square's side in page pixels (default 320). More than 4 frames \
+             come as one contact sheet (sheet: false for separate pictures). Each picture is \
+             labelled with its frame number and time, and the text lists the watched values at \
+             each (show picks which, up to 3).",
+            json!({
+                "type": "object",
+                "properties": {
+                    "recording": { "type": "string", "description": "The recording's id from chrome__play (default: this chat's latest)." },
+                    "from_ms": { "type": "number", "minimum": 0, "description": "Start of the time span (ms of the recording)." },
+                    "to_ms": { "type": "number", "minimum": 0, "description": "End of the time span." },
+                    "every": { "type": "integer", "minimum": 1, "description": "Each Nth frame of the span." },
+                    "count": { "type": "integer", "minimum": 1, "maximum": 12, "description": "That many frames spread evenly over the span." },
+                    "frames": { "type": "array", "items": { "type": "integer", "minimum": 1 }, "maxItems": 50, "description": "Frame numbers instead of a span." },
+                    "max": { "type": "integer", "minimum": 1, "maximum": 12, "description": "Most pictures (default 6)." },
+                    "around": { "description": "Close-ups around [x, y] in page pixels, or the name or number of a watched value that returns a point." },
+                    "size": { "type": "integer", "minimum": 80, "maximum": 1200, "description": "Side of the close-up square in page pixels (default 320)." },
+                    "sheet": { "type": "boolean", "description": "One contact sheet (default when more than 4 frames) or separate pictures." },
+                    "show": { "type": "array", "items": {}, "description": "Watched values to list per frame (names or numbers; default all, up to 3)." }
+                }
             }),
         ),
         _ => ("Chrome", "A Chrome tool.", empty),
@@ -286,6 +335,12 @@ pub fn chrome_entry(tool: &str) -> ToolEntry {
         read_only: chrome_tool_reads_only(tool),
         destructive: tool == CHROME_TABS_CLOSE,
     }
+}
+
+/// `chrome__frames` (Phase 46g): Oxide's own, offered beside the extension's tools and, once a
+/// chat has a recording, also without Chrome.
+pub fn frames_entry() -> ToolEntry {
+    chrome_entry(CHROME_FRAMES)
 }
 
 /// All the extension's tools, in the order models get them.
@@ -317,7 +372,14 @@ pub fn chrome_label(tool: &str, input: &Value) -> Option<String> {
         CHROME_PRESS_KEY => s("key"),
         CHROME_FORM_INPUT => r("ref"),
         CHROME_TABS_SELECT | CHROME_TABS_CLOSE => r("tab_id"),
-        CHROME_PLAY => play_label(input),
+        CHROME_PLAY => play_label(input).map(|l| {
+            if input.get("record").is_some_and(|r| !r.is_null()) {
+                format!("{l}, recorded")
+            } else {
+                l
+            }
+        }),
+        CHROME_FRAMES => crate::recordings::frames_label(input),
         _ => None,
     }
 }
@@ -459,6 +521,51 @@ mod tests {
         assert!(play.description.contains("frames.around"));
         assert!(play.description.contains("Don't move the game's camera"));
         assert!(play.description.contains("don't download or crop"));
+        // Phase 46g: record once, then look with chrome__frames.
+        let record = &play.schema["properties"]["record"]["properties"];
+        assert_eq!(record["fps"]["minimum"], json!(1));
+        assert_eq!(record["fps"]["maximum"], json!(60));
+        assert_eq!(record["clock"]["enum"], json!(["stepped", "live"]));
+        assert_eq!(record["max_side"]["minimum"], json!(480));
+        assert_eq!(record["max_side"]["maximum"], json!(1920));
+        assert!(
+            play.description
+                .contains("For anything fast (a swing, a hit, a jump), record once")
+        );
+        assert!(
+            play.description
+                .contains("ask chrome__frames for the frames that settle it")
+        );
+        assert!(
+            play.description
+                .contains("Don't replay the same scene just to re-time frames")
+        );
+        assert!(play.description.contains("count in game time"));
+    }
+
+    #[test]
+    fn frames_is_offered_apart_and_only_reads() {
+        let f = frames_entry();
+        assert_eq!(f.api_name, "chrome__frames");
+        assert!(f.read_only && !f.destructive);
+        assert!(!chrome_entries().iter().any(|e| e.tool() == "frames"));
+        let p = &f.schema["properties"];
+        assert_eq!(p["max"]["maximum"], json!(12));
+        assert_eq!(p["size"]["minimum"], json!(80));
+        assert!(f.description.contains("works with Chrome closed"));
+        assert!(f.description.contains("without playing again"));
+        assert_eq!(
+            chrome_label(CHROME_FRAMES, &json!({"from_ms": 1000, "to_ms": 1500})).as_deref(),
+            Some("1.00 s–1.50 s")
+        );
+        assert_eq!(
+            chrome_label(
+                CHROME_PLAY,
+                &json!({"steps": [{"wait": 500}], "record": {}})
+            )
+            .as_deref(),
+            Some("1 step, 0.5 s, recorded")
+        );
     }
 
     #[test]

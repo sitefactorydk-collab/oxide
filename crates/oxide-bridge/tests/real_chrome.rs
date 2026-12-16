@@ -438,6 +438,24 @@ function frame(now) {
 requestAnimationFrame(frame);
 </script></body></html>"#;
 
+/// A page whose box moves exactly 10 page pixels per animation frame (Phase 46g's recordings):
+/// `boxX` is where it was drawn last.
+const MOVER: &str = r#"<!doctype html><html><head><title>Mover</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#123}canvas{display:block}</style>
+</head><body><canvas id="c"></canvas><script>
+const c = document.getElementById('c'), g = c.getContext('2d');
+c.width = innerWidth; c.height = innerHeight;
+var boxX = 0;
+function frame() {
+  boxX += 10;
+  if (boxX > c.width - 40) boxX = 0;
+  g.fillStyle = '#123'; g.fillRect(0, 0, c.width, c.height);
+  g.fillStyle = '#fc3'; g.fillRect(boxX, 100, 40, 40);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+</script></body></html>"#;
+
 /// The box game served on 127.0.0.1, and a Chrome with the extension paired to a bridge.
 async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
     let root = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../..");
@@ -459,11 +477,17 @@ async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
             };
             tokio::spawn(async move {
                 let mut buf = vec![0u8; 8192];
-                let _ = s.read(&mut buf).await;
+                let n = s.read(&mut buf).await.unwrap_or(0);
+                let req = String::from_utf8_lossy(&buf[..n]).into_owned();
+                let page = if req.starts_with("GET /mover") {
+                    MOVER
+                } else {
+                    GAME
+                };
                 let resp = format!(
                     "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\n\
-                     Content-Length: {}\r\nConnection: close\r\n\r\n{GAME}",
-                    GAME.len()
+                     Content-Length: {}\r\nConnection: close\r\n\r\n{page}",
+                    page.len()
                 );
                 let _ = s.write_all(resp.as_bytes()).await;
             });
@@ -1106,6 +1130,156 @@ async fn play_runs_eval_waits_until_and_summarizes_watch() {
         "{t}"
     );
     assert!(t.contains("end 2"), "{t}");
+
+    bridge.release(s, true).await;
+    let _ = d.stdin.write_all(b"quit\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
+}
+
+/// A recorded `play` (Phase 46g): the frames that came over the feed, and the closing facts.
+async fn record(
+    bridge: &Bridge,
+    session: &str,
+    id: &str,
+    mut args: Value,
+) -> (McpToolResult, Vec<Value>, Value) {
+    let mut feed = bridge.recording_feed(id);
+    args["record"]["id"] = json!(id);
+    let r = bridge
+        .call_within(session, "play", args, oxide_bridge::RECORD_CALL_TIMEOUT)
+        .await
+        .expect("answer");
+    feed.close();
+    let mut frames = Vec::new();
+    let mut done = Value::Null;
+    while let Some(m) = feed.next().await {
+        if let Some(fs) = m["frames"].as_array() {
+            frames.extend(fs.iter().cloned());
+        }
+        if !m["done"].is_null() {
+            done = m["done"].clone();
+        }
+    }
+    (r, frames, done)
+}
+
+/// Where the yellow box's left edge is in a recorded frame (row 120 in page pixels).
+fn box_left(frame: &Value, scale: f64) -> Option<u32> {
+    use base64::Engine as _;
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(frame["data"].as_str().expect("data"))
+        .expect("base64");
+    let img = image::load_from_memory(&bytes).expect("jpeg").to_rgb8();
+    let y = (120.0 * scale).round() as u32;
+    (0..img.width()).find(|&x| {
+        let p = img.get_pixel(x, y).0;
+        p[0] > 200 && p[1] > 150 && p[2] < 120
+    })
+}
+
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_records_with_the_stepped_and_the_live_clock() {
+    let (bridge, mut d, origin, _dir) = game_session().await;
+    let s = "chat-record";
+    let r = call(
+        &bridge,
+        s,
+        "tabs_create",
+        json!({"url": format!("{origin}/mover")}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text(&r));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    // Stepped at 30 fps for 1 s: a frame each 33.3 ms of game time, and each frame's watched
+    // boxX is where the box is in its picture.
+    let (r, frames, done) = record(
+        &bridge,
+        s,
+        "rec-stepped",
+        json!({"steps": [{"wait": 1000}], "watch": ["boxX"], "record": {"fps": 30}}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("Recorded with the stepped clock"), "{t}");
+    assert!(t.contains("Watched at every recorded frame"), "{t}");
+    assert_eq!(r.content.len(), 1, "no pictures by default");
+    assert_eq!(done["clock"], json!("stepped"), "{done}");
+    assert_eq!(frames.len(), 31, "0 to 1000 ms every 33.3 ms: {done}");
+    assert_eq!(done["frames"], json!(31));
+    let times: Vec<u64> = frames.iter().map(|f| f["t"].as_u64().expect("t")).collect();
+    assert_eq!(times[0], 0);
+    assert_eq!(*times.last().expect("last"), 1000);
+    assert!(
+        times.windows(2).all(|w| (33..=34).contains(&(w[1] - w[0]))),
+        "{times:?}"
+    );
+    let scale = {
+        use base64::Engine as _;
+        let b = base64::engine::general_purpose::STANDARD
+            .decode(frames[0]["data"].as_str().expect("data"))
+            .expect("b64");
+        let w = image::load_from_memory(&b).expect("jpeg").width();
+        f64::from(w) / done["page"]["w"].as_f64().expect("page width")
+    };
+    let mut xs = Vec::new();
+    for f in &frames {
+        let watched = f["values"][0]["v"].as_f64().expect("boxX");
+        let seen = f64::from(box_left(f, scale).expect("the box is in the picture"));
+        assert!(
+            (seen - watched * scale).abs() <= 2.0,
+            "frame {}: boxX {watched}, box drawn at {seen} (scale {scale})",
+            f["n"]
+        );
+        xs.push(watched);
+    }
+    // One animation frame per recorded frame: 10 pixels each.
+    assert!(
+        xs.windows(2)
+            .skip(1)
+            .all(|w| w[1] - w[0] == 10.0 || w[1] < w[0]),
+        "{xs:?}"
+    );
+
+    // Afterwards the page runs on the real clock again, from where game time stopped.
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"eval": "var before = boxX; String(window.__oxClock === undefined)"},
+                         {"wait": 500},
+                         {"eval": "String(boxX - before)"}],
+               "frames": {"max": 0}}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(t.contains("→ true"), "{t}");
+    let moved: f64 = t
+        .lines()
+        .rev()
+        .find_map(|l| l.split("→ ").nth(1).and_then(|v| v.trim().parse().ok()))
+        .expect("moved");
+    assert!(moved.abs() > 50.0, "the game runs again: {t}");
+
+    // Live: frames from the screencast, times increasing.
+    let (r, frames, done) = record(
+        &bridge,
+        s,
+        "rec-live",
+        json!({"steps": [{"wait": 800}], "watch": ["boxX"],
+               "record": {"fps": 20, "clock": "live"}}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("Recorded with the live clock"), "{t}");
+    assert_eq!(done["clock"], json!("live"));
+    assert!(frames.len() >= 4, "{} frames: {done}", frames.len());
+    let times: Vec<u64> = frames.iter().map(|f| f["t"].as_u64().expect("t")).collect();
+    assert!(times.windows(2).all(|w| w[1] > w[0]), "{times:?}");
+    assert!(frames.iter().all(|f| f["values"][0]["v"].is_number()));
 
     bridge.release(s, true).await;
     let _ = d.stdin.write_all(b"quit\n").await;

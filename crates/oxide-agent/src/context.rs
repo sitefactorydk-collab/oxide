@@ -519,7 +519,11 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              pixels yourself. To see a character or an object up close, use frames.around with \
              the game's own screen-point helper (e.g. game.debug.screen(x, z)) or a CSS \
              selector: each frame becomes a sharp close-up around it. Don't move the game's \
-             camera, and don't download, save or crop pictures. A playtest: open \
+             camera, and don't download, save or crop pictures. For anything fast (a swing, a \
+             hit, a jump), record once (chrome__play's record): read the numbers and the \
+             busiest moments it returns, then use chrome__frames for the frames that settle it, \
+             close up with around. Don't replay the same scene just to re-time frames. A \
+             playtest: open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
              verified only when a watched number or a frame from this playtest shows it; mark \
@@ -1295,6 +1299,10 @@ mod tests {
         assert!(with(true).contains("use frames.around with"));
         assert!(with(true).contains("Don't move the game's"));
         assert!(with(true).contains("don't download, save or crop pictures"));
+        // Phase 46g: record once, then look with chrome__frames.
+        assert!(with(true).contains("For anything fast (a swing, a hit, a jump), record once"));
+        assert!(with(true).contains("then use chrome__frames for the frames that settle it"));
+        assert!(with(true).contains("Don't replay the same scene just to re-time frames"));
         assert!(!with(false).contains("chrome__play"));
     }
 

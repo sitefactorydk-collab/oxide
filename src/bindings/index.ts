@@ -1959,6 +1959,18 @@ async chromeOpenExtensionFolder() : Promise<Result<null, CommandError>> {
 }
 },
 /**
+ * One frame of a playtest recording for the transcript's player (Phase 46g): its time, the
+ * watched values and the picture. `n` past the end gives the last frame.
+ */
+async recordingFrame(conversationId: string, recording: string, n: number) : Promise<Result<RecordingFrame, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("recording_frame", { conversationId, recording, n }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Starts a run with `input`'s model: Oxide resets the workspace, starts the run's chat and
  * follows it; `benchmarkChanged` reports how it goes. Refused while a run is going.
  */
@@ -6202,6 +6214,22 @@ export type PythonStep =
  * Thumbs up or down on a reply.
  */
 export type Rating = "good" | "bad"
+/**
+ * One frame of a playtest recording, for the transcript's player (`recording_frame`).
+ */
+export type RecordingFrame = { n: number; 
+/**
+ * Frames in the recording.
+ */
+count: number; tMs: number; 
+/**
+ * "stepped" or "live".
+ */
+clock: string; 
+/**
+ * "expression = value" for each watched value at this frame.
+ */
+values: string[]; dataUrl: string }
 /**
  * The form's answer: add (or update) a connector from the registry.
  */

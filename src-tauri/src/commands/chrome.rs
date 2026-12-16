@@ -1,5 +1,7 @@
 //! Settings → Capabilities → Chrome: the extension's bridge, pairing and paired browsers.
 
+use oxide_agent::recordings::RecordingError;
+use oxide_core::chrome::RecordingFrame;
 use oxide_core::{ChromeStatus, PairingCode};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -60,4 +62,28 @@ pub async fn chrome_open_extension_folder(
         tracing::warn!("couldn't open the extension folder: {e}");
         CommandError::Internal("The folder couldn't be opened.".into())
     })
+}
+
+/// One frame of a playtest recording for the transcript's player (Phase 46g): its time, the
+/// watched values and the picture. `n` past the end gives the last frame.
+#[tauri::command]
+#[specta::specta]
+pub async fn recording_frame(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    recording: String,
+    n: u32,
+) -> CmdResult<RecordingFrame> {
+    let Some(recs) = state.chat.tools().recordings() else {
+        return Err(CommandError::NotFound(
+            "Recordings aren't available.".into(),
+        ));
+    };
+    recs.frame_view(&conversation_id, &recording, n)
+        .await
+        .map_err(|e| match e {
+            RecordingError::Unknown(m) | RecordingError::Bad(m) => CommandError::NotFound(m),
+            RecordingError::Deleted(_) => CommandError::NotFound(e.to_string()),
+            RecordingError::Io(m) => CommandError::Internal(m),
+        })
 }

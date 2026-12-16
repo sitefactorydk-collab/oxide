@@ -38,6 +38,7 @@ pub mod memory;
 mod permissions;
 pub mod plugins;
 pub mod preview;
+pub mod recordings;
 mod registry;
 pub mod reports;
 pub mod sampling;

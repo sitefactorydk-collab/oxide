@@ -14,7 +14,7 @@ use futures_util::StreamExt;
 use futures_util::future::join_all;
 use oxide_core::RUN_PYTHON;
 use oxide_core::browser::{BROWSER_SWITCH, browser_tool_reads_only};
-use oxide_core::chrome::{CHROME_SWITCH, chrome_tool_reads_only};
+use oxide_core::chrome::{CHROME_FRAMES, CHROME_PLAY, CHROME_SWITCH, chrome_tool_reads_only};
 use oxide_core::computer::{
     COMPUTER_APP_GRANT, COMPUTER_SESSION_GRANT, COMPUTER_SWITCH, COMPUTER_TOOL, ComputerAction,
     ComputerApp, ComputerApproval, ComputerApprovalKind, HALT_TEXT, PANIC_SHORTCUT_LABEL,
@@ -40,7 +40,7 @@ use oxide_llm::{
     complete_text,
 };
 use oxide_store::{NewReply, NewToolUsage, Store, new_id, now_ms};
-use serde_json::Value;
+use serde_json::{Value, json};
 use tokio::sync::{broadcast, oneshot, watch};
 
 use crate::AgentError;
@@ -691,6 +691,13 @@ impl ChatService {
         self.stop(conversation_id);
         // Its local previews stop being served (Phase 38).
         self.tools.previews().forget_chat(conversation_id);
+        // Its playtest recordings go too (Phase 46g).
+        if let Some(recs) = self.tools.recordings().cloned()
+            && let Ok(rt) = tokio::runtime::Handle::try_current()
+        {
+            let id = conversation_id.to_owned();
+            rt.spawn(async move { recs.forget_chat(&id).await });
+        }
         lock(&self.pending_notes).remove(conversation_id);
         lock(&self.approvals).retain(|_, p| p.request.conversation_id != conversation_id);
         // Its Python working folder goes too.
@@ -1522,16 +1529,22 @@ impl ChatService {
                     .unwrap_or_else(|| conversation.model.clone());
                 browser_llm = self.browser_llm(&model_id).await;
             }
-            // The user's Chrome: only while a paired Chrome is connected.
-            if settings.chrome.enabled
-                && chat_tools.allows_builtin(CHROME_SWITCH)
-                && self
+            // The user's Chrome: only while a paired Chrome is connected. Its recordings
+            // (Phase 46g) can be looked at without it, once the chat has one.
+            if settings.chrome.enabled && chat_tools.allows_builtin(CHROME_SWITCH) {
+                let connected = self
                     .tools
                     .chrome()
-                    .is_some_and(oxide_bridge::Bridge::connected)
-            {
-                own.extend(chrome_tools::chrome_entries());
-                chrome_on = true;
+                    .is_some_and(oxide_bridge::Bridge::connected);
+                if connected {
+                    own.extend(chrome_tools::chrome_entries());
+                    chrome_on = true;
+                }
+                if let Some(recs) = self.tools.recordings()
+                    && (connected || recs.has_any(&conversation.id).await)
+                {
+                    own.push(chrome_tools::frames_entry());
+                }
             }
             // The user's screen, mouse and keyboard: only for models that see images.
             if settings.computer.enabled
@@ -1750,7 +1763,7 @@ impl ChatService {
     /// Adds or removes Chrome's tools and its prompt paragraph when Chrome joined or left since
     /// the last step (Phase 43): a reply started a second before the extension reconnected
     /// used to have no Chrome tools for its whole length.
-    fn follow_chrome(&self, setup: &mut Setup) {
+    fn follow_chrome(&self, cid: &str, setup: &mut Setup) {
         if !setup.chrome_allowed {
             return;
         }
@@ -1766,11 +1779,23 @@ impl ChatService {
                 .tool_set
                 .entries
                 .extend(chrome_tools::chrome_entries());
+            let frames = chrome_tools::frames_entry();
+            if self.tools.recordings().is_some()
+                && !setup
+                    .tool_set
+                    .entries
+                    .iter()
+                    .any(|e| e.api_name == frames.api_name)
+            {
+                setup.tool_set.entries.push(frames);
+            }
         } else {
-            setup
-                .tool_set
-                .entries
-                .retain(|e| !matches!(e.kind, ToolKind::Chrome { .. }));
+            // The chat's recordings stay readable without Chrome (Phase 46g).
+            let keep_frames = self.tools.recordings().is_some_and(|r| r.has_any_now(cid));
+            setup.tool_set.entries.retain(|e| {
+                !matches!(&e.kind, ToolKind::Chrome { tool }
+                    if tool != CHROME_FRAMES || !keep_frames)
+            });
         }
         if let Some(alt) = setup.alt_system.as_mut() {
             std::mem::swap(&mut setup.system, alt);
@@ -1890,7 +1915,7 @@ impl ChatService {
         let mut last_step: Option<(Instant, u32, u32, Vec<String>)> = None;
         loop {
             let preparing = Instant::now();
-            self.follow_chrome(&mut setup);
+            self.follow_chrome(cid, &mut setup);
             let mut request = ChatRequest::new(setup.model.clone(), Vec::new());
             request.system = Some(setup.system.clone());
             request.system_context = setup.system_context.clone();
@@ -4058,11 +4083,175 @@ impl ChatService {
 
     /// Calls one of the Chrome extension's tools in the chat's session.
     async fn run_chrome_tool(&self, cid: &str, tool: &str, input: &Value) -> ToolOutput {
+        // Recordings are read from disk, with or without Chrome (Phase 46g).
+        if tool == CHROME_FRAMES {
+            return self.run_frames(cid, input).await;
+        }
         let Some(c) = self.tools.chrome() else {
             return ToolOutput::error("Chrome isn't available in this build.");
         };
+        let recording = input
+            .get("record")
+            .is_some_and(|r| !r.is_null() && r != &Value::Bool(false));
+        if tool == CHROME_PLAY
+            && recording
+            && let Some(recs) = self.tools.recordings()
+        {
+            return self.run_recorded_play(c, recs, cid, input).await;
+        }
         match c.call(cid, tool, input.clone()).await {
             Ok(r) => self.tools.mcp_output(r).await,
+            Err(e) => ToolOutput::error(e.to_string()),
+        }
+    }
+
+    /// `chrome__play` with `record` (Phase 46g): the extension sends the frames as it takes
+    /// them, and they are written to disk while the call runs; the result gets the recording's
+    /// facts and busiest moments after the extension's own text.
+    async fn run_recorded_play(
+        &self,
+        c: &oxide_bridge::Bridge,
+        recs: &crate::recordings::Recordings,
+        cid: &str,
+        input: &Value,
+    ) -> ToolOutput {
+        use crate::recordings::{Done, Reading, Recordings};
+        let id = Recordings::new_id();
+        let mut input = input.clone();
+        // `record` may come as JSON text or `true`; Oxide adds its id.
+        let mut record = match input.get("record") {
+            Some(Value::String(t)) => serde_json::from_str::<Value>(t).unwrap_or(json!({})),
+            Some(Value::Object(o)) => Value::Object(o.clone()),
+            _ => json!({}),
+        };
+        if !record.is_object() {
+            record = json!({});
+        }
+        record["id"] = json!(id);
+        input["record"] = record;
+        let watch: Vec<String> = match input.get("watch") {
+            Some(Value::Array(a)) => a
+                .iter()
+                .filter_map(|v| v.as_str().map(str::to_owned))
+                .collect(),
+            Some(Value::String(w)) => {
+                serde_json::from_str::<Vec<String>>(w).unwrap_or_else(|_| vec![w.clone()])
+            }
+            _ => Vec::new(),
+        };
+        let mut writer = match recs.writer(cid, &id).await {
+            Ok(w) => w,
+            Err(e) => return ToolOutput::error(e.to_string()),
+        };
+        let mut feed = c.recording_feed(&id);
+        let mut done: Option<Done> = None;
+        let mut bad_frames = 0usize;
+        async fn take(
+            msg: Value,
+            writer: &mut crate::recordings::RecordingWriter,
+            done: &mut Option<Done>,
+            bad: &mut usize,
+        ) {
+            if let Some(frames) = msg.get("frames").and_then(Value::as_array) {
+                for f in frames {
+                    let n = f.get("n").and_then(Value::as_u64).unwrap_or(0);
+                    let t = f.get("t").and_then(Value::as_f64).unwrap_or(0.0);
+                    let data = f.get("data").and_then(Value::as_str).unwrap_or("");
+                    let values: Vec<Reading> = f
+                        .get("values")
+                        .and_then(|v| serde_json::from_value(v.clone()).ok())
+                        .unwrap_or_default();
+                    let n = u32::try_from(n).unwrap_or(u32::MAX);
+                    let t = t.max(0.0).round() as u32;
+                    if let Err(e) = writer.add_frame(n, t, data, values).await {
+                        *bad += 1;
+                        tracing::warn!("recording {}: {e}", writer.id());
+                    }
+                }
+            }
+            if let Some(d) = msg.get("done") {
+                *done = serde_json::from_value(d.clone()).ok();
+            }
+        }
+        let call = c.call_within(cid, CHROME_PLAY, input, oxide_bridge::RECORD_CALL_TIMEOUT);
+        tokio::pin!(call);
+        let result = loop {
+            tokio::select! {
+                r = &mut call => break r,
+                Some(msg) = feed.next() => {
+                    take(msg, &mut writer, &mut done, &mut bad_frames).await;
+                }
+            }
+        };
+        // What came before the answer is already in the feed.
+        feed.close();
+        while let Some(msg) = feed.next().await {
+            take(msg, &mut writer, &mut done, &mut bad_frames).await;
+        }
+        let frames = writer.frame_count();
+        let index = match writer.finish(done, watch).await {
+            Ok(i) => Some(i),
+            Err(e) => {
+                tracing::warn!("recording {id} couldn't be saved: {e}");
+                None
+            }
+        };
+        if bad_frames > 0 {
+            tracing::warn!("recording {id}: {bad_frames} frames couldn't be saved");
+        }
+        let gone = recs.enforce_cap().await;
+        if !gone.is_empty() {
+            tracing::info!(
+                "recordings deleted to stay under the cap: {}",
+                gone.join(", ")
+            );
+        }
+        let summary = index.as_ref().map(crate::recordings::play_summary);
+        let mut out = match result {
+            Ok(r) => self.tools.mcp_output(r).await,
+            Err(e) => ToolOutput::error(e.to_string()),
+        };
+        match summary {
+            Some(text) if frames > 0 || !out.is_error => {
+                // After the extension's text, before any pictures.
+                let at = out
+                    .content
+                    .iter()
+                    .position(|b| !matches!(b, ContentBlock::Text { .. }))
+                    .unwrap_or(out.content.len());
+                out.content.insert(at, ContentBlock::text(text));
+            }
+            _ => {}
+        }
+        out
+    }
+
+    /// `chrome__frames` (Phase 46g): frames of a recording, from disk.
+    async fn run_frames(&self, cid: &str, input: &Value) -> ToolOutput {
+        let Some(recs) = self.tools.recordings() else {
+            return ToolOutput::error("Recordings aren't available in this build.");
+        };
+        match crate::recordings::frames(recs, cid, input).await {
+            Ok(out) => {
+                let b64 = base64::engine::general_purpose::STANDARD;
+                let mut content = vec![oxide_core::McpContent::Text { text: out.text }];
+                content.extend(
+                    out.images
+                        .into_iter()
+                        .map(|j| oxide_core::McpContent::Image {
+                            data: base64::Engine::encode(&b64, j),
+                            mime_type: "image/jpeg".into(),
+                        }),
+                );
+                self.tools
+                    .mcp_output(oxide_core::McpToolResult {
+                        content,
+                        structured: None,
+                        is_error: false,
+                        duration_ms: 0,
+                    })
+                    .await
+            }
             Err(e) => ToolOutput::error(e.to_string()),
         }
     }
@@ -8320,7 +8509,11 @@ pub(crate) mod tests {
             .await;
             assert!(bridge.connected());
         }
-        let tools = Tools::new(None, secrets, None).with_chrome(bridge.clone());
+        let tools = Tools::new(None, secrets, None)
+            .with_chrome(bridge.clone())
+            .with_recordings(crate::recordings::Recordings::new(
+                tmp.path().join("recordings"),
+            ));
         let service = ChatService::new(store.clone(), registry, sink.clone(), tools);
         let (chat, first) = store
             .start_conversation(StartConversation {
@@ -8462,6 +8655,146 @@ pub(crate) mod tests {
             let system = reqs[0].system.clone().unwrap_or_default();
             assert_eq!(system.contains("chrome__"), offered);
         }
+    }
+
+    /// A small JPEG with a white box at `x` (recorded frames in tests).
+    fn box_jpeg(x: u32) -> String {
+        let mut img = image::RgbImage::from_pixel(160, 90, image::Rgb([10, 10, 10]));
+        for dy in 40..50 {
+            for dx in x..x + 10 {
+                img.put_pixel(dx, dy, image::Rgb([255, 255, 255]));
+            }
+        }
+        let mut out = std::io::Cursor::new(Vec::new());
+        image::DynamicImage::ImageRgb8(img)
+            .write_to(&mut out, image::ImageFormat::Jpeg)
+            .expect("encodes");
+        base64::Engine::encode(&base64::engine::general_purpose::STANDARD, out.into_inner())
+    }
+
+    /// Phase 46g: a recorded playtest writes its frames as they come, the result gets the
+    /// recording's facts, and chrome__frames serves them, also after Chrome went away.
+    #[tokio::test]
+    async fn a_recorded_playtest_is_saved_and_its_frames_served_without_chrome() {
+        let mut steps = call(
+            "c1",
+            "chrome__play",
+            r#"{"steps":[{"wait":100}],"watch":["box.x"],"record":{"fps":20}}"#,
+        );
+        steps.extend(call(
+            "c2",
+            "chrome__frames",
+            r#"{"from_ms":50,"to_ms":100}"#,
+        ));
+        let (f, bridge, _calls, tmp) = fixture_chrome(
+            vec![
+                turn(steps, StopReason::ToolUse),
+                turn(vec![text("The box moved.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            false,
+        )
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.chrome.enabled = true;
+        settings.chrome.ask = false;
+        f.store
+            .save_app_settings(settings.clone())
+            .await
+            .expect("saves");
+        let seen_id: Arc<Mutex<String>> = Arc::default();
+        let seen = seen_id.clone();
+        oxide_bridge::testing::fake_extension_with_notes(&bridge, move |_, tool, args| {
+            assert_eq!(tool, "play");
+            let id = args["record"]["id"]
+                .as_str()
+                .expect("Oxide adds the id")
+                .to_owned();
+            assert_eq!(args["record"]["fps"], serde_json::json!(20));
+            *lock(&seen) = id.clone();
+            let frame = |n: u32, x: u32| {
+                serde_json::json!({"n": n, "t": (n - 1) * 50, "data": box_jpeg(x),
+                    "values": [{"v": x}]})
+            };
+            let notes = vec![
+                (
+                    "record_frame".to_owned(),
+                    serde_json::json!({"recording": id, "frames": [frame(1, 10), frame(2, 10)]}),
+                ),
+                (
+                    "record_frame".to_owned(),
+                    serde_json::json!({"recording": id, "frames": [frame(3, 120)]}),
+                ),
+                (
+                    "record_frame".to_owned(),
+                    serde_json::json!({"recording": id, "done": {
+                        "clock": "stepped", "fpsAsked": 20, "fps": 20, "longestGap": 50,
+                        "frames": 3, "lengthMs": 100, "page": {"w": 320, "h": 180}, "dpr": 1,
+                        "watch": ["box.x"], "notes": []
+                    }}),
+                ),
+            ];
+            (notes, oxide_bridge::testing::text_result("Played 1 step."))
+        })
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        let id = lock(&seen_id).clone();
+        let (r, bad) = result_of(&m, "c1");
+        assert!(!bad, "{r}");
+        assert!(r.starts_with("Played 1 step."), "{r}");
+        assert!(
+            r.contains(&format!(
+                "Recording {id}: 3 frames, stepped clock, 20 fps, 0.10 s long. Viewport 320×180 \
+                 page pixels; frames are 160×90 recording pixels."
+            )),
+            "{r}"
+        );
+        assert!(
+            r.contains("Busiest moments:") && r.contains("(frames 2–3)"),
+            "{r}"
+        );
+        let dir = tmp.path().join("recordings").join(&f.chat.id).join(&id);
+        assert!(dir.join("00003.jpg").exists() && dir.join("index.json").exists());
+        let (r, bad) = result_of(&m, "c2");
+        assert!(!bad, "{r}");
+        assert!(
+            r.contains(&format!("Recording {id} (stepped clock, 3 frames")),
+            "{r}"
+        );
+        assert!(r.contains("frame 3 at 0.10 s · box.x = 120"), "{r}");
+
+        // Chrome goes away: the frames tool stays, the extension's tools go.
+        settings.chrome.enabled = false;
+        bridge.configure(&settings.chrome).await;
+        assert!(bridge.wait_disconnected().await);
+        settings.chrome.enabled = true;
+        f.store.save_app_settings(settings).await.expect("saves");
+        let setup = f
+            .service
+            .setup(&f.chat, &mut String::new())
+            .await
+            .expect("setup");
+        assert!(setup.tool_set.find("chrome__frames").is_some());
+        assert!(setup.tool_set.find("chrome__play").is_none());
+        let out = f
+            .service
+            .run_chrome_tool(&f.chat.id, "frames", &serde_json::json!({"frames": [1]}))
+            .await;
+        assert!(!out.is_error, "{out:?}");
+        // The chat's recordings go with it.
+        f.service.forget(&f.chat.id);
+        for _ in 0..50 {
+            if !dir.exists() {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+        }
+        assert!(!dir.exists());
     }
 
     #[tokio::test]

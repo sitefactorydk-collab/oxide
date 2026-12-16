@@ -373,6 +373,55 @@ async fn tools_are_called_and_answered() {
 }
 
 #[tokio::test]
+async fn record_frame_messages_reach_their_recording_while_the_call_runs() {
+    let f = fixture().await;
+    let (c, _, _) = paired(&f).await;
+    let ext = tokio::spawn(c.serve_tools_with_notes(|_, _, args| {
+        let rec = args["record"]["id"].as_str().unwrap_or("").to_owned();
+        let notes = vec![
+            (
+                "record_frame".to_owned(),
+                json!({"recording": rec, "frames": [{"n": 1, "t": 0, "data": "aGk=", "values": []}]}),
+            ),
+            // Another recording's frames don't mix in.
+            (
+                "record_frame".to_owned(),
+                json!({"recording": "other", "frames": [{"n": 9}]}),
+            ),
+            (
+                "record_frame".to_owned(),
+                json!({"recording": rec, "done": {"frames": 1}}),
+            ),
+        ];
+        (notes, text_result("played"))
+    }));
+    let mut feed = f.bridge.recording_feed("r1");
+    let r = f
+        .bridge
+        .call_within(
+            "chat-1",
+            "play",
+            json!({"record": {"id": "r1"}}),
+            RECORD_CALL_TIMEOUT,
+        )
+        .await
+        .expect("answer");
+    assert!(!r.is_error);
+    // Everything sent before the answer is already here.
+    feed.close();
+    let first = feed.next().await.expect("frames");
+    assert_eq!(first["frames"][0]["n"], json!(1));
+    let done = feed.next().await.expect("done");
+    assert_eq!(done["done"]["frames"], json!(1));
+    assert!(feed.next().await.is_none());
+    assert!(lock(&f.bridge.inner.recordings).is_empty());
+    // A dropped feed takes no more messages.
+    drop(f.bridge.recording_feed("r2"));
+    assert!(lock(&f.bridge.inner.recordings).is_empty());
+    ext.abort();
+}
+
+#[tokio::test]
 async fn release_stop_and_errors_reach_both_sides() {
     let f = fixture().await;
     let (mut c, _, _) = paired(&f).await;

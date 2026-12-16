@@ -227,6 +227,10 @@ impl AppState {
         .with_sandboxes(sandboxes.clone())
         .with_browser(browser.clone())
         .with_chrome(chrome.clone())
+        // Playtest recordings (Phase 46g): deleted with their chat, 1 GB in all.
+        .with_recordings(oxide_agent::recordings::Recordings::new(
+            data_dir.join("recordings"),
+        ))
         .with_generation(generation.clone())
         // Local previews (Phase 38) never serve Oxide's own data, config or logs.
         .with_previews(oxide_agent::preview::Previews::new(&[

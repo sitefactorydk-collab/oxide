@@ -344,6 +344,8 @@ pub struct Tools {
     sandboxes: Option<oxide_sandbox::Sandboxes>,
     browser: Option<oxide_pyenv::BrowserAgents>,
     chrome: Option<oxide_bridge::Bridge>,
+    /// Playtest recordings (Phase 46g), under `<data dir>/recordings`.
+    recordings: Option<crate::recordings::Recordings>,
     computer: Option<crate::computer::ComputerUse>,
     generation: Option<crate::generation::Generation>,
     builder: Option<crate::apps::builder::AppBuilder>,
@@ -366,6 +368,7 @@ impl Tools {
             sandboxes: None,
             browser: None,
             chrome: None,
+            recordings: None,
             computer: None,
             generation: None,
             builder: None,
@@ -453,6 +456,16 @@ impl Tools {
 
     pub fn chrome(&self) -> Option<&oxide_bridge::Bridge> {
         self.chrome.as_ref()
+    }
+
+    /// Where playtest recordings go (Phase 46g): `chrome__play`'s `record` and `chrome__frames`.
+    pub fn with_recordings(mut self, recordings: crate::recordings::Recordings) -> Self {
+        self.recordings = Some(recordings);
+        self
+    }
+
+    pub fn recordings(&self) -> Option<&crate::recordings::Recordings> {
+        self.recordings.as_ref()
     }
 
     /// Gives models the `computer` tool (when Settings → Capabilities → Computer use is on).

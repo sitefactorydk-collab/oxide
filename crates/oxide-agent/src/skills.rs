@@ -1902,6 +1902,10 @@ mod tests {
         // Phase 46f: close-ups with frames.around.
         assert!(body.contains("\"around\": \"game.debug.screen(x, z)\""));
         assert!(body.contains("Don't move the game's camera"));
+        // Phase 46g: record once, then chrome__frames.
+        assert!(body.contains("\"record\": {\"fps\": 30}"));
+        assert!(body.contains("chrome__frames"));
+        assert!(body.contains("Don't replay the same scene just to re-time frames"));
     }
 
     /// The game-assets sample has valid front matter and names the tools it uses.

@@ -8,9 +8,10 @@
 //!   connection. Tokens are 256 random bits kept in the keychain and bound to the extension's
 //!   id.
 //! - Messages are JSON-RPC 2.0. Oxide sends `tools/call` and `session/release`; the extension
-//!   sends `ping` (its heartbeat, which also keeps its service worker awake) and
-//!   `session/stopped` (the user pressed Stop in a tab). Oxide pings every 20 seconds and
-//!   drops a connection silent for 60.
+//!   sends `ping` (its heartbeat, which also keeps its service worker awake),
+//!   `session/stopped` (the user pressed Stop in a tab) and `record_frame` (a few frames of a
+//!   playtest recording, or its closing facts, while the `play` call runs: Phase 46g). Oxide
+//!   pings every 20 seconds and drops a connection silent for 60.
 //!
 //! The protocol is described for the extension's side in `extension/README.md`.
 
@@ -66,6 +67,9 @@ pub const IDLE_TIMEOUT: Duration = if cfg!(test) {
 };
 /// The longest one tool call may take (the extension may wait for the user to allow a site).
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(180);
+/// The longest a recorded `play` call may take: a stepped recording takes its frames one at a
+/// time, so up to 600 frames can take minutes of real time (Phase 46g).
+pub const RECORD_CALL_TIMEOUT: Duration = Duration::from_secs(420);
 /// How long a pairing code is valid.
 pub const PAIRING_TTL: Duration = Duration::from_secs(5 * 60);
 /// Wrong codes before a pairing code is withdrawn.
@@ -107,8 +111,8 @@ pub enum BridgeError {
     NotConnected,
     #[error("Chrome disconnected before the action finished.")]
     Disconnected,
-    #[error("Chrome didn't answer within {} seconds.", CALL_TIMEOUT.as_secs())]
-    Timeout,
+    #[error("Chrome didn't answer within {0} seconds.")]
+    Timeout(u64),
     #[error("The Chrome extension refused the call: {0}")]
     Remote(String),
     #[error("The Chrome extension sent an answer Oxide couldn't read: {0}")]
@@ -270,6 +274,37 @@ struct Inner {
     sink: Arc<dyn BridgeSink>,
     state: Mutex<State>,
     next_id: AtomicU64,
+    /// Where each recording's `record_frame` messages go (Phase 46g), by recording id.
+    recordings: Mutex<HashMap<String, mpsc::UnboundedSender<Value>>>,
+}
+
+/// The `record_frame` messages of one recording, as they arrive (Phase 46g). Messages for the
+/// recording stop coming here once this is dropped or [`RecordingFeed::close`]d; the ones that
+/// came before can still be read.
+pub struct RecordingFeed {
+    id: String,
+    inner: Arc<Inner>,
+    rx: mpsc::UnboundedReceiver<Value>,
+}
+
+impl RecordingFeed {
+    /// The next message's params (`{recording, frames: [...]}` or `{recording, done: {...}}`),
+    /// or `None` once the feed is closed and empty.
+    pub async fn next(&mut self) -> Option<Value> {
+        self.rx.recv().await
+    }
+
+    /// Stops taking new messages; the ones already here can still be read.
+    pub fn close(&mut self) {
+        lock(&self.inner.recordings).remove(&self.id);
+        self.rx.close();
+    }
+}
+
+impl Drop for RecordingFeed {
+    fn drop(&mut self) {
+        lock(&self.inner.recordings).remove(&self.id);
+    }
 }
 
 /// The bridge. Cheap to clone.
@@ -305,7 +340,20 @@ impl Bridge {
                     ..State::default()
                 }),
                 next_id: AtomicU64::new(1),
+                recordings: Mutex::new(HashMap::new()),
             }),
+        }
+    }
+
+    /// Starts taking the `record_frame` messages of recording `id` (Phase 46g). Call it before
+    /// the `play` call that records, and read the feed while the call runs.
+    pub fn recording_feed(&self, id: &str) -> RecordingFeed {
+        let (tx, rx) = mpsc::unbounded_channel();
+        lock(&self.inner.recordings).insert(id.to_owned(), tx);
+        RecordingFeed {
+            id: id.to_owned(),
+            inner: self.inner.clone(),
+            rx,
         }
     }
 
@@ -448,6 +496,18 @@ impl Bridge {
         tool: &str,
         arguments: Value,
     ) -> Result<McpToolResult, BridgeError> {
+        self.call_within(session, tool, arguments, CALL_TIMEOUT)
+            .await
+    }
+
+    /// [`Bridge::call`] with its own time limit (a recorded `play` takes longer).
+    pub async fn call_within(
+        &self,
+        session: &str,
+        tool: &str,
+        arguments: Value,
+        limit: Duration,
+    ) -> Result<McpToolResult, BridgeError> {
         let tx = lock(&self.inner.state)
             .conns
             .last()
@@ -470,8 +530,8 @@ impl Bridge {
         tx.send(Outgoing::Call { id, message, reply })
             .await
             .map_err(|_| BridgeError::Disconnected)?;
-        let value = match tokio::time::timeout(CALL_TIMEOUT, answer).await {
-            Err(_) => return Err(BridgeError::Timeout),
+        let value = match tokio::time::timeout(limit, answer).await {
+            Err(_) => return Err(BridgeError::Timeout(limit.as_secs())),
             Ok(Err(_)) => return Err(BridgeError::Disconnected),
             Ok(Ok(Err(e))) => return Err(BridgeError::Remote(e)),
             Ok(Ok(Ok(v))) => v,
@@ -1042,6 +1102,16 @@ fn handle_text(
         return match (method, id) {
             ("ping", Some(id)) => Some(response(&id, json!("pong"))),
             ("ping", None) => None,
+            ("record_frame", id) => {
+                // Frames for a recording nobody waits for any more are dropped.
+                if let Some(rec) = params.get("recording").and_then(Value::as_str) {
+                    let tx = lock(&inner.recordings).get(rec).cloned();
+                    if let Some(tx) = tx {
+                        let _ = tx.send(params.clone());
+                    }
+                }
+                id.map(|id| response(&id, Value::Null))
+            }
             ("session/stopped", id) => {
                 if let Some(s) = params.get("session").and_then(Value::as_str) {
                     let mut st = lock(&inner.state);

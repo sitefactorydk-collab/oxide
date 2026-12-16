@@ -1012,7 +1012,13 @@ async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
       await chrome.windows.update(tab.windowId, { focused: true }).catch(() => undefined);
       await page(id, "banner", { on: false });
       try {
-        return await play(id, a, { stopped: () => s.stopped });
+        return await play(id, a, {
+          stopped: () => s.stopped,
+          // Recorded frames go to Oxide as they are taken (Phase 46g).
+          sendFrames: (params) => {
+            if (ws) send(ws, { jsonrpc: "2.0", method: "record_frame", params });
+          },
+        });
       } finally {
         if (!s.stopped) await page(id, "banner", { on: true }).catch(() => undefined);
       }

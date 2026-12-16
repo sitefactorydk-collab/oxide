@@ -164,6 +164,63 @@ impl TestClient {
     }
 }
 
+impl TestClient {
+    /// Like [`TestClient::serve_tools`], but `handler` also returns notifications (method,
+    /// params) to send before the answer, as the extension sends `record_frame` while a
+    /// recorded `play` runs (Phase 46g).
+    pub async fn serve_tools_with_notes<F>(mut self, handler: F)
+    where
+        F: Fn(&str, &str, &Value) -> (Vec<(String, Value)>, Value) + Send + Sync,
+    {
+        while let Ok(v) = self.recv().await {
+            if v.get("method") == Some(&json!("tools/call")) {
+                let p = &v["params"];
+                let (notes, result) = handler(
+                    p["session"].as_str().unwrap_or(""),
+                    p["name"].as_str().unwrap_or(""),
+                    &p["arguments"],
+                );
+                for (method, params) in notes {
+                    self.send(&json!({"jsonrpc": "2.0", "method": method, "params": params}))
+                        .await;
+                }
+                if result.is_null() {
+                    // No answer: the stand-in "goes away" mid-call.
+                    return;
+                }
+                self.send(&json!({"jsonrpc": "2.0", "id": v["id"], "result": result}))
+                    .await;
+            }
+        }
+    }
+}
+
+/// [`fake_extension`] whose handler also returns notifications to send before each answer
+/// (and `Value::Null` as the answer to drop the connection instead).
+pub async fn fake_extension_with_notes<F>(
+    bridge: &crate::Bridge,
+    handler: F,
+) -> tokio::task::JoinHandle<()>
+where
+    F: Fn(&str, &str, &Value) -> (Vec<(String, Value)>, Value) + Send + Sync + 'static,
+{
+    let port = bridge.port().expect("the bridge is listening");
+    let code = bridge.start_pairing().code;
+    let mut c = TestClient::connect(port, Some(TEST_ORIGIN))
+        .await
+        .expect("connects");
+    c.pair(&code).await.expect("pairs");
+    let handler = Arc::new(handler);
+    let task = tokio::spawn(async move {
+        c.serve_tools_with_notes(move |s, t, a| handler(s, t, a))
+            .await
+    });
+    bridge
+        .wait_connected(std::time::Duration::from_secs(5))
+        .await;
+    task
+}
+
 /// Pairs a stand-in extension with `bridge` and answers tool calls with `handler` in the
 /// background. Returns once it is connected.
 pub async fn fake_extension<F>(bridge: &crate::Bridge, handler: F) -> tokio::task::JoinHandle<()>

@@ -48,6 +48,7 @@ import { openExternal } from "@/lib/links";
 import { formatDuration } from "@/lib/time";
 import { AutoMarkBadge } from "@/features/permissions/AutoMarkBadge";
 import { EditDiff } from "./EditDiff";
+import { RecordingPlayer } from "./RecordingPlayer";
 import { fileEditsOf } from "./editBlocks";
 import { useAnswerApproval } from "./queries";
 import { useAutoMark, useOpenToolCheck } from "./useAutoMark";
@@ -57,6 +58,7 @@ import {
   prettyJson,
   pythonCode,
   previewUrl,
+  recordingOf,
   sandboxCommand,
   savedSkillFolder,
   toolKind,
@@ -513,6 +515,7 @@ function ToolLine({ call }: { call: ToolCallView }) {
       )}
       {!open && toolKind(call) === "browser" && <BrowserView call={call} />}
       {!open && toolKind(call) === "computer" && <ComputerShot call={call} />}
+      {!open && <RecordingOf call={call} />}
       {call.server === null &&
         call.tool === "save_skill" &&
         call.status === "done" &&
@@ -557,8 +560,17 @@ export function CallDetails({ call }: { call: ToolCallView }) {
           <ToolResultView content={call.result} isError={call.isError} />
         </>
       )}
+      <RecordingOf call={call} />
     </div>
   );
+}
+
+/** The player over a recorded playtest's frames (Phase 46g), for calls that recorded. */
+function RecordingOf({ call }: { call: ToolCallView }) {
+  const { id: conversationId = "" } = useParams();
+  const recording = recordingOf(call);
+  if (!recording || !conversationId) return null;
+  return <RecordingPlayer conversationId={conversationId} recording={recording} />;
 }
 
 function AutoMarkOf({ call }: { call: ToolCallView }) {

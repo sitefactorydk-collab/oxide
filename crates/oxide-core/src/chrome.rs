@@ -34,6 +34,25 @@ pub const CHROME_GET_CONSOLE: &str = "get_console";
 /// Real keyboard and mouse input with timed frames, on local pages only (Phase 39).
 pub const CHROME_PLAY: &str = "play";
 
+/// Looks at a playtest recording's frames (Phase 46g). Oxide serves it from disk, so it isn't
+/// one of the extension's tools and works with Chrome closed.
+pub const CHROME_FRAMES: &str = "frames";
+
+/// One frame of a playtest recording, for the transcript's player (`recording_frame`).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct RecordingFrame {
+    pub n: u32,
+    /// Frames in the recording.
+    pub count: u32,
+    pub t_ms: u32,
+    /// "stepped" or "live".
+    pub clock: String,
+    /// "expression = value" for each watched value at this frame.
+    pub values: Vec<String>,
+    pub data_url: String,
+}
+
 /// The extension's tools, in the order models get them.
 pub const CHROME_TOOLS: [&str; 15] = [
     CHROME_TABS_LIST,
@@ -66,6 +85,7 @@ pub fn chrome_tool_reads_only(tool: &str) -> bool {
             | CHROME_SCROLL
             | CHROME_SCREENSHOT
             | CHROME_GET_CONSOLE
+            | CHROME_FRAMES
     )
 }
 

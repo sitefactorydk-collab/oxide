@@ -197,6 +197,7 @@
     "allow-chrome-cancel-pairing",
     "allow-chrome-forget",
     "allow-chrome-open-extension-folder",
+    "allow-recording-frame",
     "allow-benchmark-start",
     "allow-benchmark-stop",
     "allow-benchmark-current",
