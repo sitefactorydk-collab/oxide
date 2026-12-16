@@ -498,6 +498,7 @@ fn build_chat(writes: &[(String, String)], extra: &[Extra<'_>], fin: &str) -> Ru
                 output_tokens: 6000,
                 cache_read_tokens: 50000,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
             feedback: None,
         },

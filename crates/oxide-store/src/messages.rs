@@ -361,6 +361,7 @@ mod tests {
                 output_tokens: 3,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
         })
         .await

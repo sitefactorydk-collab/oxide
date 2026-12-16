@@ -1009,6 +1009,7 @@ mod tests {
             output_tokens: 2_500,
             cache_read_tokens: 8_000,
             cache_write_tokens: 0,
+            ..Default::default()
         };
         let got: std::collections::HashMap<_, _> = st
             .summary(t0 + Duration::from_secs(150))

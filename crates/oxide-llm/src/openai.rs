@@ -681,6 +681,7 @@ impl Decoder for OpenAiDecoder {
                 output_tokens: n("/completion_tokens"),
                 cache_read_tokens: n("/prompt_tokens_details/cached_tokens"),
                 cache_write_tokens: 0,
+                ..Default::default()
             })));
         }
         let Some(choice) = v
@@ -843,7 +844,8 @@ mod tests {
                     input_tokens: 11,
                     output_tokens: 7,
                     cache_read_tokens: 2,
-                    cache_write_tokens: 0
+                    cache_write_tokens: 0,
+                    ..Default::default()
                 }),
                 ChatEvent::ToolUseEnd {
                     id: "call_a".into()

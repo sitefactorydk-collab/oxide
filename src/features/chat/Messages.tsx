@@ -18,6 +18,7 @@ import { MessageAttachments } from "@/features/attachments/MessageAttachments";
 import { CompactionDivider } from "@/features/context/CompactionDivider";
 import { useModelLabel } from "@/features/models/queries";
 import { cn } from "@/lib/cn";
+import { formatDuration } from "@/lib/time";
 import { useCopy } from "@/lib/useCopy";
 import { ToolCallBlock } from "@/features/tools/ToolCallBlock";
 import { ToolGroup } from "@/features/tools/ToolGroup";
@@ -100,6 +101,15 @@ function usageText(usage: Usage, modelLabel: string | null): string {
   ];
   if (usage.cacheReadTokens) parts.push(`${number.format(usage.cacheReadTokens)} read from cache`);
   if (usage.cacheWriteTokens) parts.push(`${number.format(usage.cacheWriteTokens)} cached`);
+  // How long the reply waited for the model (replies saved before Oxide timed it have 0).
+  if (usage.steps > 0) {
+    parts.push(
+      `${usage.steps} model step${usage.steps === 1 ? "" : "s"}, ` +
+        `${formatDuration(usage.modelMs)} waiting for the model ` +
+        `(${formatDuration(usage.firstTokenMs)} before the first words, ` +
+        `slowest step ${formatDuration(usage.slowestStepMs)})`,
+    );
+  }
   return (modelLabel ? `${modelLabel} · ` : "") + parts.join(" · ");
 }
 

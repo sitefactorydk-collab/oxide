@@ -7539,7 +7539,7 @@ error: string | null; checkedAt: number | null;
  */
 note: string | null }
 /**
- * Token counts for one reply.
+ * Token counts for one reply, and how long it waited for the model.
  */
 export type Usage = { inputTokens: number; outputTokens: number; 
 /**
@@ -7549,7 +7549,24 @@ cacheReadTokens: number;
 /**
  * Prompt tokens written to the provider's cache.
  */
-cacheWriteTokens: number }
+cacheWriteTokens: number; 
+/**
+ * Model requests in the reply (one per step; 0 in replies saved before Oxide counted).
+ */
+steps: number; 
+/**
+ * Time spent waiting for the model, all steps together (tools not included), in ms.
+ */
+modelMs: number; 
+/**
+ * Of that, the time until each step's first streamed event, summed: mostly the model
+ * reading the prompt (images included) before it writes anything.
+ */
+firstTokenMs: number; 
+/**
+ * The longest single step, in ms.
+ */
+slowestStepMs: number }
 export type UsageByModel = { providerId: string; 
 /**
  * The provider's model id.

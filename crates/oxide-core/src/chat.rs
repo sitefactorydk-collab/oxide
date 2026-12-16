@@ -81,7 +81,7 @@ impl StopReason {
     }
 }
 
-/// Token counts for one reply.
+/// Token counts for one reply, and how long it waited for the model.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Usage {
@@ -91,6 +91,15 @@ pub struct Usage {
     pub cache_read_tokens: u32,
     /// Prompt tokens written to the provider's cache.
     pub cache_write_tokens: u32,
+    /// Model requests in the reply (one per step; 0 in replies saved before Oxide counted).
+    pub steps: u32,
+    /// Time spent waiting for the model, all steps together (tools not included), in ms.
+    pub model_ms: u32,
+    /// Of that, the time until each step's first streamed event, summed: mostly the model
+    /// reading the prompt (images included) before it writes anything.
+    pub first_token_ms: u32,
+    /// The longest single step, in ms.
+    pub slowest_step_ms: u32,
 }
 
 impl Usage {
@@ -106,6 +115,10 @@ impl Usage {
         pick(&mut self.output_tokens, other.output_tokens);
         pick(&mut self.cache_read_tokens, other.cache_read_tokens);
         pick(&mut self.cache_write_tokens, other.cache_write_tokens);
+        pick(&mut self.steps, other.steps);
+        pick(&mut self.model_ms, other.model_ms);
+        pick(&mut self.first_token_ms, other.first_token_ms);
+        pick(&mut self.slowest_step_ms, other.slowest_step_ms);
     }
 }
 
@@ -340,7 +353,8 @@ mod tests {
                 input_tokens: 10,
                 output_tokens: 7,
                 cache_read_tokens: 4,
-                cache_write_tokens: 0
+                cache_write_tokens: 0,
+                ..Default::default()
             }
         );
     }

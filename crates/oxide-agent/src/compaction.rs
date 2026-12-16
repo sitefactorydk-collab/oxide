@@ -238,6 +238,63 @@ pub fn clear_results(messages: &mut [ChatMessage], turns: usize) -> u32 {
     cleared
 }
 
+/// Tool results that keep their images in a request: at least this many of the newest ones.
+/// Older results' images become a one-line note, so a long visual chat (playtest contact
+/// sheets, screenshots, frames) doesn't send every picture again on every step.
+pub const KEEP_RESULT_IMAGES: usize = 3;
+/// Older images go in groups of this many results, so the prompt's start (the part a
+/// provider caches) changes only every few new pictures, not on each one.
+pub const RESULT_IMAGE_DROP_BATCH: usize = 4;
+
+/// What stands in for a tool result's images once they're left out of the request.
+fn images_left_out(n: usize) -> String {
+    let what = if n == 1 {
+        "An image".to_owned()
+    } else {
+        format!("{n} images")
+    };
+    format!(
+        "[{what} from this call left out to keep the prompt small. Call the tool again (or open \
+         the file with read_file) to see it again.]"
+    )
+}
+
+/// Replaces the images in all but the newest tool results that have any (between `keep` and
+/// `keep + batch - 1` keep them) with a note. The user's own attachments are untouched.
+/// Returns how many results lost their images.
+pub fn drop_old_result_images(messages: &mut [ChatMessage], keep: usize, batch: usize) -> usize {
+    let has_image = |b: &ContentBlock| {
+        matches!(b, ContentBlock::ToolResult { content, .. }
+            if content.iter().any(|c| matches!(c, ContentBlock::Image { .. })))
+    };
+    let with_images = messages
+        .iter()
+        .flat_map(|m| m.content.iter())
+        .filter(|b| has_image(b))
+        .count();
+    let batch = batch.max(1);
+    let drop = with_images.saturating_sub(keep) / batch * batch;
+    let mut dropped = 0;
+    for b in messages.iter_mut().flat_map(|m| m.content.iter_mut()) {
+        if dropped == drop {
+            break;
+        }
+        if !has_image(b) {
+            continue;
+        }
+        if let ContentBlock::ToolResult { content, .. } = b {
+            let n = content
+                .iter()
+                .filter(|c| matches!(c, ContentBlock::Image { .. }))
+                .count();
+            content.retain(|c| !matches!(c, ContentBlock::Image { .. }));
+            content.push(ContentBlock::text(images_left_out(n)));
+            dropped += 1;
+        }
+    }
+    dropped
+}
+
 /// The calls whose results are cleared notes in `messages`: (call id, "tool detail").
 pub fn cleared_calls(messages: &[ChatMessage]) -> Vec<(String, String)> {
     let calls: std::collections::HashMap<&str, (&str, &str)> = messages
@@ -662,6 +719,82 @@ pub fn note_texts(blocks: &[ContentBlock]) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn image_result(id: &str, images: usize) -> ContentBlock {
+        let mut content = vec![ContentBlock::text(format!("result {id}"))];
+        for _ in 0..images {
+            content.push(ContentBlock::Image {
+                media_type: "image/png".into(),
+                source: MediaSource::Base64 { data: "AAA".into() },
+            });
+        }
+        ContentBlock::ToolResult {
+            tool_use_id: id.into(),
+            content,
+            is_error: false,
+            duration_ms: None,
+        }
+    }
+
+    fn images_in(m: &[ChatMessage]) -> Vec<usize> {
+        m.iter()
+            .flat_map(|m| m.content.iter())
+            .filter_map(|b| match b {
+                ContentBlock::ToolResult { content, .. } => Some(
+                    content
+                        .iter()
+                        .filter(|c| matches!(c, ContentBlock::Image { .. }))
+                        .count(),
+                ),
+                _ => None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn old_result_images_go_in_groups_and_attachments_stay() {
+        let attachment = ContentBlock::Image {
+            media_type: "image/jpeg".into(),
+            source: MediaSource::Base64 {
+                data: "USER".into(),
+            },
+        };
+        let build = |results: usize| {
+            let mut m = vec![ChatMessage {
+                role: Role::User,
+                content: vec![attachment.clone(), ContentBlock::text("look")],
+            }];
+            for i in 0..results {
+                m.push(ChatMessage {
+                    role: Role::User,
+                    content: vec![image_result(&format!("r{i}"), 2), image_result("t", 0)],
+                });
+            }
+            m
+        };
+        // Up to keep + batch - 1 results with images: nothing goes.
+        let mut m = build(6);
+        assert_eq!(drop_old_result_images(&mut m, 3, 4), 0);
+        // The 7th drops the oldest four at once; the next three drop nothing more.
+        for (results, dropped) in [(7, 4), (8, 4), (10, 4), (11, 8)] {
+            let mut m = build(results);
+            assert_eq!(drop_old_result_images(&mut m, 3, 4), dropped, "{results}");
+            let images = images_in(&m);
+            let with: Vec<usize> = images.iter().copied().filter(|n| *n > 0).collect();
+            assert_eq!(with.len(), results - dropped);
+            assert!(images[..dropped * 2].iter().all(|n| *n == 0));
+        }
+        let mut m = build(7);
+        drop_old_result_images(&mut m, 3, 4);
+        assert_eq!(m[0].content[0], attachment, "the user's attachment stays");
+        let ContentBlock::ToolResult { content, .. } = &m[1].content[0] else {
+            panic!("a result")
+        };
+        assert!(
+            matches!(&content[1], ContentBlock::Text { text } if text.starts_with("[2 images from this call left out"))
+        );
+        assert!(images_left_out(1).starts_with("[An image"));
+    }
 
     #[test]
     fn notes_are_kept_word_for_word_in_summaries() {

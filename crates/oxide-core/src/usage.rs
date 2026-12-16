@@ -221,6 +221,7 @@ mod tests {
                 output_tokens: o,
                 cache_read_tokens: 0,
                 cache_write_tokens: 0,
+                ..Default::default()
             }),
         }
     }

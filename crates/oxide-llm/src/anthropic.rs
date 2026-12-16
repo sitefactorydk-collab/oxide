@@ -595,6 +595,7 @@ fn usage_of(v: &Value) -> Usage {
         output_tokens: n("output_tokens"),
         cache_read_tokens: n("cache_read_input_tokens"),
         cache_write_tokens: n("cache_creation_input_tokens"),
+        ..Default::default()
     }
 }
 
@@ -889,7 +890,8 @@ mod tests {
                     input_tokens: 25,
                     output_tokens: 1,
                     cache_read_tokens: 3,
-                    cache_write_tokens: 0
+                    cache_write_tokens: 0,
+                    ..Default::default()
                 }),
                 ChatEvent::ThinkingDelta("Let me think".into()),
                 ChatEvent::ThinkingSignature("sig==".into()),
@@ -914,7 +916,8 @@ mod tests {
                     input_tokens: 25,
                     output_tokens: 42,
                     cache_read_tokens: 3,
-                    cache_write_tokens: 0
+                    cache_write_tokens: 0,
+                    ..Default::default()
                 }),
                 ChatEvent::Stop(StopReason::ToolUse),
             ]

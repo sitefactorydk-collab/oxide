@@ -984,7 +984,16 @@ function saveReply(
     model: r.model,
     createdAt: Date.now(),
     stopReason,
-    usage: { inputTokens: 10, outputTokens: 5, cacheReadTokens: 0, cacheWriteTokens: 0 },
+    usage: {
+      inputTokens: 10,
+      outputTokens: 5,
+      cacheReadTokens: 0,
+      cacheWriteTokens: 0,
+      steps: 2,
+      modelMs: 95_000,
+      firstTokenMs: 61_000,
+      slowestStepMs: 70_000,
+    },
     feedback: null,
   };
   state.messages.push(m);

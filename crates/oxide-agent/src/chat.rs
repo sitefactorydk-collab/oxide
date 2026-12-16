@@ -46,10 +46,11 @@ use tokio::sync::{broadcast, oneshot, watch};
 use crate::AgentError;
 use crate::artifacts::run_artifact;
 use crate::compaction::{
-    Budget, KEEP_RESULT_TURNS, KEEP_STEPS, SUMMARY_SYSTEM, anchor_before, chunks, clear_results,
-    cleared_calls, cleared_count, default_window, fit_output, history_for, messages_tokens,
-    note_texts, overhead_tokens, result_turns, summary_prompt, summary_text, text_tokens,
-    transcript, with_latest_request, with_notes,
+    Budget, KEEP_RESULT_IMAGES, KEEP_RESULT_TURNS, KEEP_STEPS, RESULT_IMAGE_DROP_BATCH,
+    SUMMARY_SYSTEM, anchor_before, chunks, clear_results, cleared_calls, cleared_count,
+    default_window, drop_old_result_images, fit_output, history_for, messages_tokens, note_texts,
+    overhead_tokens, result_turns, summary_prompt, summary_text, text_tokens, transcript,
+    with_latest_request, with_notes,
 };
 use crate::context::{PromptContext, SandboxPrompt, plan_request, request_messages, system_prompt};
 use crate::knowledge::{
@@ -1939,7 +1940,9 @@ impl ChatService {
             reply.begin_step();
             let outcome = self
                 .stream_step(cid, reply_id, &setup, request, reply, cancelled)
-                .await?;
+                .await;
+            reply.end_step_timing();
+            let outcome = outcome?;
             self.calibrate(cid, &setup, &mut ctx, reply.usage_step);
             if !matches!(outcome, Outcome::ContextFull { .. }) {
                 ctx.overflow_retried = false;
@@ -2172,6 +2175,7 @@ impl ChatService {
         let build = |ctx: &ContextState| {
             let mut m = request_messages(&ctx.history, &reply.blocks[ctx.reply_from..]);
             clear_results(&mut m, ctx.clear_turns);
+            drop_old_result_images(&mut m, KEEP_RESULT_IMAGES, RESULT_IMAGE_DROP_BATCH);
             m
         };
         let mut messages = build(ctx);
@@ -4555,6 +4559,28 @@ const PLAYTEST_TOOL: &str = "chrome__play";
 /// Every how many playtests in one reply the reminder comes (Phase 46c).
 const PLAYTEST_NUDGE_EVERY: usize = 25;
 
+/// After this many playtests in a row without a file change, and every as many after that, a
+/// reminder to try the fix (an Emberfall chat found the cause early, then measured it in about
+/// 40 playtests without changing anything).
+const UNCHANGED_PLAYTESTS_NUDGE_EVERY: usize = 8;
+
+/// The reminder after `n` playtests since the last change to a file.
+fn unchanged_playtests_nudge(n: usize) -> String {
+    format!(
+        "That was {n} playtests in a row without changing any file. If you know the likely \
+         cause, make the fix now and test it once; measuring it again won't make it more \
+         certain. If you don't know it yet, say what you are still missing."
+    )
+}
+
+/// Whether a tool changes the shared folders' files (a successful call ends a run of
+/// playtests without a change).
+fn changes_files(name: &str) -> bool {
+    FileOp::ALL
+        .iter()
+        .any(|op| !op.read_only() && op.name() == name)
+}
+
 /// The reminder after `n` playtests in one reply.
 fn playtest_nudge(n: usize) -> String {
     format!(
@@ -4583,6 +4609,11 @@ struct ReplyBuilder {
     step_starts: Vec<usize>,
     /// (block index, length) of the text last checked for repetition.
     repeat_checked: (usize, usize),
+    /// When the step being streamed was requested, and how long until its first event.
+    step_began: Option<Instant>,
+    step_first_event: Option<std::time::Duration>,
+    /// Model time of finished steps (only the timing fields are set).
+    timing: Usage,
     /// Whether the current step has had text or a tool call (Phase 46d). Its text can go on in
     /// the previous step's text block, so the blocks alone don't tell.
     step_spoke: bool,
@@ -4596,11 +4627,23 @@ fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
             output_tokens: a.output_tokens.saturating_add(b.output_tokens),
             cache_read_tokens: a.cache_read_tokens.saturating_add(b.cache_read_tokens),
             cache_write_tokens: a.cache_write_tokens.saturating_add(b.cache_write_tokens),
+            steps: a.steps.saturating_add(b.steps),
+            model_ms: a.model_ms.saturating_add(b.model_ms),
+            first_token_ms: a.first_token_ms.saturating_add(b.first_token_ms),
+            slowest_step_ms: a.slowest_step_ms.max(b.slowest_step_ms),
         }),
     }
 }
 
 impl ReplyBuilder {
+    /// The name the model used for a call in this reply.
+    fn call_name(&self, id: &str) -> Option<&str> {
+        self.blocks.iter().find_map(|b| match b {
+            ContentBlock::ToolUse { id: i, name, .. } if i == id => Some(name.as_str()),
+            _ => None,
+        })
+    }
+
     /// Whether the call `id` in this reply is a call of the tool `name`.
     fn is_call_named(&self, id: &str, name: &str) -> bool {
         self.blocks.iter().any(
@@ -4666,6 +4709,9 @@ impl ReplyBuilder {
     }
 
     fn begin_step(&mut self) {
+        self.end_step_timing();
+        self.step_began = Some(Instant::now());
+        self.step_first_event = None;
         self.end_thinking();
         self.step_spoke = false;
         self.usage_done = add_usage(self.usage_done, self.usage_step.take());
@@ -4674,13 +4720,37 @@ impl ReplyBuilder {
         }
     }
 
+    /// Adds the step being timed to the reply's model time (once the model's answer is in).
+    fn end_step_timing(&mut self) {
+        let Some(began) = self.step_began.take() else {
+            return;
+        };
+        let ms = |d: std::time::Duration| u32::try_from(d.as_millis()).unwrap_or(u32::MAX);
+        let took = ms(began.elapsed());
+        let first = self.step_first_event.take().map_or(took, ms);
+        let t = &mut self.timing;
+        t.steps += 1;
+        t.model_ms = t.model_ms.saturating_add(took);
+        t.first_token_ms = t.first_token_ms.saturating_add(first);
+        t.slowest_step_ms = t.slowest_step_ms.max(took);
+    }
+
     fn total_usage(&self) -> Option<Usage> {
-        add_usage(self.usage_done, self.usage_step)
+        let tokens = add_usage(self.usage_done, self.usage_step);
+        if self.timing.steps == 0 {
+            return tokens;
+        }
+        add_usage(tokens, Some(self.timing))
     }
 
     /// Applies an event. Text is buffered (see `flush`); other events the UI shows are
     /// returned to be sent straight away.
     fn apply(&mut self, event: ChatEvent) -> Vec<StreamEvent> {
+        if let Some(began) = self.step_began
+            && self.step_first_event.is_none()
+        {
+            self.step_first_event = Some(began.elapsed());
+        }
         match event {
             ChatEvent::ThinkingDelta(t) => {
                 match self.blocks.last_mut() {
@@ -4920,8 +4990,25 @@ impl ReplyBuilder {
                 })
                 .count()
                 + 1;
+            // Playtests since the last successful file change in this reply.
+            let since_change = self
+                .blocks
+                .iter()
+                .rev()
+                .take_while(|b| {
+                    !matches!(b, ContentBlock::ToolResult { tool_use_id, is_error: false, .. }
+                        if self.call_name(tool_use_id).is_some_and(changes_files))
+                })
+                .filter(|b| {
+                    matches!(b, ContentBlock::ToolResult { tool_use_id, .. }
+                        if self.is_call_named(tool_use_id, PLAYTEST_TOOL))
+                })
+                .count()
+                + 1;
             if done % PLAYTEST_NUDGE_EVERY == 0 {
                 content.push(ContentBlock::text(playtest_nudge(done)));
+            } else if since_change % UNCHANGED_PLAYTESTS_NUDGE_EVERY == 0 {
+                content.push(ContentBlock::text(unchanged_playtests_nudge(since_change)));
             }
         }
         self.blocks.push(ContentBlock::ToolResult {
@@ -5482,6 +5569,13 @@ pub(crate) mod tests {
         assert_eq!(saved.id, id);
         assert_eq!(saved.stop_reason, Some(StopReason::EndTurn));
         assert_eq!(saved.usage.map(|u| u.output_tokens), Some(4));
+        // One model step, timed (tools aren't part of it).
+        let u = saved.usage.expect("usage");
+        assert_eq!(u.steps, 1);
+        assert!(
+            u.first_token_ms <= u.model_ms && u.slowest_step_ms == u.model_ms,
+            "{u:?}"
+        );
         assert!(
             matches!(&saved.content[0], ContentBlock::Thinking { text, signature: Some(s), .. }
             if text == "Consider" && s == "sig")
@@ -11243,6 +11337,15 @@ mod playtest_nudge_tests {
     use super::*;
 
     fn call(reply: &mut ReplyBuilder, id: &str, name: &str) -> Vec<ContentBlock> {
+        call_with(reply, id, name, ToolOutput::error("missed"))
+    }
+
+    fn call_with(
+        reply: &mut ReplyBuilder,
+        id: &str,
+        name: &str,
+        out: ToolOutput,
+    ) -> Vec<ContentBlock> {
         reply.blocks.push(ContentBlock::ToolUse {
             id: id.into(),
             name: name.into(),
@@ -11250,11 +11353,69 @@ mod playtest_nudge_tests {
             server: None,
             tool: None,
         });
-        reply.push_result(id, ToolOutput::error("missed"));
+        reply.push_result(id, out);
         match reply.blocks.last() {
             Some(ContentBlock::ToolResult { content, .. }) => content.clone(),
             _ => panic!("a result"),
         }
+    }
+
+    fn unchanged(content: &[ContentBlock]) -> bool {
+        content.iter().any(|b| {
+            matches!(b, ContentBlock::Text { text, .. } if text.contains("without changing any file"))
+        })
+    }
+
+    #[test]
+    fn playtests_without_a_file_change_get_a_reminder_to_try_the_fix() {
+        let mut reply = ReplyBuilder::default();
+        let mut nudges = Vec::new();
+        for i in 1..=20 {
+            // Reading doesn't count as a change.
+            call(&mut reply, &format!("r{i}"), "read_file");
+            if unchanged(&call(&mut reply, &format!("p{i}"), PLAYTEST_TOOL)) {
+                nudges.push(i);
+            }
+            if i == 10 {
+                // A successful edit starts the count again; a failed one doesn't.
+                call(&mut reply, "bad", "edit_file");
+                let ok = ToolOutput {
+                    content: vec![ContentBlock::text("Edited a.js")],
+                    is_error: false,
+                    duration_ms: 1,
+                };
+                call_with(&mut reply, "e1", "edit_file", ok);
+            }
+        }
+        assert_eq!(nudges, [8, 18], "after 8 in a row, and 8 after the edit");
+        assert!(unchanged_playtests_nudge(8).contains("make the fix now"));
+        assert!(changes_files("write_file") && !changes_files("read_file"));
+    }
+
+    #[test]
+    fn each_model_step_is_timed() {
+        let mut reply = ReplyBuilder::default();
+        assert_eq!(reply.total_usage(), None, "nothing asked yet");
+        for _ in 0..2 {
+            reply.begin_step();
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            reply.apply(ChatEvent::TextDelta("hi".into()));
+            std::thread::sleep(std::time::Duration::from_millis(15));
+            reply.end_step_timing();
+            // Tool time between steps doesn't count.
+            std::thread::sleep(std::time::Duration::from_millis(40));
+        }
+        let u = reply.total_usage().expect("timed");
+        assert_eq!(u.steps, 2);
+        assert!(u.model_ms >= 60 && u.model_ms < 120, "{u:?}");
+        assert!(
+            u.first_token_ms >= 30 && u.first_token_ms < u.model_ms,
+            "{u:?}"
+        );
+        assert!(
+            u.slowest_step_ms >= 30 && u.slowest_step_ms <= u.model_ms,
+            "{u:?}"
+        );
     }
 
     fn nudged(content: &[ContentBlock]) -> bool {

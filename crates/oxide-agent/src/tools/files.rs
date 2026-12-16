@@ -34,6 +34,9 @@ pub const MAX_LIST_ENTRIES: usize = 1_000;
 pub const MAX_SEARCH_FILES: usize = 20_000;
 /// Most matches `search_files` returns.
 pub const MAX_SEARCH_MATCHES: usize = 200;
+/// Names `read_file` takes for the first line: its own and the ones models use instead.
+const START_LINE_NAMES: [&str; 6] = ["start_line", "start", "offset", "line", "from_line", "from"];
+
 /// Largest image `read_file` shows (the attachment limit; it is scaled down for the model).
 pub const MAX_READ_IMAGE_BYTES: u64 = oxide_core::ATTACHMENT_LIMITS.max_image_bytes as u64;
 /// Largest file whose text `search_files` reads.
@@ -370,9 +373,11 @@ impl Sandbox {
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
         let lines: Vec<&str> = text.lines().collect();
         let total = lines.len();
-        let start = input
-            .get("start_line")
-            .and_then(Value::as_u64)
+        // Models often send the start under another name ("start", "offset", …); an
+        // ignored start silently re-reads the top of the file.
+        let start = START_LINE_NAMES
+            .iter()
+            .find_map(|k| input.get(*k).and_then(Value::as_u64))
             .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
             .unwrap_or(1)
             .max(1);
@@ -1249,6 +1254,11 @@ mod tests {
             r2.contains("lines 2–2 of 2") && r2.ends_with("world\n"),
             "{r2}"
         );
+        // Other names models use for the start work too (they re-read the top before).
+        for key in ["start", "offset", "line", "from_line", "from"] {
+            let r = run(&s, FileOp::Read, json!({"path": "a.txt", key: 2})).expect("read");
+            assert_eq!(r, r2, "{key}");
+        }
         let part = run(&s, FileOp::Read, json!({"path": "a.txt", "max_lines": 1})).expect("read");
         assert!(part.contains("start_line 2"), "{part}");
         assert!(run(&s, FileOp::Read, json!({"path": "sub"})).is_err());

@@ -201,6 +201,7 @@ pub async fn create_demo_conversation(
                     output_tokens: 180,
                     cache_read_tokens: 1_000,
                     cache_write_tokens: 0,
+                    ..Default::default()
                 }),
             })
             .await?;
