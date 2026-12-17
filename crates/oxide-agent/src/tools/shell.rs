@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use oxide_core::workspace::RUN_COMMAND;
+use oxide_core::workspace::{LIST_DIR, READ_FILE, RUN_COMMAND, SEARCH_FILES};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 
@@ -617,7 +617,8 @@ pub fn shell_entry(shell: &Shell) -> ToolEntry {
             "Run a command in {} on the user's computer, in a shared folder (`cwd`, default: \
              the first shared folder). Returns the exit code and output. Commands can't read \
              input and are stopped after a time limit. The user approves commands unless \
-             they're on their allowlist.",
+             they're on their allowlist. To find, list or read files, use {LIST_DIR}, \
+             {SEARCH_FILES} and {READ_FILE} instead: they need no approval.",
             shell.label
         ),
         schema: json!({"type": "object", "properties": {

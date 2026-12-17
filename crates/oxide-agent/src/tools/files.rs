@@ -8,9 +8,11 @@
 //!
 //! The functions here do blocking I/O; callers run them in `spawn_blocking`.
 
+use std::cmp::Reverse;
 use std::fs;
 use std::io::Read;
 use std::path::{Component, Path, PathBuf};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use oxide_core::workspace::{
     DELETE_FILE, EDIT_FILE, LIST_DIR, MOVE_FILE, READ_FILE, SEARCH_FILES, TO_DELETE_DIR, WRITE_FILE,
@@ -564,22 +566,17 @@ impl Sandbox {
 
     fn search(&self, input: &Value) -> Result<String, String> {
         let base = self.existing(&str_arg(input, "path").unwrap_or_default())?;
-        let name = str_arg(input, "name");
+        let patterns = name_patterns(input);
         let text = str_arg(input, "text").or_else(|| str_arg(input, "query"));
-        if name.is_none() && text.is_none() {
+        if patterns.is_empty() && text.is_none() {
             return Err(
                 "search_files needs a \"name\" pattern, a \"text\" to find, or both.".into(),
             );
         }
-        let pattern = name.as_deref().map(|n| {
-            if n.contains('*') || n.contains('?') {
-                n.to_lowercase()
-            } else {
-                format!("*{}*", n.to_lowercase())
-            }
-        });
+        let sort = SortBy::parse(input)?;
         let needle = text.as_deref().map(str::to_lowercase);
         let mut matches: Vec<String> = Vec::new();
+        let mut found: Vec<FoundFile> = Vec::new();
         let mut cut = false;
         if fs::metadata(&base).is_ok_and(|m| m.is_file()) {
             // A file as "path": search just that file (it used to find nothing at all).
@@ -587,12 +584,13 @@ impl Sandbox {
                 .file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default();
-            cut = search_one(
+            cut = consider(
                 &base,
                 &fname,
-                pattern.as_deref(),
+                &patterns,
                 needle.as_deref(),
                 &mut matches,
+                &mut found,
             );
         }
         let mut seen = 0usize;
@@ -634,12 +632,13 @@ impl Sandbox {
                     too_many_files = true;
                     break;
                 }
-                if search_one(
+                if consider(
                     &p,
                     &fname,
-                    pattern.as_deref(),
+                    &patterns,
                     needle.as_deref(),
                     &mut matches,
+                    &mut found,
                 ) {
                     cut = true;
                     break;
@@ -648,6 +647,16 @@ impl Sandbox {
             if cut || too_many_files {
                 break;
             }
+        }
+        // A name-only search lists files with their size and time, sorted as asked.
+        let mut more_files = 0usize;
+        if needle.is_none() {
+            sort.apply(&mut found);
+            if found.len() > MAX_SEARCH_MATCHES {
+                more_files = found.len() - MAX_SEARCH_MATCHES;
+                found.truncate(MAX_SEARCH_MATCHES);
+            }
+            matches = found.iter().map(FoundFile::line).collect();
         }
         let mut out = if matches.is_empty() {
             format!("Nothing found in {}.", display_path(&base))
@@ -666,6 +675,14 @@ impl Sandbox {
                  shown. Narrow it with \"path\", \"name\" or a longer \"text\".]"
             ));
         }
+        if more_files > 0 {
+            out.push_str(&format!(
+                "\n[{more_files} more matching file{} not shown: only {MAX_SEARCH_MATCHES} are \
+                 listed{}. Narrow it with \"path\" or \"name\", or use \"sort\".]",
+                if more_files == 1 { " is" } else { "s are" },
+                sort.listed_note()
+            ));
+        }
         if too_many_files {
             out.push_str(&format!(
                 "\n[The search stopped early after {MAX_SEARCH_FILES} files. Narrow it with \
@@ -674,6 +691,171 @@ impl Sandbox {
         }
         Ok(out)
     }
+}
+
+/// A file a name-only `search_files` found.
+struct FoundFile {
+    path: PathBuf,
+    size: u64,
+    modified: Option<SystemTime>,
+}
+
+impl FoundFile {
+    fn new(p: &Path) -> Self {
+        let meta = fs::metadata(p).ok();
+        Self {
+            path: p.to_path_buf(),
+            size: meta.as_ref().map(fs::Metadata::len).unwrap_or(0),
+            modified: meta.and_then(|m| m.modified().ok()),
+        }
+    }
+
+    fn line(&self) -> String {
+        let when = self
+            .modified
+            .map(|t| format!(", modified {}", utc_minute(t)))
+            .unwrap_or_default();
+        format!(
+            "{}  ({}{when})",
+            display_path(&self.path),
+            human_size(self.size)
+        )
+    }
+}
+
+/// The order a name-only `search_files` lists files in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum SortBy {
+    /// Folder by folder, as found.
+    Path,
+    Newest,
+    Oldest,
+    Largest,
+    Smallest,
+}
+
+impl SortBy {
+    fn parse(input: &Value) -> Result<Self, String> {
+        let Some(s) = str_arg(input, "sort") else {
+            return Ok(Self::Path);
+        };
+        Ok(match s.to_ascii_lowercase().as_str() {
+            "path" | "name" => Self::Path,
+            "newest" | "modified" | "recent" | "latest" => Self::Newest,
+            "oldest" => Self::Oldest,
+            "largest" | "size" | "biggest" => Self::Largest,
+            "smallest" => Self::Smallest,
+            other => {
+                return Err(format!(
+                    "search_files can't sort by \"{other}\": use path, newest, oldest, \
+                     largest or smallest."
+                ));
+            }
+        })
+    }
+
+    fn apply(self, files: &mut [FoundFile]) {
+        match self {
+            Self::Path => {}
+            Self::Newest => files.sort_by_key(|f| Reverse(f.modified)),
+            Self::Oldest => files.sort_by_key(|f| f.modified),
+            Self::Largest => files.sort_by_key(|f| Reverse(f.size)),
+            Self::Smallest => files.sort_by_key(|f| f.size),
+        }
+    }
+
+    fn listed_note(self) -> &'static str {
+        match self {
+            Self::Path => "",
+            Self::Newest => ", the newest first",
+            Self::Oldest => ", the oldest first",
+            Self::Largest => ", the largest first",
+            Self::Smallest => ", the smallest first",
+        }
+    }
+}
+
+/// The name patterns of a `search_files` call, lowercased: `name` as one pattern, several
+/// separated by commas, semicolons or `|` (`*.blend, *.blend1`), or a list of them. A
+/// pattern without wildcards matches names that contain it.
+fn name_patterns(input: &Value) -> Vec<String> {
+    let raw: Vec<String> = match input.get("name").or_else(|| input.get("names")) {
+        Some(Value::String(s)) => vec![s.clone()],
+        Some(Value::Array(items)) => items
+            .iter()
+            .filter_map(Value::as_str)
+            .map(str::to_owned)
+            .collect(),
+        _ => Vec::new(),
+    };
+    raw.iter()
+        .flat_map(|s| s.split([',', ';', '|']))
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(|n| {
+            let n = n.to_lowercase();
+            if n.contains('*') || n.contains('?') {
+                n
+            } else {
+                format!("*{n}*")
+            }
+        })
+        .collect()
+}
+
+/// Whether a file name fits any of the patterns (all names do when there are none).
+fn name_fits(patterns: &[String], fname: &str) -> bool {
+    if patterns.is_empty() {
+        return true;
+    }
+    let lower = fname.to_lowercase();
+    patterns.iter().any(|p| wildcard(p, &lower))
+}
+
+/// Looks at one file: a name-only search notes it in `found`, a text search adds its
+/// matching lines to `matches`. Returns true when the text matches no longer fit.
+fn consider(
+    p: &Path,
+    fname: &str,
+    patterns: &[String],
+    needle: Option<&str>,
+    matches: &mut Vec<String>,
+    found: &mut Vec<FoundFile>,
+) -> bool {
+    if !name_fits(patterns, fname) {
+        return false;
+    }
+    match needle {
+        Some(n) => search_one(p, n, matches),
+        None => {
+            found.push(FoundFile::new(p));
+            false
+        }
+    }
+}
+
+/// A time as `YYYY-MM-DD HH:MM UTC`.
+fn utc_minute(t: SystemTime) -> String {
+    let secs = match t.duration_since(UNIX_EPOCH) {
+        Ok(d) => i64::try_from(d.as_secs()).unwrap_or(i64::MAX),
+        Err(e) => -i64::try_from(e.duration().as_secs()).unwrap_or(i64::MAX),
+    };
+    let (days, rem) = (secs.div_euclid(86_400), secs.rem_euclid(86_400));
+    // Days since 1970-01-01 to a civil date (Howard Hinnant's algorithm).
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    format!(
+        "{year:04}-{month:02}-{day:02} {:02}:{:02} UTC",
+        rem / 3_600,
+        rem % 3_600 / 60
+    )
 }
 
 /// An image file `read_file` shows as a picture.
@@ -698,30 +880,12 @@ pub fn image_media_type(path: &Path) -> Option<&'static str> {
     })
 }
 
-/// Adds `p`'s matches (its path for a name-only search, else its matching lines) to
-/// `matches`. Returns true when a match didn't fit because `matches` is full, so the
-/// search must say it stopped early. Reaching exactly the limit isn't a cut.
-fn search_one(
-    p: &Path,
-    fname: &str,
-    pattern: Option<&str>,
-    needle: Option<&str>,
-    matches: &mut Vec<String>,
-) -> bool {
-    if let Some(pat) = pattern
-        && !wildcard(pat, &fname.to_lowercase())
-    {
-        return false;
-    }
-    let Some(n) = needle else {
-        if matches.len() >= MAX_SEARCH_MATCHES {
-            return true;
-        }
-        matches.push(display_path(p));
-        return false;
-    };
+/// Adds `p`'s lines that contain `needle` to `matches`. Returns true when a match didn't
+/// fit because `matches` is full, so the search must say it stopped early. Reaching exactly
+/// the limit isn't a cut.
+fn search_one(p: &Path, needle: &str, matches: &mut Vec<String>) -> bool {
     for (no, line) in text_lines(p) {
-        if line.to_lowercase().contains(n) {
+        if line.to_lowercase().contains(needle) {
             if matches.len() >= MAX_SEARCH_MATCHES {
                 return true;
             }
@@ -911,15 +1075,20 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
         ),
         FileOp::Search => (
             "Search files",
-            "Find files in a shared folder by name (wildcards * and ?) and/or by text they \
-             contain (case-insensitive). Returns paths, and line numbers for text matches. \
-             \"path\" may also be one file, to search inside it. The text is matched as plain \
-             text (no wildcards or regular expressions). At most 200 matches are shown; the \
-             result says when there were more.",
+            "Find files in a shared folder and its subfolders by name (wildcards * and ?; \
+             several patterns at once, e.g. \"*.blend, *.fbx, *.png\") and/or by text they \
+             contain (case-insensitive). Finding by name alone lists each file with its size and \
+             when it was last changed, and `sort` can put the newest or largest first. Text \
+             matches come with line numbers. \"path\" may also be one file, to search inside \
+             it. The text is matched as plain text (no wildcards or regular expressions). At \
+             most 200 matches are shown; the result says when there were more. Use this, not a \
+             command, to find or list files: it needs no approval.",
             json!({"type": "object", "properties": {
                 "path": {"type": "string", "description": "Folder or file to search (default: the first shared folder)."},
-                "name": {"type": "string", "description": "File name or pattern, e.g. *.pdf"},
-                "text": {"type": "string", "description": "Text to find inside files."}
+                "name": {"type": "string", "description": "File name or pattern, e.g. *.pdf; several separated by commas, e.g. *.blend, *.blend1"},
+                "text": {"type": "string", "description": "Text to find inside files."},
+                "sort": {"type": "string", "enum": ["path", "newest", "oldest", "largest", "smallest"],
+                         "description": "Order of files found by name (default: path)."}
             }}),
         ),
         FileOp::Write => (
@@ -1317,6 +1486,58 @@ mod tests {
     }
 
     #[test]
+    fn search_by_several_names_with_sizes_dates_and_sorting() {
+        let (_t, root, _) = setup();
+        fs::create_dir_all(root.join("art/old")).expect("dir");
+        fs::write(root.join("art/ship.blend"), vec![1u8; 3_000]).expect("write");
+        fs::write(root.join("art/old/ship.blend1"), vec![1u8; 10]).expect("write");
+        fs::write(root.join("art/tree.FBX"), vec![1u8; 500]).expect("write");
+        fs::write(root.join("art/notes.txt"), "x").expect("write");
+        let s = sandbox(&[&root], false);
+        // Comma-separated patterns, any letter case, and the same as a list.
+        let f = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "art", "name": "*.blend, *.blend1;*.fbx", "sort": "largest"}),
+        )
+        .expect("search");
+        assert!(f.starts_with("3 matches"), "{f}");
+        assert!(!f.contains("notes.txt"), "{f}");
+        let order: Vec<&str> = f.lines().skip(1).collect();
+        assert!(order[0].contains("ship.blend  (2.9 KB, modified "), "{f}");
+        assert!(order[1].contains("tree.FBX  (500 B"), "{f}");
+        assert!(order[2].contains("ship.blend1  (10 B"), "{f}");
+        assert!(order[0].ends_with(" UTC)"), "{f}");
+        let list = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "art", "name": ["*.blend", "*.blend1", "*.fbx"], "sort": "smallest"}),
+        )
+        .expect("search");
+        assert!(
+            list.lines()
+                .nth(1)
+                .is_some_and(|l| l.contains("ship.blend1")),
+            "{list}"
+        );
+        let bad = run(
+            &s,
+            FileOp::Search,
+            json!({"name": "*.blend", "sort": "colour"}),
+        );
+        assert!(bad.expect_err("sort").contains("can't sort"));
+    }
+
+    #[test]
+    fn utc_minute_formats_dates() {
+        assert_eq!(utc_minute(UNIX_EPOCH), "1970-01-01 00:00 UTC");
+        let t = UNIX_EPOCH + std::time::Duration::from_secs(1_798_143_420);
+        assert_eq!(utc_minute(t), "2026-12-24 20:17 UTC");
+        let leap = UNIX_EPOCH + std::time::Duration::from_secs(951_782_400);
+        assert_eq!(utc_minute(leap), "2000-02-29 00:00 UTC");
+    }
+
+    #[test]
     fn search_says_when_matches_were_left_out() {
         let (_t, root, _) = setup();
         let lines = |n: usize| (0..n).map(|i| format!("hit {i}\n")).collect::<String>();
@@ -1356,10 +1577,10 @@ mod tests {
             fs::write(root.join(format!("many/f{i:03}.log")), "").expect("write");
         }
         let f = run(&s, FileOp::Search, json!({"path": "many", "name": "*.log"})).expect("search");
-        assert!(!f.contains("stopped early"), "{f}");
+        assert!(!f.contains("not shown"), "{f}");
         fs::write(root.join("many/zz.log"), "").expect("write");
         let f = run(&s, FileOp::Search, json!({"path": "many", "name": "*.log"})).expect("search");
-        assert!(f.contains("stopped early"), "{f}");
+        assert!(f.contains("1 more matching file is not shown"), "{f}");
         // The tool description promises 200.
         assert_eq!(MAX_SEARCH_MATCHES, 200);
     }

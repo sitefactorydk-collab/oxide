@@ -396,7 +396,9 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
         if let Some(shell) = ctx.shell {
             s.push_str(&format!(
                 " You can also run commands there with run_command ({shell}); prefer the file \
-                 tools for reading and changing files."
+                 tools for reading and changing files, and use search_files (several name \
+                 patterns, sizes and dates, sorting) rather than a command to find or list \
+                 files, since commands need the user's approval."
             ));
         }
     }
