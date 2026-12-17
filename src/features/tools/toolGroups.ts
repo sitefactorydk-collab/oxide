@@ -9,7 +9,13 @@ import type { Compaction, ContentBlock } from "@/bindings";
 import type { ToolCallView } from "@/features/chat/streams";
 import { isPlayable } from "@/features/generation/media";
 import type { MessageKey, T } from "@/i18n";
-import { callHeadline, filedNumber, previewUrl, toolKind } from "./toolView";
+import {
+  type ClaimCheckSegment,
+  callHeadline,
+  filedNumber,
+  previewUrl,
+  toolKind,
+} from "./toolView";
 
 /** One piece of a reply, saved or live, in order. */
 export type TranscriptItem =
@@ -18,14 +24,16 @@ export type TranscriptItem =
   | { kind: "tool"; call: ToolCallView }
   | { kind: "compaction"; compaction: Compaction }
   /** A note the user added while the reply ran: it ends a group, like prose (Phase 30). */
-  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number };
+  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number }
+  /** The claim reviewer's findings (Phase 47): they end a group too. */
+  | ClaimCheckSegment;
 
 /** A step inside a group. */
 export type GroupStep = Extract<TranscriptItem, { kind: "thinking" | "tool" }>;
 
 /** What the reply view draws, in order. */
 export type TranscriptEntry =
-  | Extract<TranscriptItem, { kind: "text" | "thinking" | "compaction" | "note" }>
+  | Extract<TranscriptItem, { kind: "text" | "thinking" | "compaction" | "note" | "claimCheck" }>
   /** A call drawn in full, outside any group. */
   | { kind: "outside"; call: ToolCallView }
   /** Folded tool work; `key` is its first call's id (stable while a reply streams). */

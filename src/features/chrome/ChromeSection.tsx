@@ -1,6 +1,6 @@
 import { Check, Copy, FolderOpen, LoaderCircle, Plug, Trash2, X } from "lucide-react";
 import { useEffect, useState } from "react";
-import type { ChromeSettings, ChromeStatus, PairingCode } from "@/bindings";
+import type { ChromeSettings, ChromeStatus, PairingCode, PlaytestViewport } from "@/bindings";
 import { SmallButton } from "@/features/sandbox/SandboxSection";
 import { DEFAULT_SETTINGS, useSetChromeSettings, useSettings } from "@/features/settings/queries";
 import {
@@ -79,7 +79,55 @@ export function ChromeSection() {
           onChange={(closeTabs) => set({ closeTabs })}
         />
       </SettingsGroup>
+      <PlaytestViewportGroup
+        value={chrome.playtestViewport}
+        onChange={(playtestViewport) => set({ playtestViewport })}
+      />
     </>
+  );
+}
+
+/**
+ * Settings → Chrome → Playtest viewport (Phase 47): a page size every playtest emulates, for a
+ * short Chrome window where fixed UI covers the game and enemies stay off screen.
+ */
+function PlaytestViewportGroup({
+  value,
+  onChange,
+}: {
+  value: PlaytestViewport;
+  onChange: (v: PlaytestViewport) => void;
+}) {
+  return (
+    <SettingsGroup title="Playtests">
+      <Toggle
+        label="Playtest viewport"
+        hint="Playtests see a page of this size, whatever size your Chrome window is."
+        more="Chrome emulates it for the tab from the start of a playtest until the reply ends or the tab navigates, then the page goes back to the window's size. A playtest can still ask for its own size."
+        checked={value.enabled}
+        onChange={(enabled) => onChange({ ...value, enabled })}
+      />
+      {value.enabled && (
+        <>
+          <NumberSetting
+            label="Width"
+            hint="Page pixels."
+            value={value.width}
+            min={320}
+            max={3840}
+            onChange={(width) => onChange({ ...value, width })}
+          />
+          <NumberSetting
+            label="Height"
+            hint="Page pixels."
+            value={value.height}
+            min={240}
+            max={2160}
+            onChange={(height) => onChange({ ...value, height })}
+          />
+        </>
+      )}
+    </SettingsGroup>
   );
 }
 

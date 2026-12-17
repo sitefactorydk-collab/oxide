@@ -245,6 +245,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         showUnsupported: false,
         autoTitle: true,
         titleModel: null,
+        claimReviewer: null,
         thinkingBudget: 8000,
         images: [],
         effort: [],
@@ -302,6 +303,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         port: 47820,
         ask: false,
         closeTabs: true,
+        playtestViewport: { enabled: false, width: 1280, height: 800 },
         ...seed.settings?.chrome,
       },
       computer: {
@@ -997,6 +999,9 @@ function saveReply(
       toolMs: 20_000,
       approvalMs: 0,
       prepareMs: 3_000,
+      reviewInputTokens: 0,
+      reviewOutputTokens: 0,
+      reviewMs: 0,
     },
     feedback: null,
   };

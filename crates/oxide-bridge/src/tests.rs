@@ -53,6 +53,7 @@ async fn fixture() -> Fixture {
             port,
             ask: true,
             close_tabs: true,
+            ..Default::default()
         })
         .await;
     assert_eq!(bridge.port(), Some(port), "{:?}", bridge.status().error);
@@ -486,6 +487,7 @@ async fn release_stop_and_errors_reach_both_sides() {
                     port: f.bridge.port().expect("listening"),
                     ask: true,
                     close_tabs: false,
+                    ..Default::default()
                 })
                 .await;
         }
@@ -546,6 +548,7 @@ async fn settings_start_move_and_stop_the_listener() {
             port: port2,
             ask: true,
             close_tabs: true,
+            ..Default::default()
         })
         .await;
     assert_eq!(f.bridge.port(), Some(port2));
@@ -558,6 +561,7 @@ async fn settings_start_move_and_stop_the_listener() {
             port: port2,
             ask: true,
             close_tabs: true,
+            ..Default::default()
         })
         .await;
     assert_eq!(f.bridge.port(), None);
@@ -571,6 +575,7 @@ async fn settings_start_move_and_stop_the_listener() {
             port: port3,
             ask: true,
             close_tabs: true,
+            ..Default::default()
         })
         .await;
     let st = f.bridge.status();

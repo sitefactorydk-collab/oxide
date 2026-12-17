@@ -193,7 +193,13 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
             "Playtest",
             "Playtest a game or an interactive page in this chat's tab with real keyboard and \
              mouse input (keys can be held). Local pages only: an open_preview address or a dev \
-             server on 127.0.0.1 / localhost. steps run in order (at most 300, 20 s in all): \
+             server on 127.0.0.1 / localhost. steps run in order (at most 300; 60 s in all, 20 s \
+             with a recording). Do a fight, a chase or anything else timed inside one call \
+             (click, until it starts, click again, until it's over): the call ends with the \
+             page's clock held (hold, default \"auto\" for pages that draw with \
+             requestAnimationFrame), so nothing moves while you think, and the next call \
+             releases it at its start, after its setup evals; hold: false lets the page run \
+             between calls. Steps: \
              {\"down\": key} / {\"up\": key} hold and release a key; {\"press\": key, \"ms\": 80} \
              taps it; {\"wait\": ms}; {\"until\": expr, \"timeout\": 2000} waits until a \
              JavaScript expression is true (held keys stay held, so down → until → up moves \
@@ -215,7 +221,15 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              or a JavaScript expression that returns the point in page pixels ([x, y] or \
              {x, y}, as getBoundingClientRect or a 3D projection gives: \
              {\"click\": \"game.debug.screen(5, 3)\"}), read just before the step. Use them to \
-             click things in a moving scene or a page; Oxide converts the pixels. watch \
+             click things in a moving scene or a page; Oxide converts the pixels. The timeline \
+             names the element each mouse step lands on (\"on #orb-frame (inside #life-orb)\"); \
+             set click_on to the game's canvas (\"click_on\": \"#game-canvas\") when clicking \
+             floor points or enemies, so a click that would land on the HUD is skipped (and \
+             named) instead of pressing it; a step's own \"on\" does the same for one step, \
+             hover moves included. An until that is already true when its step begins waited \
+             for nothing and proves nothing: the timeline says so. viewport: {\"width\": 1280, \
+             \"height\": 800} emulates a taller page for the tab until the reply ends, when the \
+             window is short. watch \
              takes read-only JavaScript expressions (e.g. \"player.getPosition().y\", \"score\") \
              read every watch_every_ms (default 100); the result gives start, end, min and max \
              with times for numbers and each change for other values, and names sudden changes \
@@ -247,7 +261,10 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
              errors during the run are listed. Example: [{\"eval\":\"player.setPosition(0,1,0)\"},\
              {\"down\":\"KeyW\"},{\"until\":\"player.getPosition().z < -5\",\"timeout\":3000},\
              {\"press\":\"Space\",\"ms\":150},{\"wait\":700},{\"up\":\"KeyW\"}]. Chrome shows a \
-             debugging bar while it runs.",
+             debugging bar while it runs. When the user gives an exact call, run it as written. \
+             When they ask for a run from a fresh load, do it before changing any file. Write a \
+             result only with the playtest line that shows it; anything else goes under Not \
+             tested.",
             json!({
                 "type": "object",
                 "properties": {
@@ -255,7 +272,7 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                         "type": "array",
                         "minItems": 1,
                         "maxItems": 300,
-                        "description": "What to do, in order: down, up, press (+ms), wait, until (+timeout, stop), eval, move, click (+button, count, ms), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame.",
+                        "description": "What to do, in order: down, up, press (+ms), wait, until (+timeout, stop), eval, move, click (+button, count, ms), mouse_down, mouse_up, drag (+ms), wheel (+dx, dy), type, frame. Mouse steps take \"on\" (a CSS selector the point must be on, else the step is skipped).",
                         "items": { "type": "object" }
                     },
                     "frames": {
@@ -266,6 +283,22 @@ fn describe(tool: &str) -> (&'static str, &'static str, Value) {
                             "around": { "type": "string", "description": "Close-up frames: a CSS selector or a read-only JavaScript expression returning a point in page pixels (e.g. \"game.debug.screen(x, z)\"), read before each frame; each frame is a square around it. Falls back to the full viewport, saying why, when the point can't be found." },
                             "size": { "type": "integer", "minimum": 80, "maximum": 1200, "description": "Side of the close-up square in page pixels (default 320)." }
                         }
+                    },
+                    "hold": {
+                        "description": "End the call with the page's clock held until the next chrome__play (or the reply's end): \"auto\" (default: when the page draws with requestAnimationFrame), true or false."
+                    },
+                    "click_on": {
+                        "type": "string",
+                        "description": "A CSS selector (e.g. the game's canvas, \"#game-canvas\"): click, mouse_down, mouse_up and wheel steps whose point isn't on it are skipped and named. A step's own \"on\" overrides it, and applies to move too."
+                    },
+                    "viewport": {
+                        "type": "object",
+                        "description": "Emulate this page size (page pixels) for the tab until the reply ends or the tab navigates.",
+                        "properties": {
+                            "width": { "type": "integer", "minimum": 320, "maximum": 3840 },
+                            "height": { "type": "integer", "minimum": 240, "maximum": 2160 }
+                        },
+                        "required": ["width", "height"]
                     },
                     "watch": {
                         "type": "array",

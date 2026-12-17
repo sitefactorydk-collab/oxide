@@ -104,7 +104,35 @@ pub struct ChromeSettings {
     /// When a reply ends, the tabs Oxide opened for the chat close (the user's own tabs never
     /// do). Not after Stop, so the user can see where the model was. On by default.
     pub close_tabs: bool,
+    /// A page size every `chrome__play` emulates unless it passes its own `viewport`
+    /// (Phase 47). Off by default.
+    pub playtest_viewport: PlaytestViewport,
 }
+
+/// Settings → Chrome → Playtest viewport (Phase 47): the page size playtests emulate, so fixed
+/// UI covers less of a short window and things near its bottom edge stay on screen.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlaytestViewport {
+    pub enabled: bool,
+    /// Page pixels.
+    pub width: u32,
+    pub height: u32,
+}
+
+impl Default for PlaytestViewport {
+    fn default() -> Self {
+        Self {
+            enabled: false,
+            width: 1280,
+            height: 800,
+        }
+    }
+}
+
+/// The sizes a playtest viewport may have, in page pixels.
+pub const PLAYTEST_VIEWPORT_WIDTH: (u32, u32) = (320, 3840);
+pub const PLAYTEST_VIEWPORT_HEIGHT: (u32, u32) = (240, 2160);
 
 impl Default for ChromeSettings {
     fn default() -> Self {
@@ -113,6 +141,7 @@ impl Default for ChromeSettings {
             port: DEFAULT_CHROME_PORT,
             ask: false,
             close_tabs: true,
+            playtest_viewport: PlaytestViewport::default(),
         }
     }
 }
@@ -122,6 +151,13 @@ impl ChromeSettings {
         if self.port < MIN_CHROME_PORT {
             self.port = DEFAULT_CHROME_PORT;
         }
+        let v = &mut self.playtest_viewport;
+        v.width = v
+            .width
+            .clamp(PLAYTEST_VIEWPORT_WIDTH.0, PLAYTEST_VIEWPORT_WIDTH.1);
+        v.height = v
+            .height
+            .clamp(PLAYTEST_VIEWPORT_HEIGHT.0, PLAYTEST_VIEWPORT_HEIGHT.1);
         self
     }
 }
@@ -202,6 +238,22 @@ mod tests {
         assert_eq!(s.port, DEFAULT_CHROME_PORT);
         let back: ChromeSettings = serde_json::from_value(json!({"enabled": true})).expect("json");
         assert!(back.enabled && !back.ask && back.port == DEFAULT_CHROME_PORT);
+        // Phase 47: the playtest viewport is off, 1280×800, and kept within its sizes.
+        assert_eq!(back.playtest_viewport, PlaytestViewport::default());
+        assert!(!back.playtest_viewport.enabled);
+        let s = ChromeSettings {
+            playtest_viewport: PlaytestViewport {
+                enabled: true,
+                width: 10,
+                height: 99_999,
+            },
+            ..ChromeSettings::default()
+        }
+        .normalized();
+        assert_eq!(
+            (s.playtest_viewport.width, s.playtest_viewport.height),
+            (320, 2160)
+        );
         assert!(
             back.close_tabs,
             "settings saved before close_tabs close tabs"

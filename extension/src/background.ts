@@ -18,7 +18,7 @@ import {
   type SiteChoice,
   type Stored,
 } from "./protocol.js";
-import { isLocalPage, play } from "./play.js";
+import { forgetTab, hasTabPlay, isLocalPage, play, releaseTab } from "./play.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 interface ToolResult {
@@ -385,7 +385,10 @@ async function endSession(sid: string, release: boolean, closeTabs = false) {
     if (s.tabId !== null && s.tabs.includes(s.tabId)) s.tabId = null;
     s.tabs = [];
   }
-  const tabs = new Set([...(s.tabId !== null ? [s.tabId] : []), ...s.tabs]);
+  const tabs = new Set([...(s.tabId !== null ? [s.tabId] : []), ...s.tabs, ...opened]);
+  // A held playtest clock runs again and an emulated viewport ends (Phase 47): the reply is
+  // over, or the link to Oxide dropped.
+  for (const t of tabs) if (hasTabPlay(t)) await releaseTab(t);
   for (const t of tabs) await setBanner(t, false);
   for (const t of opened) {
     try {
@@ -411,6 +414,7 @@ async function stopSessions(sids: string[]) {
 }
 
 chrome.tabs.onRemoved.addListener((tabId) => {
+  forgetTab(tabId);
   void ready.then(() => {
     for (const s of Object.values(sessions)) {
       s.tabs = s.tabs.filter((t) => t !== tabId);
@@ -869,6 +873,8 @@ async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
         if (!tab || tab.id === undefined) throw new ToolError("No tab to go back or forward in.");
         const id = tab.id;
         const where = raw.toLowerCase();
+        // A held clock and an emulated viewport end when the page changes (Phase 47).
+        if (hasTabPlay(id)) await releaseTab(id);
         if (where === "reload") {
           await chrome.tabs.reload(id);
         } else {
@@ -893,7 +899,10 @@ async function tool(sid: string, name: string, a: Args): Promise<ToolResult> {
       await checkBlocked(url);
       await workOn(s, url);
       if (!tab || tab.id === undefined) tab = await newTab(s, url);
-      else await chrome.tabs.update(tab.id, { url });
+      else {
+        if (hasTabPlay(tab.id)) await releaseTab(tab.id);
+        await chrome.tabs.update(tab.id, { url });
+      }
       const id = tab.id as number;
       const t = await waitLoad(id, true);
       await prepare(s, t, "navigate");

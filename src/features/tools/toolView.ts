@@ -1,4 +1,4 @@
-import type { ContentBlock, ToolUsage } from "@/bindings";
+import type { ClaimFinding, ContentBlock, ToolUsage } from "@/bindings";
 import type { ToolCallView } from "@/features/chat/streams";
 
 /** A saved reply as the UI draws it: text, thinking and tool calls in order. */
@@ -7,7 +7,18 @@ export type ReplySegment =
   | { kind: "thinking"; text: string; seconds: number }
   | { kind: "tool"; call: ToolCallView }
   /** A note the user added while the reply ran, where the model read it (Phase 30). */
-  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number };
+  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number }
+  /** What the claim reviewer found (Phase 47). */
+  | ClaimCheckSegment;
+
+/** The claim check under a reply (Phase 47); `checking` while the reviewer is still at it. */
+export interface ClaimCheckSegment {
+  kind: "claimCheck";
+  model: string;
+  findings: ClaimFinding[];
+  error: string | null;
+  checking?: boolean;
+}
 
 /** A short summary of a provider tool result (Anthropic's web search). */
 export function providerResultBlocks(rawJson: string): {
@@ -59,6 +70,14 @@ export function replySegments(content: ContentBlock[]): ReplySegment[] {
           kind: "thinking",
           text: b.text,
           seconds: Math.max(1, Math.round((b.durationMs ?? 0) / 1000)),
+        });
+        break;
+      case "claimCheck":
+        out.push({
+          kind: "claimCheck",
+          model: b.model,
+          findings: b.findings,
+          error: b.error ?? null,
         });
         break;
       case "userNote":

@@ -23,6 +23,7 @@ pub mod attachments;
 pub mod benchmark;
 pub mod bundles;
 mod chat;
+pub mod claims;
 pub mod compaction;
 pub mod computer;
 mod context;

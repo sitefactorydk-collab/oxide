@@ -38,6 +38,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     showUnsupported: false,
     autoTitle: true,
     titleModel: null,
+    claimReviewer: null,
     thinkingBudget: 8000,
     images: [],
     effort: [],
@@ -86,7 +87,13 @@ export const DEFAULT_SETTINGS: AppSettings = {
     idleMinutes: 15,
     agentModel: null,
   },
-  chrome: { enabled: false, port: 47820, ask: false, closeTabs: true },
+  chrome: {
+    enabled: false,
+    port: 47820,
+    ask: false,
+    closeTabs: true,
+    playtestViewport: { enabled: false, width: 1280, height: 800 },
+  },
   computer: {
     enabled: false,
     display: null,

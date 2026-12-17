@@ -87,8 +87,32 @@ Add your own rules in the popup under **Overlays** (whole rules, e.g.
   focus, PageUp/PageDown/Home/End scroll). Games ignore them; `play` sends real input instead.
 - `play` attaches Chrome's debugger (the `debugger` permission, from version 0.1.3) to the tab
   for the length of the call, so Chrome shows its "started debugging this browser" bar meanwhile.
-  Closing that bar ends the call. It only runs on local pages, at most 300 steps and 20 seconds a
-  call (an `until` counts its timeout). If the tab's DevTools are open, Chrome may refuse it.
+  Closing that bar ends the call. It only runs on local pages, at most 300 steps and 60 seconds a
+  call, 20 seconds with a recording (an `until` counts its timeout; 20 seconds before 0.1.16).
+  If the tab's DevTools are open, Chrome may refuse it.
+- A held clock between calls (from 0.1.16): with `hold` `"auto"` (the default; when the page
+  draws with `requestAnimationFrame`) or `true`, a call ends with the page's clock held: the
+  stepped clock of recordings stays installed and stops, so animation loops, `performance.now`
+  and `Date.now` stand still while the model thinks. The next `play` on that tab releases it at
+  its start, after its setup evals, continuing from the held game time, and says how long the
+  hold lasted. It is also released when the reply ends, before `navigate` (and reload), when
+  the link to Oxide drops, and by the page itself after 10 minutes. Timers (`setTimeout`,
+  `setInterval`) and audio keep real time. `"hold": false` leaves the page running; then, when
+  a watched value from the end of the last call differs from this call's first reading, the
+  result says the page kept running between the calls.
+- Where mouse steps land (from 0.1.16): before every `move`, `click`, `mouse_down`, `mouse_up`
+  and `wheel`, the extension finds the element at the point (the topmost that takes pointer
+  events, as a real click would) and the timeline names it (`on #orb-frame (inside #life-orb)`,
+  or `on div.slot in #bottom-bar` for an element without an id). A step's `on` (a CSS selector)
+  or the call's `click_on` skips the step when the element isn't that one or inside it
+  (`click_on` doesn't apply to `move`). Without them, when expression-based clicks land on
+  something other than the first one's element, the result sums that up once.
+- An `until` that is true at its first check says "already true when the step began (it waited
+  for nothing)", and when every `until` of a call was, the result says so (from 0.1.16).
+- A playtest viewport (from 0.1.16): `"viewport": {"width": 1280, "height": 800}` emulates that
+  page size for the tab (`Emulation.setDeviceMetricsOverride`, keeping the device's scale)
+  until the reply ends or the tab navigates; the debugger stays attached between calls
+  meanwhile. Settings → Chrome → Playtest viewport applies one to every playtest.
 - An `eval` step's result comes back in full up to 1,500 characters (longer ones are cut, with
   how many characters were left out), 6,000 characters per call in all; after that, results are
   cut to 60 characters. `watch` readings and `until`'s last value are cut to 60 characters.

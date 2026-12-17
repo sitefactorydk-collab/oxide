@@ -1910,6 +1910,13 @@ mod tests {
         assert!(body.contains("\"around\": \"game.debug.screen(sk.x, sk.z)\""));
         assert!(body.contains("don't build your own\n     per-frame sampler"));
         assert!(body.contains("Don't replay the same scene just to re-time frames"));
+        // Phase 47: one call for timed things, click_on, untils that wait for nothing, the
+        // user's exact call, results only with their playtest line.
+        assert!(body.contains("inside **one** call"));
+        assert!(body.contains("\"click_on\": \"#game-canvas\""));
+        assert!(body.contains("already true when the step began"));
+        assert!(body.contains("run it as written"));
+        assert!(body.contains("only with the playtest line"));
     }
 
     /// The game-assets sample has valid front matter and names the tools it uses.

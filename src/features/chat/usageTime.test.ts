@@ -16,6 +16,9 @@ const usage = (u: Partial<Usage>): Usage => ({
   toolMs: 0,
   approvalMs: 0,
   prepareMs: 0,
+  reviewInputTokens: 0,
+  reviewOutputTokens: 0,
+  reviewMs: 0,
   ...u,
 });
 

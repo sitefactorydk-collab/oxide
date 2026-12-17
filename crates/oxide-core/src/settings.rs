@@ -148,6 +148,10 @@ pub struct ModelSettings {
     /// Effort levels set by hand, for models whose levels Oxide guessed wrong or couldn't find.
     /// Overrides what Oxide worked out.
     pub effort: Vec<ModelEffortOverride>,
+    /// The claim reviewer (Phase 47, `<providerId>/<model>`): after a reply that playtested and
+    /// then wrote a result into a Markdown file, this model checks each claim against the
+    /// playtests. `None`: off.
+    pub claim_reviewer: Option<String>,
 }
 
 /// The effort levels of one model, set in Settings → Models.
@@ -211,6 +215,7 @@ impl Default for ModelSettings {
             thinking_budget: DEFAULT_THINKING_BUDGET,
             images: Vec::new(),
             effort: Vec::new(),
+            claim_reviewer: None,
         }
     }
 }
@@ -419,6 +424,11 @@ impl AppSettings {
             .title_model
             .map(|m| m.trim().to_owned())
             .filter(|m| crate::model::split_model_id(m).is_some());
+        self.models.claim_reviewer = self
+            .models
+            .claim_reviewer
+            .map(|m| m.trim().to_owned())
+            .filter(|m| crate::model::split_model_id(m).is_some());
         // Valid ids only; the last answer for a model wins.
         let mut images: Vec<ModelImagesOverride> = Vec::new();
         for o in std::mem::take(&mut self.models.images).into_iter().rev() {
@@ -613,6 +623,17 @@ mod tests {
         let s = s.normalized();
         assert_eq!(s.models.thinking_budget, MIN_THINKING_BUDGET);
         assert_eq!(s.models.title_model, None);
+        // Phase 47: the claim reviewer is off by default and needs a valid model id.
+        assert_eq!(AppSettings::default().models.claim_reviewer, None);
+        let mut s = AppSettings::default();
+        s.models.claim_reviewer = Some(" anthropic/claude-opus-5-5 ".into());
+        assert_eq!(
+            s.normalized().models.claim_reviewer.as_deref(),
+            Some("anthropic/claude-opus-5-5")
+        );
+        let mut s = AppSettings::default();
+        s.models.claim_reviewer = Some("nonsense".into());
+        assert_eq!(s.normalized().models.claim_reviewer, None);
     }
 
     #[test]

@@ -72,6 +72,8 @@ fn keep_blocks(content: &[ContentBlock], current: bool) -> Vec<ContentBlock> {
             | ContentBlock::ToolUse { .. }
             | ContentBlock::ToolResult { .. }
             | ContentBlock::UserNote { .. } => true,
+            // Read by the model only when it found something (Phase 47).
+            ContentBlock::ClaimCheck { findings, .. } => !findings.is_empty(),
             ContentBlock::Thinking { signature, .. } => current && signature.is_some(),
             ContentBlock::ServerToolUse { .. } | ContentBlock::ServerToolResult { .. } => current,
         })
@@ -86,7 +88,9 @@ fn split_turns(content: &[ContentBlock], current: bool) -> Vec<ChatMessage> {
     for b in keep_blocks(content, current) {
         let (role, blocks) = match b {
             ContentBlock::ToolResult { .. } => (Role::User, vec![b]),
-            ContentBlock::UserNote { .. } => (Role::User, expand_notes(std::slice::from_ref(&b))),
+            ContentBlock::UserNote { .. } | ContentBlock::ClaimCheck { .. } => {
+                (Role::User, expand_notes(std::slice::from_ref(&b)))
+            }
             _ => (Role::Assistant, vec![b]),
         };
         match turns.last_mut() {
@@ -526,7 +530,16 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              game's screen-point helper (e.g. game.debug.screen(x, z)): recorded close-ups are \
              sharp, and crops of full frames aren't. Don't replay the same scene just to \
              re-time frames, and don't build your own per-frame sampler: record does that. A \
-             playtest: open \
+             call ends with the page's clock held (the default for games), so do a fight, a \
+             chase or anything else timed inside one call: click, wait until it starts, click \
+             again, wait until it's over. Set click_on to the game's canvas when clicking floor \
+             points or enemies, so a click that would land on the HUD is skipped and named \
+             instead of pressing it. An until that is already true at the start proves \
+             nothing. When the user gives an exact chrome__play call, run it as written; when \
+             they ask for a run from a fresh load, do it before changing any file, so the \
+             playtest budget isn't spent first. Write a result into a file only with the \
+             playtest line that shows it; anything else goes under Not tested. A playtest: \
+             open \
              the page and check the console; try each control on its own; then try to reach the \
              goal; then report what works, what's broken and how it feels. Call something \
              verified only when a watched number or a frame from this playtest shows it; mark \
@@ -1313,6 +1326,15 @@ mod tests {
         ));
         assert!(with(true).contains("don't build your own per-frame sampler: record does that"));
         assert!(with(true).contains("Don't replay the same scene just to re-time frames"));
+        // Phase 47: timed things in one call (the clock is held between calls), click_on, an
+        // until that waited for nothing, the user's exact call, fresh loads first, evidence.
+        assert!(with(true).contains("call ends with the page's clock held"));
+        assert!(with(true).contains("do a fight, a chase or anything else timed inside one call"));
+        assert!(with(true).contains("Set click_on to the game's canvas"));
+        assert!(with(true).contains("already true at the start proves nothing"));
+        assert!(with(true).contains("exact chrome__play call, run it as written"));
+        assert!(with(true).contains("before changing any file"));
+        assert!(with(true).contains("only with the playtest line that shows it"));
         assert!(!with(false).contains("chrome__play"));
     }
 

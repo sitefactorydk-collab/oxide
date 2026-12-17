@@ -198,6 +198,7 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
             port,
             ask: true,
             close_tabs: true,
+            ..Default::default()
         })
         .await;
     let code = bridge.start_pairing().code;
@@ -456,6 +457,20 @@ function frame() {
 requestAnimationFrame(frame);
 </script></body></html>"#;
 
+/// Phase 47: a canvas filling the page under a fixed HUD bar at the bottom left (with an orb
+/// inside it); presses on each are counted.
+const OVERLAY: &str = r#"<!doctype html><html><head><title>Overlay</title>
+<style>html,body{margin:0;height:100%;overflow:hidden;background:#123}canvas{display:block}
+#hud{position:fixed;left:0;bottom:0;width:300px;height:150px;background:#c33}
+#orb{width:100px;height:100px;margin:25px;border-radius:50%;background:#e66}</style>
+</head><body><canvas id="game"></canvas><div id="hud"><div id="orb"></div></div><script>
+const c = document.getElementById('game');
+c.width = innerWidth; c.height = innerHeight;
+var canvasClicks = 0, hudClicks = 0;
+c.addEventListener('mousedown', () => canvasClicks++);
+document.getElementById('hud').addEventListener('mousedown', () => hudClicks++);
+</script></body></html>"#;
+
 /// Phase 46h: a 20×20 box moving 1 page pixel per animation frame on the right, and a big
 /// area on the left that flickers every frame. `boxPoint()` gives the box's middle.
 const CLOSEUP: &str = r#"<!doctype html><html><head><title>Closeup</title>
@@ -504,6 +519,8 @@ async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
                     MOVER
                 } else if req.starts_with("GET /closeup") {
                     CLOSEUP
+                } else if req.starts_with("GET /overlay") {
+                    OVERLAY
                 } else {
                     GAME
                 };
@@ -535,6 +552,7 @@ async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
             port,
             ask: false,
             close_tabs: true,
+            ..Default::default()
         })
         .await;
     let code = bridge.start_pairing().code;
@@ -1221,7 +1239,8 @@ async fn play_records_with_the_stepped_and_the_live_clock() {
         &bridge,
         s,
         "rec-stepped",
-        json!({"steps": [{"wait": 1000}], "watch": ["boxX"], "record": {"fps": 30}}),
+        // hold: false, so the real clock comes back at the end (Phase 47 holds it by default).
+        json!({"steps": [{"wait": 1000}], "watch": ["boxX"], "record": {"fps": 30}, "hold": false}),
     )
     .await;
     let t = text(&r);
@@ -1402,6 +1421,132 @@ async fn play_records_sharp_closeups_around_a_moving_point() {
     assert!(summary.contains("motion near “boxPoint()”"), "{summary}");
     assert!(!summary.contains("the picture changes most"), "{summary}");
 
+    bridge.release(s, true).await;
+    let _ = d.stdin.write_all(b"quit\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
+}
+
+/// The number an eval step's timeline line ends with ("eval boxX - window.__end → 180").
+fn eval_number(t: &str, code: &str) -> f64 {
+    let line = t
+        .lines()
+        .find(|l| l.contains(&format!("eval {code} → ")))
+        .unwrap_or_else(|| panic!("no eval line for {code}: {t}"));
+    line.rsplit("→ ")
+        .next()
+        .and_then(|n| n.trim().parse().ok())
+        .unwrap_or_else(|| panic!("no number: {line}"))
+}
+
+/// Phase 47: a call ends with the page's clock held; 3 s later nothing has moved, the next call
+/// reads the same position before it releases the clock, and the box moves again after.
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_holds_the_clock_between_calls() {
+    let (bridge, mut d, origin, _dir) = game_session().await;
+    let s = "chat-hold";
+    let r = call(
+        &bridge,
+        s,
+        "tabs_create",
+        json!({"url": format!("{origin}/mover")}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text(&r));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [{"wait": 200}], "watch": ["boxX"], "frames": {"max": 0}}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(t.contains("The page's clock is held at game time"), "{t}");
+    // The last reading is taken once the clock is held: it is the held position.
+    let end: f64 = t
+        .split(", end ")
+        .nth(1)
+        .and_then(|r| r.split(',').next())
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or_else(|| panic!("an end value: {t}"));
+
+    // The model thinks for 3 s.
+    tokio::time::sleep(Duration::from_secs(3)).await;
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [
+            {"eval": format!("window.__end = {end}; boxX - window.__end")},
+            {"wait": 300},
+            {"eval": "Math.abs(boxX - window.__end) > 0 ? 1 : 0"}
+        ], "frames": {"max": 0}, "hold": false}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    // Read during setup, still held: exactly where the last call left it.
+    assert_eq!(
+        eval_number(&t, &format!("window.__end = {end}; boxX - window.__end")),
+        0.0,
+        "{t}"
+    );
+    assert!(t.contains("The page's clock was held for 3."), "{t}");
+    // Released after setup: the box moves again.
+    assert_eq!(
+        eval_number(&t, "Math.abs(boxX - window.__end) > 0 ? 1 : 0"),
+        1.0,
+        "{t}"
+    );
+    assert!(!t.contains("is held at game time"), "hold: false: {t}");
+    bridge.release(s, true).await;
+    let _ = d.stdin.write_all(b"quit\n").await;
+    let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;
+}
+
+/// Phase 47: with click_on, a click on the HUD over the canvas is skipped and the HUD named;
+/// a click on open canvas goes through; the timeline names where each landed.
+#[tokio::test]
+#[ignore = "needs Chrome, Python Playwright and the built extension"]
+async fn play_skips_clicks_that_miss_click_on_and_names_where_they_land() {
+    let (bridge, mut d, origin, _dir) = game_session().await;
+    let s = "chat-overlay";
+    let r = call(
+        &bridge,
+        s,
+        "tabs_create",
+        json!({"url": format!("{origin}/overlay")}),
+    )
+    .await;
+    assert!(!r.is_error, "{}", text(&r));
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let r = call(
+        &bridge,
+        s,
+        "play",
+        json!({"steps": [
+            {"click": "[75, innerHeight - 75]"},
+            {"click": "[innerWidth - 100, 100]"},
+            {"eval": "canvasClicks * 10 + hudClicks"}
+        ], "click_on": "canvas", "frames": {"max": 0}, "hold": false}),
+    )
+    .await;
+    let t = text(&r);
+    assert!(!r.is_error, "{t}");
+    assert!(
+        t.contains("skipped: the point is on #orb (inside #hud), not canvas"),
+        "{t}"
+    );
+    assert!(t.contains("on #game"), "{t}");
+    // One press on the canvas, none on the HUD.
+    assert_eq!(
+        eval_number(&t, "canvasClicks * 10 + hudClicks"),
+        10.0,
+        "{t}"
+    );
     bridge.release(s, true).await;
     let _ = d.stdin.write_all(b"quit\n").await;
     let _ = tokio::time::timeout(Duration::from_secs(10), d.child.wait()).await;

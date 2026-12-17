@@ -12,6 +12,7 @@ import type {
   ToolProgress,
   Usage,
 } from "@/bindings";
+import type { ClaimCheckSegment } from "@/features/tools/toolView";
 
 /** Where a tool call is. */
 export type ToolStatus =
@@ -60,7 +61,9 @@ export type LiveBlock =
   /** The conversation was compacted here (a summary stands in for what came before). */
   | { kind: "compaction"; compaction: Compaction }
   /** A note the user added while the reply ran, read by the model here (Phase 30). */
-  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number };
+  | { kind: "note"; text: string; attachments: ContentBlock[]; sentAt: number }
+  /** The claim reviewer's findings, or `checking` while it looks (Phase 47). */
+  | ClaimCheckSegment;
 
 /** A reply being written, built from `chatStream` events. */
 export interface LiveReply {
@@ -345,6 +348,38 @@ export function reduceStream(
           ...state.live,
           [id]: { ...live, blocks: [...endThinking(live.blocks, now), block] },
         },
+      };
+    }
+    case "claimChecking": {
+      if (!live) return state;
+      const block: LiveBlock = {
+        kind: "claimCheck",
+        model: event.model,
+        findings: [],
+        error: null,
+        checking: true,
+      };
+      return {
+        ...state,
+        live: {
+          ...state.live,
+          [id]: { ...live, blocks: [...endThinking(live.blocks, now), block] },
+        },
+      };
+    }
+    case "claimChecked": {
+      if (!live || event.block.type !== "claimCheck") return state;
+      const block: LiveBlock = {
+        kind: "claimCheck",
+        model: event.block.model,
+        findings: event.block.findings,
+        error: event.block.error ?? null,
+      };
+      // It takes the place of its "checking" line.
+      const blocks = live.blocks.filter((b) => !(b.kind === "claimCheck" && b.checking));
+      return {
+        ...state,
+        live: { ...state.live, [id]: { ...live, blocks: [...blocks, block] } },
       };
     }
     case "noteSentAfter":

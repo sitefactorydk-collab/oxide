@@ -69,7 +69,7 @@ pub use chat::{
     ChatStreamEvent, ConversationChanged, GenerateOptions, NoteRemoval, PendingNote, StopReason,
     StreamEvent, Usage,
 };
-pub use chrome::{ChromeSettings, ChromeStatus, PairedBrowser, PairingCode};
+pub use chrome::{ChromeSettings, ChromeStatus, PairedBrowser, PairingCode, PlaytestViewport};
 pub use computer::{
     ComputerActivity, ComputerActivityState, ComputerApp, ComputerApproval, ComputerApprovalKind,
     ComputerDisplay, ComputerModelSettings, ComputerSettings, ComputerStatus, ComputerTuning,
@@ -114,7 +114,9 @@ pub use mcp::{
     McpToolAnnotations, McpToolResult, McpTransport,
 };
 pub use memory::{MemoryItem, NewMemory};
-pub use message::{ContentBlock, Feedback, MediaSource, Message, Rating, Role};
+pub use message::{
+    ClaimFinding, ClaimKind, ContentBlock, Feedback, MediaSource, Message, Rating, Role,
+};
 pub use model::{Effort, ModelCapabilities, ModelInfo, ProviderModels, ThinkingStyle};
 pub use permission::{AutoMark, MAX_ALWAYS_ASK, PermissionMode, always_ask_matches};
 pub use plugin::{PluginEntry, PluginKind, PluginSource, PluginStatus};

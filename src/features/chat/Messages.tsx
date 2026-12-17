@@ -32,6 +32,7 @@ import {
   type TranscriptItem,
 } from "@/features/tools/toolGroups";
 import { replySegments } from "@/features/tools/toolView";
+import { ClaimCheckBlock } from "./ClaimCheck";
 import { ReadNote } from "./Notes";
 import { usageTimeText } from "./usageTime";
 import { useStreams } from "./streams";
@@ -114,6 +115,12 @@ function usageText(usage: Usage, modelLabel: string | null): string {
   // Where the reply's time went (Phase 46f).
   const time = usageTimeText(usage);
   if (time) parts.push(time);
+  // The claim reviewer's own request (Phase 47).
+  if (usage.reviewMs > 0)
+    parts.push(
+      `claim check: ${number.format(usage.reviewInputTokens)} input, ` +
+        `${number.format(usage.reviewOutputTokens)} output tokens, ${formatDuration(usage.reviewMs)}`,
+    );
   return (modelLabel ? `${modelLabel} · ` : "") + parts.join(" · ");
 }
 
@@ -434,6 +441,8 @@ function Entry({
       return <CompactionDivider compaction={entry.compaction} />;
     case "note":
       return <ReadNote text={entry.text} attachments={entry.attachments} />;
+    case "claimCheck":
+      return <ClaimCheckBlock check={entry} />;
     case "outside":
       return <ToolCallBlock call={entry.call} />;
     case "group":

@@ -25,6 +25,11 @@ export const RECORD_MAX_FRAMES = 600;
 export const CLOCK_ARM_MS = 500;
 /** Frames per `record_frame` message. */
 export const BATCH_FRAMES = 5;
+/**
+ * The longest a held clock stays held (Phase 47): the page's own safety net, in case nothing
+ * releases it (Oxide quit, the extension restarted).
+ */
+export const HOLD_MAX_MS = 600_000;
 
 export type ClockKind = "live" | "stepped";
 
@@ -308,15 +313,22 @@ export async function waitUntil(
   timeout: number,
   stop: () => void = () => undefined,
   every = 30,
-): Promise<{ met: boolean; after: number; last: { value?: unknown; error?: string } }> {
+): Promise<{
+  met: boolean;
+  after: number;
+  last: { value?: unknown; error?: string };
+  /** Met at the very first check (Phase 47): the step waited for nothing. */
+  first: boolean;
+}> {
   const start = clock.now();
   let last: { value?: unknown; error?: string } = {};
-  for (;;) {
+  for (let check = 0; ; check++) {
     stop();
     last = await test();
-    if (last.error !== undefined) return { met: false, after: clock.now() - start, last };
-    if (last.value) return { met: true, after: clock.now() - start, last };
-    if (clock.now() - start >= timeout) return { met: false, after: clock.now() - start, last };
+    const after = clock.now() - start;
+    if (last.error !== undefined) return { met: false, after, last, first: false };
+    if (last.value) return { met: true, after, last, first: check === 0 };
+    if (after >= timeout) return { met: false, after, last, first: false };
     await clock.sleep(every);
   }
 }
@@ -338,6 +350,13 @@ export interface PageClock {
   step(ms: number): { t: number; ran: number };
   presented(): Promise<void>;
   restore(): { t: number | null };
+  /**
+   * Holds the clock (Phase 47): game time stops where it is, animation callbacks wait, and it
+   * stays so until `restore` (or `maxMs` of real time, the safety net).
+   */
+  hold(maxMs: number): { t: number };
+  /** The hold's game time and how long it has lasted in real time, or null when not held. */
+  heldInfo(): { t: number; ms: number } | null;
 }
 
 /** What the clock touches on a page's window (the real `window` in the page). */
@@ -370,6 +389,9 @@ export interface ClockWindow {
  * new time. `restore` puts the real clock back, continuing from the game time reached, so the
  * game doesn't jump. If nothing steps the clock for 3 s (the playtest was cut off), it restores
  * itself. Timers (setTimeout, setInterval) and audio stay on real time.
+ *
+ * `hold` (Phase 47) stops game time where it is between two playtests, so the world doesn't run
+ * on while the model thinks; the 3 s watchdog then waits for the hold's own limit instead.
  */
 export function installClock(win: ClockWindow): { ok: boolean } {
   type Cb = (t: number) => void;
@@ -391,6 +413,7 @@ export function installClock(win: ClockWindow): { ok: boolean } {
   let queue = new Map<number, Cb>();
   let nextId = 1_000_000_000;
   let lastStep = T.now();
+  let held: { since: number; max: number } | null = null;
   win.performance.now = () => (game === null ? real() : game);
   win.Date.now = () => Math.floor((game === null ? real() : game) + dateBase);
   win.requestAnimationFrame = (cb: Cb) => {
@@ -403,6 +426,7 @@ export function installClock(win: ClockWindow): { ok: boolean } {
   };
   const restore = () => {
     T.clearInterval(watchdog);
+    held = null;
     if (game !== null) T.offset = game - T.now();
     win.performance.now = () => T.now() + T.offset;
     win.Date.now = () => Math.floor(T.now() + T.offset + dateBase);
@@ -417,7 +441,8 @@ export function installClock(win: ClockWindow): { ok: boolean } {
     return { t };
   };
   const watchdog = T.setInterval(() => {
-    if (game !== null && T.now() - lastStep > 3_000) restore();
+    if (game === null) return;
+    if (held ? T.now() - held.since > held.max : T.now() - lastStep > 3_000) restore();
   }, 1_000);
   win.__oxClock = {
     pending: () => queue.size,
@@ -425,6 +450,8 @@ export function installClock(win: ClockWindow): { ok: boolean } {
       const now: number = (game === null ? real() : game) + ms;
       game = now;
       lastStep = T.now();
+      // A recording drives the clock now.
+      held = null;
       const due = queue;
       queue = new Map();
       for (const cb of due.values()) {
@@ -440,6 +467,12 @@ export function installClock(win: ClockWindow): { ok: boolean } {
     },
     presented: () => new Promise<void>((res) => T.raf(() => T.raf(() => res()))),
     restore,
+    hold(maxMs: number) {
+      if (game === null) game = real();
+      held = { since: T.now(), max: maxMs };
+      return { t: game };
+    },
+    heldInfo: () => (held && game !== null ? { t: game, ms: T.now() - held.since } : null),
   } satisfies PageClock;
   return { ok: true };
 }

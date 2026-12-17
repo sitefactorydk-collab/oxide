@@ -6,6 +6,22 @@ use serde::Serialize;
 
 use crate::context::civil_date;
 
+/// The claim check under a reply, as exports write it (Phase 47).
+fn claim_check_markdown(findings: &[oxide_core::ClaimFinding]) -> String {
+    if findings.is_empty() {
+        return "> Claim check: nothing to look at".to_owned();
+    }
+    let mut lines = vec![format!(
+        "> Claim check: {} claim{} to look at",
+        findings.len(),
+        if findings.len() == 1 { "" } else { "s" }
+    )];
+    for f in findings {
+        lines.push(format!("> - {} — {}", f.claim.trim(), f.why.trim()));
+    }
+    lines.join("\n")
+}
+
 /// Identifies Oxide's JSON export format.
 pub const EXPORT_FORMAT: &str = "oxide.conversation";
 pub const EXPORT_VERSION: u32 = 1;
@@ -78,6 +94,9 @@ pub fn export_markdown(conversation: &Conversation, thread: &[Message], now_ms: 
                         lines.push(format!("> _{} attached file(s)_", attachments.len()));
                     }
                     parts.push(lines.join("\n"));
+                }
+                ContentBlock::ClaimCheck { findings, .. } => {
+                    parts.push(claim_check_markdown(findings));
                 }
                 _ => {}
             }
@@ -202,6 +221,13 @@ pub fn export_html(
                         "<div class=\"user\"><div class=\"who\">You · sent while Oxide was \
                          working{files}</div><div class=\"body\">{}</div></div>\n",
                         render(text)
+                    ));
+                    wrote = true;
+                }
+                ContentBlock::ClaimCheck { findings, .. } => {
+                    out.push_str(&format!(
+                        "<p class=\"note\">{}</p>\n",
+                        escape(&claim_check_markdown(findings)).replace('\n', "<br>")
                     ));
                     wrote = true;
                 }

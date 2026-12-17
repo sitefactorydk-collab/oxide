@@ -1707,6 +1707,94 @@ Requested by the user on 2026-12-16, after the two Phase 46g exit-check chats in
 3. Scrub the recording in the transcript: the player shows the sharp close-ups.
 4. Phase 46g's check 4, if not done yet: under the stepped clock, a 2 s key hold (or 2 s of walking to a click) moves the hero as far as 2 s of normal play, and the game runs normally afterwards.
 
+### Phase 47 — Playtests that stay honest: a held clock between calls, clicks that say where they land, a claim check
+Requested by the user on 2026-12-17, after six Emberfall milestone chats (M11b–M11f, Strata `qwen4-35b-a3b-ud-q4_k_xl`, exports in `C:\AI Apps\emberfall\oxide.logs`) were reviewed one by one. The game work mostly landed; the playtests and the write-ups around them didn't. Every fix below is game-agnostic.
+
+**What happened:**
+1. **The world kept running between `chrome__play` calls.** In M11c, M11e and M11f the hero walked into a skeleton's aggro range in one call, and the model then thought for 4–40 s before the next call. The skeleton hit or killed him in that gap, every time. No fight from a fresh load was ever measured. The model blamed "balance" ("~1 s engaged") twice before the cause was found.
+2. **Clicks landed on the HUD without anyone noticing.** In M11b about 30 click steps on floor points landed on the bottom bar's orbs once the camera had followed the hero (the timeline said only "click at 1386,565"). In M11c a click meant for a skeleton landed on the potion slot and drank a potion. The prompts asked the model to check `document.elementFromPoint` by hand before each click; it did that for one click out of many.
+3. **`until` steps that waited for nothing passed as proof.** M11d's "5 of 5 clicks set attackTarget" used `until: target set || … || !attackTarget`, met after 1 ms in every run, so no fight was watched. M11d's pause test read a value while still paused. Each run's timeline said "met after 1 ms", and nothing pointed out what that meant.
+4. **Claims went into MILESTONES.md that no tool result showed:**
+   - an "unfrozen" click test that was frozen, with `attackTarget` set by an eval (M11b);
+   - a "stuck at a wall" bug that didn't exist: the clicks were inside a wall, because tile numbers were mistaken for metres (M11b), and the "fix" slid the hero at up to 40 m/s (M11b follow-up);
+   - "3 misses, re-picked until the canvas" that never happened in that chat (M11e), then moved to another chat where nothing was re-picked either (M11f);
+   - "one call that clicked the body and watched the fight", whose calls held no body click (M11f).
+5. **The user's exact steps were rewritten.** M11f was told: one call with click floor → until visible → click body → until the fight ends; both of its calls stopped after "until visible". M11e reordered a proof (press, pause, release) into pause-first, which the old buggy code would also have passed, and threw away the first run, which had actually proved the fix.
+6. **The 20 s per-call cap split walks and fights over several calls**, which made point 1 worse.
+7. **The window was 1280×529 page pixels** (the user's Chrome window). A short window put east-bound floor points under the HUD and enemies off screen until they were nearly in range. Oxide can't resize the user's window, but it can emulate a viewport for the playtest tab.
+
+(Not a problem: previews already send `Cache-Control: no-store`. M11d's "the `?fresh=2` page ran cached modules" was a wrong guess and needs no task.)
+
+**Clean-room:** Oxide's own features and wording.
+
+**Tasks:**
+- **A held clock between calls (extension 0.1.16; `extension/src/record.ts` `installClock`, `extension/src/play.ts`, `extension/src/background.ts`; `crates/oxide-agent/src/tools/chrome.rs`):**
+  - A new `chrome__play` argument `hold`: `"auto"` (default), `true` or `false`. With `true`, or with `"auto"` on a page whose stepped clock gets animation callbacks (the same test as Phase 46g's fallback), the call **ends with the page's clock held**: the stepped clock from 46g stays installed and stops advancing, so `requestAnimationFrame` loops, `performance.now` and `Date.now` stand still.
+  - The next `chrome__play` on that tab **releases the hold at its start**, before its first timed step, continuing from the held game time, so nothing jumps. Setup evals run while still held.
+  - The hold is also released when the reply ends, on `chrome__navigate` (including `reload`), when the tab closes or the bridge disconnects, and after **10 minutes** as a safety net. A released hold puts the real clock back as 46g's end-of-run does.
+  - `setTimeout`/`setInterval` and audio keep real time while held (as in 46g); the description says so.
+  - The result's first lines say: "The page's clock is held at game time X s until your next chrome__play (hold: false to let it run)." The next result says how long the hold lasted in real time.
+  - A recording (46g) and a hold work together: a recorded call ends held.
+  - Chrome tools that only read (`chrome__get_console`, `chrome__frames`, page text) don't release the hold.
+  - **A hint when time passed unheld:** if a `chrome__play` ran with `hold: false` (or on a page where `"auto"` found no callbacks) and a watched value from the end of the previous call differs from the same expression's first reading in this call, the result says: "<expr> changed between your calls (A → B in N s of real time): the page kept running while you were thinking. Use hold, or do the whole sequence in one call."
+- **Clicks that say where they land (`extension/src/play.ts`, a new `extension/src/hit.ts`):**
+  - Before every mouse step (`click`, `mouse_down`, `mouse_up`, `move`, `wheel`), the extension finds the element at the point (`document.elementFromPoint` in the page, honouring `pointer-events`) and the timeline names it: "click at “expr” → at 1386,565 on #orb-frame (inside #life-orb)". An element without an id is named by tag and its nearest ancestor with an id or class, e.g. "div.orb-frame in #bottom-bar".
+  - A new optional per-step key `on` (CSS selector), and a call-level default `"click_on"`: when the element at the point is not that element or inside it, the step is **skipped** with "skipped: the point is on #orb-frame, not #game-canvas". The model can then pick another point. A skipped click counts as a timeline note, not an error.
+  - Without `on`: if an expression-based mouse step lands on an element other than the one under the call's first expression-based click (usually the canvas), the result adds once: "N clicks landed on something other than <first element> (#orb-frame ×3): set click_on to skip those."
+  - `move` steps used for hovering are named but never skipped by `click_on` (only `on` on that step skips them).
+- **`until` that waited for nothing (`extension/src/play.ts`):**
+  - When an `until` is true at its **first** check, the timeline says "already true when the step began (it waited for nothing)" instead of "met after 1 ms". When every `until` of a call was true at its first check, the result's summary adds one line: "No until in this run waited: check that their conditions can be false at the start."
+- **Longer calls (`extension/src/play.ts` `MAX_MS`, `chrome.rs`):** a call may take up to **60 s** when it has no recording (a recording stays capped at 20 s and 600 frames). The bridge's request timeout grows to match. The error for a call that's too long names both caps.
+- **A playtest viewport (`chrome__play` argument `viewport`, Settings → Browser):**
+  - `viewport: {"width": 1280, "height": 800}` emulates that page size for the tab (`Emulation.setDeviceMetricsOverride`, keeping the device's scale), from the start of the call until the reply ends or the tab navigates. The first line's viewport text reports it.
+  - A setting "Playtest viewport" (off by default; width and height) applies it to every `chrome__play` that doesn't pass its own. When the user's real viewport is shorter than 640 page pixels and the setting is off, the first result of a reply adds once: "The page is only N px tall: fixed UI covers more of it, and things near the bottom edge go off screen. viewport: {width, height} gives a taller page for the playtest."
+- **A claim check before a box is ticked (`crates/oxide-agent/src/chat.rs`, a new `crates/oxide-agent/src/claims.rs`):**
+  - **Trigger:** an `edit_file`/`write_file` on a Markdown file that adds a ticked box (`- [x]`) or a line with "proven", "proof", "verified" or "passes" (case-insensitive), in a reply that ran at least one `chrome__play`.
+  - **A hint in that tool's result:** "You just wrote a result. Before you finish, list each claim with the playtest line that shows it (call number and timeline line or watched value). Mark any claim without one as Not tested, and fix the file."
+  - **A review by another model (optional; Settings → Models → "Claim reviewer", default off, any model the user has, e.g. a cloud model while the chat runs a local one):**
+    - When the reply ends and the trigger fired, the reviewer gets the user's message, the text the reply added to those files, and the reply's `chrome__play` calls (their steps and their timelines, compacted the way Phase 13b compacts tool results, at most ~30K tokens).
+    - It is asked for a short JSON list: each claim it can't find support for, with why. It also checks the user's own steps: when the user's message holds numbered steps or a fenced JSON block with `"steps"`, it lists any step no call carried out, or carried out in another order.
+    - The findings are shown under the reply as a collapsible "Claim check: N claims to look at" (or "Claim check: nothing to look at"). When there is at least one finding, they also go back to the chat model as a queued note (Phase 30's mechanism), so it fixes the file or says why the claim holds, in one more turn. At most one review per reply.
+    - The reviewer's cost and time show in the reply's usage line (Phase 46f) as their own entry.
+- **The user's exact call:** when the user's message contains a fenced JSON block with a `"steps"` array, the first `chrome__play` in the reply whose steps don't contain those steps in that order (step kinds and expressions, whitespace ignored) gets a hint: "The user gave an exact chrome__play call; this one differs (missing: click “…”, until “…”). Run theirs as written unless it fails." The hint is given once per reply.
+- **Wording (`chrome__play`'s description and schema, the system prompt's playtest paragraph, the sample playtest skill, `extension/README.md`):**
+  - End a call with the clock held (the default for games) and do a fight, a chase or anything else timed **inside one call**: click, wait until, click again, wait until it's over.
+  - Set `click_on` to the game's canvas when clicking floor points or enemies.
+  - An `until` that is already true at the start proves nothing.
+  - When the user asks for a run from a fresh load, do it **before** changing any file, so the playtest budget isn't spent first.
+  - Write a result only with the playtest line that shows it; anything else goes under Not tested.
+- **Docs:** PROGRESS.md; notes in `extension/src/hit.ts` and `crates/oxide-agent/src/claims.rs`.
+
+**Tests:**
+- **Vitest (extension):**
+  - The hold: a call ends with the clock stopped; time doesn't move while held; the next call releases it at its start and continues from the held time; release on navigate, on disconnect and after the safety timeout; `hold: false` leaves the real clock; `"auto"` holds only when callbacks came.
+  - Hit names: id, class with an ancestor, and plain tags; `pointer-events: none` layers are passed through.
+  - `on` and `click_on` skip a mismatched click with the reason and let a matching one through; hover `move` steps aren't skipped by `click_on`; the "landed on something other than" summary.
+  - `until` true at its first check gives the "waited for nothing" note, and the summary line when all were.
+  - The 60 s cap without a recording; the 20 s cap with one.
+  - `viewport` emulation is applied and reported.
+- **Rust:**
+  - The hold text in the result and the "changed between your calls" hint (given when a watched value differs across calls without a hold; not given with a hold or for a different expression).
+  - The claim-check trigger (a ticked box or "proven" in Markdown after a `chrome__play`; not for code files, and not in a reply without playtests) and its hint text.
+  - The reviewer: the request it builds (user message, added text, compacted calls, the 30K cap); parsing its JSON; findings shown and queued as one note; no review when the setting is off; at most one per reply.
+  - The exact-call hint: given for a call missing or reordering the user's steps; not given for a call that contains them (extra steps allowed); once per reply.
+  - The short-viewport note, once per reply, only when the setting is off.
+  - The description, prompt and skill wording.
+- **Frontend (Vitest):** the "Claim check" block under a reply (with and without findings), the two new settings (fake backend), and any new command's capability entry (`acl.rs` tests).
+- **Real Chrome** (ignored test in `crates/oxide-bridge/tests/real_chrome.rs`):
+  - A page whose box moves 10 px per animation frame: a call ends held; 3 s later the box's x is unchanged; the next call's first watch reads the same x, and the box moves again after its start.
+  - A page with a fixed overlay over part of a canvas: a click step with `click_on: "canvas"` on the overlay is skipped with the overlay's name; one on open canvas goes through.
+
+**Exit (manual, on Windows):**
+1. Reload the extension in `chrome://extensions` (0.1.16) and restart Oxide.
+2. **Hold:** in an Emberfall chat, ask the model to walk the hero to about (44, 8), stop, and wait 30 s before its next call. The next call's first readings show the hero, the skeletons and their life exactly as the previous call left them, and the result says how long the hold lasted.
+3. **Clicks:** ask for a click at the life orb's centre with `click_on: "#game-canvas"`: the timeline says it was skipped and names the orb. Without `click_on`, the timeline names the element it landed on.
+4. **The fight:** paste the M11g prompt (written in the review of M11f; it holds an exact `chrome__play` call for the fight with the skeleton near (54, 12)). The model runs the call as written, the fight ends inside it, and the result reports the skeleton's life falling and the hero's life at the end. Whether the hero wins doesn't matter; the measurement does.
+5. **Claim check:** with the "Claim reviewer" set to a cloud model, let the model tick the milestone. A "Claim check" block appears under the reply. Any finding it lists is either fixed in MILESTONES.md or answered in the next turn.
+6. **Viewport:** set "Playtest viewport" to 1280×800; a playtest's first line reports 1280×800 page pixels, and the game draws to that size during the reply and goes back to the window's size afterwards.
+
+**Built (2026-12-17):** as planned, with the deviations in PROGRESS.md's Phase 47 section (the hold and between-calls texts come from the extension; the hold comes before the call's last frame and reading; the findings are a content block of their own; the viewport setting is under Settings → Chrome).
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

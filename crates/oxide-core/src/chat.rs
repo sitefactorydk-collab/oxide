@@ -110,6 +110,11 @@ pub struct Usage {
     /// Time spent building each step's request before it was sent: compaction, clearing old
     /// results and images, counting tokens.
     pub prepare_ms: u32,
+    /// The claim reviewer's request (Phase 47), counted apart from the reply's own: tokens and
+    /// how long it took. 0 when there was no review.
+    pub review_input_tokens: u32,
+    pub review_output_tokens: u32,
+    pub review_ms: u32,
 }
 
 impl Usage {
@@ -133,6 +138,9 @@ impl Usage {
         pick(&mut self.tool_ms, other.tool_ms);
         pick(&mut self.approval_ms, other.approval_ms);
         pick(&mut self.prepare_ms, other.prepare_ms);
+        pick(&mut self.review_input_tokens, other.review_input_tokens);
+        pick(&mut self.review_output_tokens, other.review_output_tokens);
+        pick(&mut self.review_ms, other.review_ms);
     }
 }
 
@@ -238,6 +246,16 @@ pub enum StreamEvent {
     /// The model read the waiting note between two steps: `block` (a
     /// [`ContentBlock::UserNote`]) is now the reply's newest block.
     NoteRead {
+        block: ContentBlock,
+    },
+    /// The claim reviewer is looking at what the reply wrote (Phase 47).
+    #[serde(rename_all = "camelCase")]
+    ClaimChecking {
+        model: String,
+    },
+    /// The claim reviewer's findings: `block` (a [`ContentBlock::ClaimCheck`]) is now the
+    /// reply's newest block.
+    ClaimChecked {
         block: ContentBlock,
     },
     /// The reply ended before the note could be read: it was sent as the next message

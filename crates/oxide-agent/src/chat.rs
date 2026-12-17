@@ -241,6 +241,9 @@ pub struct ChatService {
     /// Notes the user added while a reply runs, by chat id (Phase 30). Locked before
     /// `running` when both are needed; never held across `.await`.
     pending_notes: Mutex<HashMap<String, PendingNote>>,
+    /// Lines a file tool added to a Markdown file, by (chat id, path as the model gave it), for
+    /// the claim check (Phase 47); taken when the call's result goes into the reply.
+    markdown_added: Mutex<HashMap<(String, String), String>>,
 }
 
 /// A chat's last request: its prompt overhead (system prompt, tools), how the provider's own
@@ -358,6 +361,8 @@ struct ContextState {
     continued: bool,
     /// How often the reply was nudged after a turn with only thinking (Phase 46d).
     silent_nudges: u32,
+    /// The claim reviewer already looked at this reply (Phase 47: at most once).
+    claims_reviewed: bool,
 }
 
 impl ContextState {
@@ -519,6 +524,7 @@ impl ChatService {
             auto_marks: Mutex::new(HashMap::new()),
             safety_timeout: Mutex::new(SAFETY_TIMEOUT),
             pending_notes: Mutex::new(HashMap::new()),
+            markdown_added: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1178,6 +1184,7 @@ impl ChatService {
         if let Some(c) = self.tools.chrome() {
             c.release(&cid, stop_reason != StopReason::Stopped).await;
         }
+        lock(&self.markdown_added).retain(|(c, _), _| c != &cid);
         // And stops controlling the computer: held keys come up, the control bar goes.
         if let Some(c) = self.tools.computer() {
             c.end(&cid).await;
@@ -1867,6 +1874,12 @@ impl ChatService {
         let cid = conversation.id.as_str();
         let mut setup = self.setup(conversation, provider_label).await?;
         setup.check_lines = crate::permissions::thread_lines(thread);
+        // Phase 47: the user's exact chrome__play steps, and whether playtests get a viewport.
+        reply.playtests.user_steps = thread
+            .last()
+            .filter(|m| m.role == Role::User)
+            .and_then(|m| crate::claims::user_steps(&plain_text(&m.content)));
+        reply.playtests.viewport_setting = setup.settings.chrome.playtest_viewport.enabled;
         let compactions = self.store.compactions(cid).await.unwrap_or_default();
         let (history, compacted) = history_for(thread, &compactions);
         let mut probe = ChatRequest::new(setup.model.clone(), Vec::new());
@@ -1906,6 +1919,7 @@ impl ChatService {
             nudge: None,
             continued: false,
             silent_nudges: 0,
+            claims_reviewed: false,
         };
         let max_steps = setup.max_steps;
         let mut steps = 0u32;
@@ -2087,6 +2101,22 @@ impl ChatService {
                     );
                     steps += 1;
                     ctx.nudge = Some(SILENT_NUDGE.to_owned());
+                }
+                // Phase 47: the reply wrote results after playtesting; the claim reviewer (when
+                // one is set) checks them once. With findings, the model reads them and gets one
+                // more turn.
+                Outcome::Finished(StopReason::EndTurn)
+                    if !ctx.claims_reviewed
+                        && !reply.claims.is_empty()
+                        && steps < max_steps
+                        && !lock(&self.pending_notes).contains_key(cid)
+                        && let Some(reviewer) = setup.settings.models.claim_reviewer.clone() =>
+                {
+                    ctx.claims_reviewed = true;
+                    if !self.review_claims(cid, thread, &reviewer, reply).await {
+                        return Ok(Outcome::Finished(StopReason::EndTurn));
+                    }
+                    steps += 1;
                 }
                 // The model ended while its own task list still has open steps, without
                 // asking anything ("Let me check …, then write the files."): once per reply,
@@ -3712,8 +3742,9 @@ impl ChatService {
         // Results that arrived (also before a stop) go into the reply in call order.
         let mut outs = done.into_inner().unwrap_or_else(|e| e.into_inner());
         outs.sort_by_key(|(i, _)| *i);
-        for (i, out) in outs {
+        for (i, mut out) in outs {
             if let Some(r) = ready.get(i) {
+                self.claim_hint(cid, &r.input, &mut out, reply);
                 reply.push_result(&r.call.id, out);
             }
         }
@@ -3859,10 +3890,41 @@ impl ChatService {
                 {
                     return out;
                 }
+                // A write or edit of a Markdown file: what it added, for the claim check
+                // (Phase 47).
+                let markdown = matches!(op, FileOp::Write | FileOp::Edit)
+                    .then(|| input.get("path").and_then(Value::as_str))
+                    .flatten()
+                    .filter(|p| crate::claims::is_markdown(p))
+                    .map(str::to_owned);
+                let read = |sb: &Sandbox, p: &str| {
+                    sb.resolve(p)
+                        .ok()
+                        .and_then(|f| std::fs::read_to_string(f).ok())
+                        .unwrap_or_default()
+                };
                 let (sb, input) = (sandbox.clone(), input.clone());
-                match tokio::task::spawn_blocking(move || sb.run(op, &input)).await {
-                    Ok(Ok(t)) => text(t),
-                    Ok(Err(e)) => ToolOutput::error(e),
+                let job = move || {
+                    let before = markdown.as_deref().map(|p| read(&sb, p));
+                    let out = sb.run(op, &input);
+                    let added = match (&markdown, before, &out) {
+                        (Some(p), Some(old), Ok(_)) => {
+                            Some((p.clone(), crate::claims::added_lines(&old, &read(&sb, p))))
+                        }
+                        _ => None,
+                    };
+                    (out, added)
+                };
+                match tokio::task::spawn_blocking(job).await {
+                    Ok((out, added)) => {
+                        if let Some((path, added)) = added {
+                            lock(&self.markdown_added).insert((cid.to_owned(), path), added);
+                        }
+                        match out {
+                            Ok(t) => text(t),
+                            Err(e) => ToolOutput::error(e),
+                        }
+                    }
                     Err(e) => ToolOutput::error(format!("The file tool failed: {e}")),
                 }
             }
@@ -4090,6 +4152,20 @@ impl ChatService {
         let Some(c) = self.tools.chrome() else {
             return ToolOutput::error("Chrome isn't available in this build.");
         };
+        // Settings → Chrome → Playtest viewport (Phase 47), unless the call passes its own.
+        let with_viewport;
+        let mut input = input;
+        if tool == CHROME_PLAY
+            && input.get("viewport").is_none_or(Value::is_null)
+            && let Ok(settings) = self.store.app_settings().await
+            && settings.chrome.playtest_viewport.enabled
+        {
+            let v = settings.chrome.playtest_viewport;
+            let mut changed = input.clone();
+            changed["viewport"] = serde_json::json!({"width": v.width, "height": v.height});
+            with_viewport = changed;
+            input = &with_viewport;
+        }
         let recording = input
             .get("record")
             .is_some_and(|r| !r.is_null() && r != &Value::Bool(false));
@@ -4639,6 +4715,140 @@ impl ChatService {
     /// A short non-streaming job (titles, memory) on a small model: the configured one, or a
     /// cheap one from the chat's endpoint. `anthropic_max` caps output on Anthropic;
     /// others get room for reasoning models' thinking.
+    /// The claim hint (Phase 47): a write or edit that added a result to a Markdown file after a
+    /// playtest in this reply gets told to back each claim with a playtest line, and its added
+    /// lines go to the claim reviewer.
+    fn claim_hint(&self, cid: &str, input: &Value, out: &mut ToolOutput, reply: &mut ReplyBuilder) {
+        let Some(path) = input.get("path").and_then(Value::as_str) else {
+            return;
+        };
+        let Some(added) = lock(&self.markdown_added).remove(&(cid.to_owned(), path.to_owned()))
+        else {
+            return;
+        };
+        if out.is_error || !reply.has_played() || !crate::claims::claims_a_result(&added) {
+            return;
+        }
+        out.content
+            .push(ContentBlock::text(crate::claims::CLAIM_HINT));
+        reply.claims.push((path.to_owned(), added));
+    }
+
+    /// The claim reviewer (Phase 47): another model checks what the reply wrote against its
+    /// playtests. Its findings go into the reply as a `ClaimCheck` block (shown under the
+    /// reply, read by the model when there are any). Returns whether it found something.
+    async fn review_claims(
+        &self,
+        cid: &str,
+        thread: &[Message],
+        reviewer: &str,
+        reply: &mut ReplyBuilder,
+    ) -> bool {
+        self.emit(
+            cid,
+            StreamEvent::ClaimChecking {
+                model: reviewer.to_owned(),
+            },
+        );
+        let user = thread
+            .last()
+            .filter(|m| m.role == Role::User)
+            .map(|m| plain_text(&m.content))
+            .unwrap_or_default();
+        let playtests = reply.playtest_record();
+        let prompt = crate::claims::review_prompt(&crate::claims::ReviewInput {
+            user_message: &user,
+            added: &reply.claims,
+            playtests: &playtests,
+        });
+        let started = Instant::now();
+        let answer =
+            tokio::time::timeout(REVIEW_TIMEOUT, self.review_request(reviewer, prompt)).await;
+        reply.review.review_ms = reply
+            .review
+            .review_ms
+            .saturating_add(millis(started.elapsed()).max(1));
+        let (findings, error) = match answer {
+            Ok(Ok((text, usage))) => {
+                reply.review.review_input_tokens = reply
+                    .review
+                    .review_input_tokens
+                    .saturating_add(usage.input_tokens);
+                reply.review.review_output_tokens = reply
+                    .review
+                    .review_output_tokens
+                    .saturating_add(usage.output_tokens);
+                match crate::claims::parse_findings(&text) {
+                    Ok(f) => (f, None),
+                    Err(e) => (Vec::new(), Some(e)),
+                }
+            }
+            Ok(Err(e)) => (Vec::new(), Some(short_error(&e.to_string()))),
+            Err(_) => (
+                Vec::new(),
+                Some(format!(
+                    "the reviewer took longer than {} s",
+                    REVIEW_TIMEOUT.as_secs()
+                )),
+            ),
+        };
+        tracing::info!(
+            conversation = %cid, reviewer, findings = findings.len(), error = ?error,
+            "claim check"
+        );
+        let found = !findings.is_empty();
+        let block = ContentBlock::ClaimCheck {
+            model: reviewer.to_owned(),
+            findings,
+            error,
+        };
+        reply.push_note(block.clone());
+        self.emit(cid, StreamEvent::ClaimChecked { block });
+        found
+    }
+
+    /// One request to the claim reviewer: its answer and token counts.
+    async fn review_request(
+        &self,
+        model_id: &str,
+        prompt: String,
+    ) -> Result<(String, Usage), AgentError> {
+        let (provider_id, model) = split_model_id(model_id)
+            .ok_or_else(|| AgentError::Invalid("unknown claim reviewer".into()))?;
+        let (config, provider) = self.registry.provider(provider_id).await?;
+        let caps = self
+            .registry
+            .find(model_id)
+            .await
+            .map(|m| m.capabilities)
+            .unwrap_or_default();
+        let mut request = ChatRequest::new(model, vec![ChatMessage::user(prompt)]);
+        request.system = Some(crate::claims::REVIEW_SYSTEM.to_owned());
+        request.max_tokens = Some(match config.kind {
+            ProviderKind::Anthropic => 2_000,
+            // Reasoning models spend output tokens before the answer.
+            _ => 4_096,
+        });
+        if (config.kind == ProviderKind::Anthropic
+            && caps.thinking == ThinkingStyle::Adaptive
+            && caps.thinking_off)
+            || caps.thinking == ThinkingStyle::Switch
+        {
+            request.thinking = Thinking::Off;
+        }
+        let mut stream = provider.stream(request).await?;
+        let mut text = String::new();
+        let mut usage = Usage::default();
+        while let Some(event) = stream.next().await {
+            match event? {
+                ChatEvent::TextDelta(t) => text.push_str(&t),
+                ChatEvent::Usage(u) => usage.merge(u),
+                _ => {}
+            }
+        }
+        Ok((text, usage))
+    }
+
     async fn quick_text(
         &self,
         convo: &Conversation,
@@ -4796,6 +5006,9 @@ struct OpenCall {
 
 /// The playtest tool's name as models call it.
 const PLAYTEST_TOOL: &str = "chrome__play";
+/// The longest the claim reviewer may take (Phase 47).
+const REVIEW_TIMEOUT: Duration = Duration::from_secs(180);
+
 /// Every how many playtests in one reply the reminder comes (Phase 46c).
 const PLAYTEST_NUDGE_EVERY: usize = 25;
 
@@ -4879,6 +5092,26 @@ struct ReplyBuilder {
     /// When the reply started, and when its last step or tool call ended (Phase 46f).
     reply_began: Option<Instant>,
     last_activity: Option<Instant>,
+    /// What the playtest hints need to know (Phase 47).
+    playtests: PlaytestFacts,
+    /// Lines this reply added to Markdown files that claim a result after a playtest, by path:
+    /// what the claim reviewer checks (Phase 47).
+    claims: Vec<(String, String)>,
+    /// The claim reviewer's tokens and time (only the review fields are set).
+    review: Usage,
+}
+
+/// What the playtest hints of a reply need (Phase 47).
+#[derive(Default)]
+struct PlaytestFacts {
+    /// The user's exact `chrome__play` steps, when their message gave a fenced JSON call.
+    user_steps: Option<Vec<String>>,
+    /// Settings → Chrome → Playtest viewport is on.
+    viewport_setting: bool,
+    /// The exact-call hint was given in this reply.
+    exact_hint_given: bool,
+    /// The first playtest's result was looked at for a short page.
+    viewport_checked: bool,
 }
 
 /// Milliseconds of a duration, as usage stores them.
@@ -4978,11 +5211,60 @@ fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
             tool_ms: a.tool_ms.saturating_add(b.tool_ms),
             approval_ms: a.approval_ms.saturating_add(b.approval_ms),
             prepare_ms: a.prepare_ms.saturating_add(b.prepare_ms),
+            review_input_tokens: a.review_input_tokens.saturating_add(b.review_input_tokens),
+            review_output_tokens: a
+                .review_output_tokens
+                .saturating_add(b.review_output_tokens),
+            review_ms: a.review_ms.saturating_add(b.review_ms),
         }),
     }
 }
 
 impl ReplyBuilder {
+    /// A call's arguments in this reply.
+    fn call_input(&self, id: &str) -> Option<Value> {
+        self.blocks.iter().find_map(|b| match b {
+            ContentBlock::ToolUse {
+                id: i, input_json, ..
+            } if i == id => serde_json::from_str(input_json).ok(),
+            _ => None,
+        })
+    }
+
+    /// Whether a playtest finished in this reply.
+    fn has_played(&self) -> bool {
+        self.blocks.iter().any(|b| {
+            matches!(b, ContentBlock::ToolResult { tool_use_id, .. }
+                if self.is_call_named(tool_use_id, PLAYTEST_TOOL))
+        })
+    }
+
+    /// The reply's playtests in order: (arguments, result text), for the claim reviewer.
+    fn playtest_record(&self) -> Vec<(String, String)> {
+        self.blocks
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::ToolUse {
+                    id,
+                    name,
+                    input_json,
+                    ..
+                } if name == PLAYTEST_TOOL => {
+                    let result = self.blocks.iter().find_map(|r| match r {
+                        ContentBlock::ToolResult {
+                            tool_use_id,
+                            content,
+                            ..
+                        } if tool_use_id == id => Some(plain_text(content)),
+                        _ => None,
+                    });
+                    Some((input_json.clone(), result.unwrap_or_default()))
+                }
+                _ => None,
+            })
+            .collect()
+    }
+
     /// The name the model used for a call in this reply.
     fn call_name(&self, id: &str) -> Option<&str> {
         self.blocks.iter().find_map(|b| match b {
@@ -5099,7 +5381,10 @@ impl ReplyBuilder {
     }
 
     fn total_usage(&self) -> Option<Usage> {
-        let tokens = add_usage(self.usage_done, self.usage_step);
+        let mut tokens = add_usage(self.usage_done, self.usage_step);
+        if self.review.review_ms > 0 {
+            tokens = add_usage(tokens, Some(self.review));
+        }
         if self.timing.steps == 0 {
             return tokens;
         }
@@ -5374,6 +5659,32 @@ impl ReplyBuilder {
                 })
                 .count()
                 + 1;
+            // Phase 47: the user's exact call, and a short page.
+            let input = self.call_input(id);
+            if !self.playtests.exact_hint_given
+                && let (Some(user), Some(input)) = (&self.playtests.user_steps, &input)
+                && let Some(hint) = crate::claims::exact_call_hint(user, input)
+            {
+                self.playtests.exact_hint_given = true;
+                content.push(ContentBlock::text(hint));
+            }
+            if !self.playtests.viewport_checked && !out.is_error {
+                self.playtests.viewport_checked = true;
+                let own = input
+                    .as_ref()
+                    .and_then(|i| i.get("viewport"))
+                    .is_some_and(|v| !v.is_null());
+                if !own
+                    && !self.playtests.viewport_setting
+                    && let Some((_, h)) = content.iter().find_map(|b| match b {
+                        ContentBlock::Text { text } => crate::claims::page_size(text),
+                        _ => None,
+                    })
+                    && h < crate::claims::SHORT_VIEWPORT
+                {
+                    content.push(ContentBlock::text(crate::claims::short_viewport_note(h)));
+                }
+            }
             if done % PLAYTEST_NUDGE_EVERY == 0 {
                 content.push(ContentBlock::text(playtest_nudge(done)));
             } else if since_change % UNCHANGED_PLAYTESTS_NUDGE_EVERY == 0 {
@@ -8533,6 +8844,7 @@ pub(crate) mod tests {
                 port,
                 ask: true,
                 close_tabs: true,
+                ..Default::default()
             })
             .await;
         let calls: Arc<Mutex<Vec<(String, String)>>> = Arc::default();
@@ -8717,6 +9029,221 @@ pub(crate) mod tests {
 
     /// Phase 46g: a recorded playtest writes its frames as they come, the result gets the
     /// recording's facts, and chrome__frames serves them, also after Chrome went away.
+    /// Phase 47: a playtest, then a result written into MILESTONES.md (and a code file), then
+    /// the reply ends; the scripts hold the claim reviewer's answer when `review` is set.
+    async fn claims_fixture(
+        review: Option<&str>,
+        page: &'static str,
+    ) -> (
+        Fixture,
+        Arc<Mutex<Vec<Value>>>,
+        tempfile::TempDir,
+        tempfile::TempDir,
+    ) {
+        let work = tempfile::tempdir().expect("work");
+        let root =
+            crate::tools::files::resolve_grant(&work.path().to_string_lossy()).expect("grant");
+        let md = format!("{root}/MILESTONES.md");
+        std::fs::write(
+            work.path().join("MILESTONES.md"),
+            "# M11\n- [ ] Fight a skeleton\n",
+        )
+        .expect("md");
+        let mut writes = call(
+            "w1",
+            "write_file",
+            &serde_json::json!({"path": md, "content": "# M11\n- [x] Fight a skeleton: proven\n"})
+                .to_string(),
+        );
+        writes.extend(call(
+            "w2",
+            "write_file",
+            &serde_json::json!({"path": format!("{root}/notes.js"), "content": "// verified\n"})
+                .to_string(),
+        ));
+        let mut scripts = vec![
+            turn(
+                call(
+                    "p1",
+                    "chrome__play",
+                    r#"{"steps":[{"wait":10}],"watch":["hero.life"]}"#,
+                ),
+                StopReason::ToolUse,
+            ),
+            turn(writes, StopReason::ToolUse),
+            turn(vec![text("Ticked M11.")], StopReason::EndTurn),
+        ];
+        if let Some(answer) = review {
+            scripts.push(vec![text(answer), ev(ChatEvent::Stop(StopReason::EndTurn))]);
+            scripts.push(turn(
+                vec![text("Unticked it: Not tested.")],
+                StopReason::EndTurn,
+            ));
+        }
+        scripts.push(title_step());
+        let (f, bridge, _calls, tmp) = fixture_chrome(scripts, false).await;
+        f.store
+            .add_chat_folder(&f.chat.id, &root)
+            .await
+            .expect("folder");
+        for t in ["builtin/write_file", "builtin/edit_file"] {
+            f.store.grant_chat_tool(&f.chat.id, t).await.expect("grant");
+        }
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.chrome.enabled = true;
+        settings.chrome.ask = false;
+        settings.models.claim_reviewer = review.map(|_| "lmstudio/fake-model".to_owned());
+        f.store.save_app_settings(settings).await.expect("saves");
+        let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
+        let args_seen = seen.clone();
+        oxide_bridge::testing::fake_extension(&bridge, move |_, tool, args| {
+            assert_eq!(tool, "play");
+            lock(&args_seen).push(args.clone());
+            oxide_bridge::testing::text_result(&format!(
+                "Played 1 step on “Emberfall” (http://127.0.0.1:5173/) in 0.10s. Viewport: \
+                 {page} ([x, y] in steps are screenshot pixels…).\n\nTimeline:\n  0.00s wait 10 ms"
+            ))
+        })
+        .await;
+        (f, seen, tmp, work)
+    }
+
+    #[tokio::test]
+    async fn a_result_written_after_a_playtest_is_hinted_and_reviewed_once() {
+        let answer = r#"{"findings": [{"claim": "Fight a skeleton: proven", "why": "No playtest clicked the skeleton.", "kind": "claim"}]}"#;
+        let (f, _seen, _tmp, _work) = claims_fixture(
+            Some(answer),
+            "1920×794 screenshot pixels = 1280×529 page pixels × 1.5",
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        // The Markdown write is told to back its claims; the code file isn't.
+        let (w1, _) = result_of(&m, "w1");
+        assert!(w1.contains(crate::claims::CLAIM_HINT), "{w1}");
+        let (w2, _) = result_of(&m, "w2");
+        assert!(!w2.contains(crate::claims::CLAIM_HINT), "{w2}");
+        // A short page without a playtest viewport: said once, on the first playtest.
+        let (p1, _) = result_of(&m, "p1");
+        assert!(p1.contains("The page is only 529 px tall"), "{p1}");
+        // The reviewer got the user's message, the added line and the playtest.
+        let reqs = f.fake.requests();
+        let review = &reqs[3];
+        assert_eq!(review.system.as_deref(), Some(crate::claims::REVIEW_SYSTEM));
+        assert!(review.tools.is_empty());
+        let prompt = request_text(review);
+        assert!(prompt.contains("Check my order status"), "{prompt}");
+        assert!(
+            prompt.contains("- [x] Fight a skeleton: proven"),
+            "{prompt}"
+        );
+        assert!(prompt.contains("### Playtest call 1") && prompt.contains("wait 10 ms"));
+        assert!(!prompt.contains("# M11\n- [ ]"), "only the added lines");
+        // Its findings sit in the reply and go back to the model, which gets one more turn.
+        let check = m
+            .content
+            .iter()
+            .find_map(|b| match b {
+                ContentBlock::ClaimCheck {
+                    model, findings, ..
+                } => Some((model.clone(), findings.clone())),
+                _ => None,
+            })
+            .expect("a claim check");
+        assert_eq!(check.0, "lmstudio/fake-model");
+        assert_eq!(check.1.len(), 1);
+        let after = request_text(&reqs[4]);
+        assert!(
+            after.contains(oxide_core::message::CLAIM_CHECK_PREFIX),
+            "{after}"
+        );
+        assert!(
+            after.contains("No playtest clicked the skeleton."),
+            "{after}"
+        );
+        assert!(text_blocks(&m.content).ends_with("Unticked it: Not tested."));
+        // One review per reply: the fix turn ended the reply.
+        let reviews = |f: &Fixture| {
+            f.fake
+                .requests()
+                .iter()
+                .filter(|r| r.system.as_deref() == Some(crate::claims::REVIEW_SYSTEM))
+                .count()
+        };
+        assert_eq!(reviews(&f), 1);
+        let events = f.sink.events();
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, StreamEvent::ClaimChecking { .. }))
+        );
+        assert!(
+            events
+                .iter()
+                .any(|e| matches!(e, StreamEvent::ClaimChecked { .. }))
+        );
+        let u = m.usage.expect("usage");
+        assert!(u.review_ms > 0);
+    }
+
+    #[tokio::test]
+    async fn without_a_reviewer_the_hint_stays_and_nothing_is_reviewed() {
+        let (f, seen, _tmp, _work) = claims_fixture(
+            None,
+            "1280×800 screenshot pixels = 1280×800 page pixels × 1",
+        )
+        .await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        assert!(result_of(&m, "w1").0.contains(crate::claims::CLAIM_HINT));
+        assert!(
+            !m.content
+                .iter()
+                .any(|b| matches!(b, ContentBlock::ClaimCheck { .. }))
+        );
+        assert!(
+            !f.fake
+                .requests()
+                .iter()
+                .any(|r| r.system.as_deref() == Some(crate::claims::REVIEW_SYSTEM)),
+            "no reviewer request"
+        );
+        // A tall page: no note. No playtest viewport set: none sent.
+        assert!(!result_of(&m, "p1").0.contains("px tall"));
+        assert!(lock(&seen)[0].get("viewport").is_none());
+        assert_eq!(m.usage.expect("usage").review_ms, 0);
+    }
+
+    #[tokio::test]
+    async fn the_playtest_viewport_setting_reaches_play_and_quiets_the_short_page_note() {
+        let (f, seen, _tmp, _work) = claims_fixture(
+            None,
+            "1920×794 screenshot pixels = 1280×529 page pixels × 1.5",
+        )
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.chrome.playtest_viewport.enabled = true;
+        f.store.save_app_settings(settings).await.expect("saves");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        assert_eq!(
+            lock(&seen)[0]["viewport"],
+            serde_json::json!({"width": 1280, "height": 800})
+        );
+        assert!(!result_of(&saved(&f), "p1").0.contains("px tall"));
+    }
+
     #[tokio::test]
     async fn a_recorded_playtest_is_saved_and_its_frames_served_without_chrome() {
         let mut steps = call(
@@ -11919,6 +12446,76 @@ mod playtest_nudge_tests {
         content.iter().any(|b| {
             matches!(b, ContentBlock::Text { text, .. } if text.contains("without changing a file"))
         })
+    }
+
+    fn play_with(reply: &mut ReplyBuilder, id: &str, input: Value, result: &str) -> String {
+        reply.blocks.push(ContentBlock::ToolUse {
+            id: id.into(),
+            name: PLAYTEST_TOOL.into(),
+            input_json: input.to_string(),
+            server: None,
+            tool: None,
+        });
+        reply.push_result(
+            id,
+            ToolOutput {
+                content: vec![ContentBlock::text(result)],
+                is_error: false,
+                duration_ms: 1,
+            },
+        );
+        match reply.blocks.last() {
+            Some(ContentBlock::ToolResult { content, .. }) => plain_text(content),
+            _ => panic!("a result"),
+        }
+    }
+
+    #[test]
+    fn the_users_exact_call_is_pointed_to_once_per_reply() {
+        let mut reply = ReplyBuilder::default();
+        reply.playtests.user_steps = crate::claims::user_steps(
+            "```json\n{\"steps\": [{\"click\": \"floor()\"}, {\"until\": \"seen\"}, \
+             {\"click\": \"body()\"}, {\"until\": \"!fighting\"}]}\n```",
+        );
+        let short = serde_json::json!({"steps": [{"click": "floor()"}, {"until": "seen"}]});
+        let first = play_with(&mut reply, "a", short.clone(), "Played 2 steps.");
+        assert!(
+            first.contains("The user gave an exact chrome__play call"),
+            "{first}"
+        );
+        assert!(
+            first.contains("click “body()”, until “!fighting”"),
+            "{first}"
+        );
+        let second = play_with(&mut reply, "b", short, "Played 2 steps.");
+        assert!(
+            !second.contains("exact chrome__play call"),
+            "once per reply"
+        );
+        // A reply whose first call is theirs (extra steps allowed) gets nothing.
+        let mut ok = ReplyBuilder::default();
+        ok.playtests.user_steps = reply.playtests.user_steps.clone();
+        let theirs = serde_json::json!({"steps": [{"eval": "god=1"}, {"click": "floor()"},
+            {"until": "seen"}, {"click": "body()"}, {"until": "!fighting"}]});
+        assert!(!play_with(&mut ok, "c", theirs, "Played 5 steps.").contains("exact"));
+    }
+
+    #[test]
+    fn a_short_page_is_noted_once_and_not_with_a_viewport() {
+        let line = "Played 1 step on “G” (x) in 0.1s. Viewport: 1920×794 screenshot pixels = \
+                    1280×529 page pixels × 1.5 (…)";
+        let mut reply = ReplyBuilder::default();
+        let first = play_with(&mut reply, "a", serde_json::json!({"steps": []}), line);
+        assert!(first.contains("The page is only 529 px tall"), "{first}");
+        let again = play_with(&mut reply, "b", serde_json::json!({"steps": []}), line);
+        assert!(!again.contains("px tall"));
+        // With the setting on, or the call's own viewport: nothing.
+        let mut set = ReplyBuilder::default();
+        set.playtests.viewport_setting = true;
+        assert!(!play_with(&mut set, "c", serde_json::json!({}), line).contains("px tall"));
+        let mut own = ReplyBuilder::default();
+        let input = serde_json::json!({"viewport": {"width": 1280, "height": 800}});
+        assert!(!play_with(&mut own, "d", input, line).contains("px tall"));
     }
 
     #[test]

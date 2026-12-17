@@ -51,6 +51,20 @@ import {
   waitUntil,
   withinCaps,
 } from "./record.js";
+import {
+  type HoldMode,
+  type LastRun,
+  HELD_INFO,
+  HOLD_NOW,
+  RELEASE_NOW,
+  betweenCallsHint,
+  heldText,
+  notHeldText,
+  parseHold,
+  releaseInPage,
+  releasedText,
+} from "./hold.js";
+import { type Hit, LandingTally, hitCode, hitLabel, skippedText } from "./hit.js";
 
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 export interface PlayResult {
@@ -82,7 +96,10 @@ interface Dbg {
 const dbg = (): Dbg => (chrome as unknown as { debugger: Dbg }).debugger;
 
 export const MAX_STEPS = 300;
-export const MAX_MS = 20_000;
+/** The longest one call may take (Phase 47: 60 s, so a walk and a fight fit in one call). */
+export const MAX_MS = 60_000;
+/** The longest a call with a recording may take (a recording keeps at most 20 s). */
+export const MAX_RECORD_MS = 20_000;
 const MAX_WAIT = 10_000;
 const MAX_WATCH = 8;
 const MAX_READINGS = 400;
@@ -262,11 +279,12 @@ export type Step =
   | { kind: "down" | "up"; key: KeyInfo; name: string }
   | { kind: "press"; key: KeyInfo; name: string; ms: number }
   | { kind: "wait"; ms: number }
-  | { kind: "move"; at: Where }
-  | { kind: "mouse_down" | "mouse_up"; at: Where; button: string }
-  | { kind: "click"; at: Where; button: string; count: number; ms: number }
+  // `on` (Phase 47): skip the step unless the point is on that element or inside it.
+  | { kind: "move"; at: Where; on?: string }
+  | { kind: "mouse_down" | "mouse_up"; at: Where; button: string; on?: string }
+  | { kind: "click"; at: Where; button: string; count: number; ms: number; on?: string }
   | { kind: "drag"; from: Point; to: Point; ms: number; button: string }
-  | { kind: "wheel"; at: Where; dx: number; dy: number }
+  | { kind: "wheel"; at: Where; dx: number; dy: number; on?: string }
   | { kind: "type"; text: string }
   | { kind: "eval"; code: string }
   | { kind: "until"; expr: string; timeout: number; stop: boolean }
@@ -380,20 +398,28 @@ export function parseSteps(input: unknown): Step[] {
         );
       return { key: info, name };
     };
+    // A mouse step's `on` (Phase 47): a CSS selector the point must be on.
+    const on = typeof s.on === "string" && s.on.trim() ? { on: s.on.trim().slice(0, 500) } : {};
     try {
       if ("down" in s) return { kind: "down", ...key(s.down) };
       if ("up" in s) return { kind: "up", ...key(s.up) };
       if ("press" in s) return { kind: "press", ...key(s.press), ms: clampMs(s.ms, 80) };
       if ("wait" in s) return { kind: "wait", ms: clampMs(s.wait, 0) };
-      if ("move" in s) return { kind: "move", at: where(s.move, "move") };
+      if ("move" in s) return { kind: "move", at: where(s.move, "move"), ...on };
       if ("mouse_down" in s)
         return {
           kind: "mouse_down",
           at: where(s.mouse_down, "mouse_down"),
           button: button(s.button),
+          ...on,
         };
       if ("mouse_up" in s)
-        return { kind: "mouse_up", at: where(s.mouse_up, "mouse_up"), button: button(s.button) };
+        return {
+          kind: "mouse_up",
+          at: where(s.mouse_up, "mouse_up"),
+          button: button(s.button),
+          ...on,
+        };
       if ("click" in s)
         return {
           kind: "click",
@@ -403,6 +429,7 @@ export function parseSteps(input: unknown): Step[] {
           // Held like a real click (Phase 46b): a game that reads the button once a frame
           // never saw a 10 ms click.
           ms: clampMs(s.ms, CLICK_HOLD_MS, 2_000),
+          ...on,
         };
       if ("drag" in s) {
         const d = s.drag;
@@ -422,6 +449,7 @@ export function parseSteps(input: unknown): Step[] {
           at: where(s.wheel, "wheel"),
           dx: Number(s.dx ?? 0) || 0,
           dy: Number(s.dy ?? 0) || 0,
+          ...on,
         };
       if ("type" in s) return { kind: "type", text: String(s.type ?? "").slice(0, 2_000) };
       if ("frame" in s) return { kind: "frame" };
@@ -491,6 +519,119 @@ function describeStep(s: Step): string {
     case "frame":
       return "frame";
   }
+}
+
+/** Why a call's steps are too long, naming both caps (Phase 47). */
+export function tooLongMessage(planned: number, recording: boolean): string {
+  return `These steps take ${secs(planned)}; one play call may take at most ${MAX_MS / 1000} s, or ${MAX_RECORD_MS / 1000} s with a recording.${recording ? " Record a shorter part (the recording covers the timed steps), or" : ""} Split them over several calls (the clock is held between them).`;
+}
+
+/** The selector a mouse step must land on: its own `on`, else the call's `click_on` (never for move). */
+export function onFor(step: Step, clickOn: string | null): string | null {
+  if (!("at" in step)) return null;
+  if (step.on) return step.on;
+  return step.kind === "move" ? null : clickOn;
+}
+
+/** The timeline's words for an `until` that was met. */
+export function untilMetNote(after: number, first: boolean): string {
+  return first
+    ? "already true when the step began (it waited for nothing)"
+    : `met after ${Math.round(after)} ms`;
+}
+
+/** The summary's line when no `until` of a call waited (each was true at its first check). */
+export function noWaitSummary(untils: number, firstTrue: number): string | null {
+  return untils > 0 && firstTrue === untils
+    ? `No until in this run waited${untils > 1 ? ` (all ${untils} were` : " (it was"} already true at their first check): check that their conditions can be false at the start, or they prove nothing.`
+    : null;
+}
+
+/** A playtest viewport (Phase 47): `{width, height}` in page pixels, or null. */
+export interface Viewport {
+  width: number;
+  height: number;
+}
+
+export function parseViewport(raw: unknown): Viewport | null {
+  const v = asJson(raw, "viewport");
+  if (v === undefined || v === null || v === false) return null;
+  const o = v as Record<string, unknown>;
+  const w = Math.round(Number(o?.width));
+  const h = Math.round(Number(o?.height));
+  if (!Number.isFinite(w) || !Number.isFinite(h) || w < 320 || h < 240 || w > 3840 || h > 2160)
+    throw new Error(
+      'viewport needs {"width": …, "height": …} in page pixels (320–3840 wide, 240–2160 tall), e.g. {"width": 1280, "height": 800}.',
+    );
+  return { width: w, height: h };
+}
+
+// ---- What a tab keeps between calls (Phase 47) --------------------------------------------------
+
+interface TabPlay {
+  /** The page's clock was held at the end of the last call. */
+  held: boolean;
+  /** An emulated viewport, kept until the reply ends or the tab navigates. */
+  viewport: Viewport | null;
+  /** The debugger stays attached between calls (to keep the viewport). */
+  attached: boolean;
+  /** The last call's end values, for the "changed between your calls" hint. */
+  last?: LastRun;
+}
+
+const tabPlays = new Map<number, TabPlay>();
+let detachWatch = false;
+
+function tabPlay(tabId: number): TabPlay {
+  let t = tabPlays.get(tabId);
+  if (!t) {
+    t = { held: false, viewport: null, attached: false };
+    tabPlays.set(tabId, t);
+  }
+  return t;
+}
+
+/** Whether a tab has anything to release. */
+export function hasTabPlay(tabId: number): boolean {
+  const t = tabPlays.get(tabId);
+  return Boolean(t && (t.held || t.attached || t.viewport));
+}
+
+/**
+ * Lets a tab go back to normal (Phase 47): a held clock runs again (continuing from its game
+ * time), an emulated viewport ends and the debugger detaches. Called when the reply ends, before
+ * navigate, and when the link to Oxide drops.
+ */
+export async function releaseTab(tabId: number): Promise<void> {
+  const t = tabPlays.get(tabId);
+  tabPlays.delete(tabId);
+  if (!t) return;
+  const target = { tabId };
+  if (t.attached) {
+    const d = dbg();
+    if (t.held)
+      await d
+        .sendCommand(target, "Runtime.evaluate", { expression: RELEASE_NOW, returnByValue: true })
+        .catch(() => undefined);
+    if (t.viewport)
+      await d.sendCommand(target, "Emulation.clearDeviceMetricsOverride").catch(() => undefined);
+    await d.detach(target).catch(() => undefined);
+    return;
+  }
+  if (t.held)
+    await chrome.scripting
+      .executeScript({ target: { tabId, frameIds: [0] }, world: "MAIN", func: releaseInPage })
+      .catch(() => undefined);
+}
+
+/** Forgets a tab that closed. */
+export function forgetTab(tabId: number) {
+  tabPlays.delete(tabId);
+}
+
+/** Tabs with something held, emulated or attached. */
+export function heldTabs(): number[] {
+  return [...tabPlays.keys()].filter(hasTabPlay);
 }
 
 // ---- Running ------------------------------------------------------------------------------------
@@ -583,15 +724,21 @@ async function scaled(data: string, maxWidth: number): Promise<string> {
 export async function play(tabId: number, args: Args, opts: PlayOptions): Promise<PlayResult> {
   const steps = parseSteps(args.steps);
   const planned = plannedMs(steps);
-  if (planned > MAX_MS)
-    throw new Error(
-      `These steps take ${secs(planned)}; one play call may take at most ${MAX_MS / 1000} s. Split them over several calls.`,
-    );
   const fr = (asJson(args.frames, "frames") ?? {}) as Args;
   // A recording (Phase 46g): every frame goes to Oxide, and no pictures come back unless
   // frames.max asks for some.
   // frames.around beside a recording is taken as record.around (Phase 46h).
   const record = parseRecord(asJson(args.record, "record"), fr);
+  // 60 s per call, 20 s with a recording (Phase 47).
+  if (planned > (record ? MAX_RECORD_MS : MAX_MS))
+    throw new Error(tooLongMessage(planned, !!record));
+  // Phase 47: the clock held at the end, where clicks must land, and a playtest viewport.
+  const holdMode: HoldMode = parseHold(args.hold);
+  const clickOn =
+    typeof args.click_on === "string" && args.click_on.trim()
+      ? args.click_on.trim().slice(0, 500)
+      : null;
+  const askedViewport = parseViewport(args.viewport);
   if (record && !opts.sendFrames)
     throw new Error("Recording needs the link to Oxide, which is gone. Try again.");
   if (record && steps.every((s) => s.kind === "eval") && record.durationMs === 0)
@@ -684,8 +831,21 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     }
   };
 
+  const tp = tabPlay(tabId);
+  if (!detachWatch) {
+    detachWatch = true;
+    // Chrome ended a kept attachment (the tab closed, DevTools opened, the bar was closed).
+    d.onDetach.addListener((src) => {
+      const t = src.tabId === undefined ? undefined : tabPlays.get(src.tabId);
+      if (t) {
+        t.attached = false;
+        t.viewport = null;
+      }
+    });
+  }
   try {
-    await d.attach(target, "1.3");
+    // Still attached from the last call when it emulated a viewport (Phase 47).
+    if (!tp.attached) await d.attach(target, "1.3");
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     throw new Error(
@@ -704,6 +864,14 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   const timeline: string[] = [];
   // Eval results come back whole up to 1,500 characters, 6,000 in all (Phase 46).
   const evalText = evalResults();
+  // Phase 47: the held clock, where clicks landed, untils that waited for nothing.
+  let heldInfo: { t: number; ms: number } | null = null;
+  const holdLines: string[] = [];
+  let holdEnd: string | null = null;
+  const landing = new LandingTally();
+  let untils = 0;
+  let untilsFirst = 0;
+  let lead = 0;
   let dpr = 1;
   let view = { w: 0, h: 0 };
   // The page's size in CSS ("page") pixels: what an expression's point is measured in.
@@ -926,6 +1094,13 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     return js;
   };
 
+  /** What a mouse step's point (screenshot pixels) lands on (Phase 47); null when unknown. */
+  const hitTest = async (at: Point, on: string | null): Promise<Hit | null> => {
+    const r = await evaluate(hitCode(at[0] / dpr, at[1] / dpr, on), 250);
+    if (r.error !== undefined || !r.value || typeof r.value !== "object") return null;
+    return r.value as Hit;
+  };
+
   // Each reason a close-up fell back to the full viewport is told once (Phase 46f).
   const aroundSeen = new Set<string>();
   const snap = async () => {
@@ -960,6 +1135,24 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   try {
     await send("Runtime.enable").catch(() => undefined);
     await send("Emulation.setFocusEmulationEnabled", { enabled: true }).catch(() => undefined);
+    // A playtest viewport (Phase 47): this page size, keeping the device's scale, until the
+    // reply ends or the tab navigates.
+    const vp = askedViewport ?? tp.viewport;
+    if (vp) {
+      await send("Emulation.setDeviceMetricsOverride", {
+        width: vp.width,
+        height: vp.height,
+        deviceScaleFactor: 0,
+        mobile: false,
+      });
+      tp.viewport = vp;
+    }
+    // A clock held by the last call (Phase 47): released after the setup evals below.
+    const heldBefore = await evaluate(HELD_INFO, 500);
+    if (heldBefore.value && typeof heldBefore.value === "object") {
+      const h = heldBefore.value as { t?: number; ms?: number };
+      heldInfo = { t: Number(h.t ?? 0), ms: Number(h.ms ?? 0) };
+    }
     // Chrome's debugging bar appears just after attaching and makes the page shorter: wait
     // until the viewport stops changing, so the frames (and the game) don't change size.
     const viewport = async () =>
@@ -988,7 +1181,6 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
 
     // Setup first (Phase 42): the eval steps at the start run before the clock, the frames and
     // the readings start, so watch can read what they create from the first reading.
-    let lead = 0;
     while (lead < steps.length && (steps[lead] as Step).kind === "eval") {
       const st = steps[lead] as Extract<Step, { kind: "eval" }>;
       check();
@@ -998,6 +1190,13 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
       );
       lead++;
     }
+    // Phase 47: the held clock runs again now, continuing from its game time, so nothing moved
+    // while the model thought and setup ran on the held page.
+    if (heldInfo) {
+      await evaluate(RELEASE_NOW, 1_000);
+      holdLines.push(releasedText(heldInfo));
+    }
+    tp.held = false;
 
     // The stepped clock (Phase 46g): installed now, without a reload; the game loop picks it up
     // at its next frame. No animation callback in time means a page not driven by
@@ -1077,6 +1276,7 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
         // Where a mouse step acts; an expression is read now, in page pixels (Phase 46c).
         let at: Point = [0, 0];
         if ("at" in s) {
+          let placed = "";
           if (Array.isArray(s.at)) at = s.at;
           else {
             // A CSS selector first (the element's middle), then the text as JavaScript.
@@ -1086,8 +1286,20 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
               continue;
             }
             at = [Math.round(found.at[0] * dpr), Math.round(found.at[1] * dpr)];
-            note(`at ${at.join(",")}${found.label}`);
+            placed = `at ${at.join(",")}${found.label} `;
           }
+          // What the point lands on (Phase 47), and with on / click_on whether it may.
+          const sel = onFor(s, clickOn);
+          const hit = await hitTest(at, sel);
+          if (hit && sel && hit.ok === false) {
+            note(`${placed}${skippedText(hit, sel)}`);
+            continue;
+          }
+          if (hit) {
+            note(`${placed}on ${hitLabel(hit)}`);
+            if (s.kind === "click" && !Array.isArray(s.at) && !sel)
+              landing.add(hit.name ?? "nothing");
+          } else if (placed) note(placed.trim());
         }
         switch (s.kind) {
           case "eval": {
@@ -1102,7 +1314,9 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
               Math.min(s.timeout, MAX_UNTIL),
               check,
             );
-            if (u.met) note(`met after ${Math.round(u.after)} ms`);
+            untils++;
+            if (u.met && u.first) untilsFirst++;
+            if (u.met) note(untilMetNote(u.after, u.first));
             else if (u.last.error !== undefined) note(`error: ${u.last.error}`);
             else note(`TIMED OUT (last value ${fmtValue(u.last.value)})`);
             if (!u.met && s.stop) {
@@ -1354,9 +1568,41 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     await ticker;
     await sampler;
     check();
+    stoppedNote = endedEarly;
+    // Phase 47: the call ends with the page's clock held, so nothing moves while the model
+    // thinks; the next play releases it at its start. Held before the last frame and reading,
+    // so they show exactly the state the next call starts from (the game's frame that was
+    // already queued runs once while the clock goes in).
+    if (holdMode !== false) {
+      const pending = async () => {
+        const p = await evaluate("window.__oxClock ? window.__oxClock.pending() : -1", 250);
+        return typeof p.value === "number" ? p.value : -1;
+      };
+      let canHold = clockInstalled;
+      if (!canHold && record?.clock === "stepped" && holdMode === "auto") {
+        // The recording already found no animation frames.
+        holdEnd = notHeldText(holdMode, "no-frames");
+      } else if (!canHold) {
+        const inst = await evaluate(INSTALL_CLOCK, 1_000);
+        if (inst.error !== undefined) holdEnd = notHeldText(holdMode, "failed", inst.error);
+        else {
+          clockInstalled = true;
+          if (holdMode === true || (await waitForAnimation(pending))) canHold = true;
+          else holdEnd = notHeldText(holdMode, "no-frames");
+        }
+      }
+      if (canHold) {
+        const h = await evaluate(HOLD_NOW, 1_000);
+        const t = (h.value as { t?: number } | null)?.t;
+        if (h.error === undefined && typeof t === "number") {
+          tp.held = true;
+          clockInstalled = false; // stays installed, held
+          holdEnd = heldText(t);
+        } else holdEnd = notHeldText(holdMode, "failed", h.error ?? "no clock");
+      }
+    }
     if (maxFrames > 0 && !record) await snap();
     if (!record) await sample();
-    stoppedNote = endedEarly;
   } finally {
     running = false;
     // A stepped recording gives the page its real clock back, continuing from game time.
@@ -1399,15 +1645,38 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
     }
     d.onEvent.removeListener(onEvent);
     d.onDetach.removeListener(onDetach);
-    if (!detached) await d.detach(target).catch(() => undefined);
+    // An emulated viewport needs the debugger, so it stays attached until the reply ends or
+    // the tab navigates (Phase 47).
+    tp.attached = !detached && tp.viewport !== null;
+    if (detached) tp.viewport = null;
+    if (!detached && !tp.attached) await d.detach(target).catch(() => undefined);
   }
+
+  // Values from the end of the last call that changed before this one's first reading: the
+  // page ran on unheld while the model thought (Phase 47).
+  const firstRow = rows[0];
+  const lastRow = rows[rows.length - 1];
+  const valuesOf = (row: typeof firstRow) => {
+    const m = new Map<string, unknown>();
+    if (row)
+      watch.forEach((w, i) => {
+        const r = row.values[i];
+        if (r && r.error === undefined) m.set(w, r.v);
+      });
+    return m;
+  };
+  const between = betweenCallsHint(tp.last, valuesOf(firstRow), startedAt, lead > 0);
+  tp.last = { endedAt: Date.now(), held: tp.held, values: valuesOf(lastRow) };
 
   const total = performance.now() - t0;
   const tab = await chrome.tabs.get(tabId).catch(() => null);
   const lines: string[] = [];
   lines.push(
-    `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels = ${cssView.w}×${cssView.h} page pixels × ${Math.round(dpr * 100) / 100} ([x, y] in steps are screenshot pixels; an expression returns page pixels, e.g. what getBoundingClientRect or a 3D projection gives).`,
+    `Played ${steps.length} step${steps.length === 1 ? "" : "s"} on “${tab?.title ?? ""}” (${tab?.url ?? ""}) in ${secs(total)}. Viewport: ${view.w}×${view.h} screenshot pixels = ${cssView.w}×${cssView.h} page pixels × ${Math.round(dpr * 100) / 100}${tp.viewport ? ` (a playtest viewport of ${tp.viewport.width}×${tp.viewport.height} page pixels, emulated until the reply ends)` : ""} ([x, y] in steps are screenshot pixels; an expression returns page pixels, e.g. what getBoundingClientRect or a 3D projection gives).`,
   );
+  lines.push(...holdLines);
+  if (holdEnd) lines.push(holdEnd);
+  if (between) lines.push(between);
   if (stoppedNote) lines.push(stoppedNote);
   if (record) {
     // Oxide adds the recording's id, frame rate and busiest moments after this text.
@@ -1428,6 +1697,9 @@ export async function play(tabId: number, args: Args, opts: PlayOptions): Promis
   }
   if (setupNote) lines.push(setupNote);
   lines.push("", "Timeline:", ...timeline.map((l) => `  ${l}`));
+  const noWait = noWaitSummary(untils, untilsFirst);
+  const landed = landing.summary();
+  if (noWait || landed) lines.push("", ...[noWait, landed].filter((x): x is string => !!x));
   if (watch.length) {
     lines.push(
       "",

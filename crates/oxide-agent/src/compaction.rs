@@ -67,6 +67,9 @@ pub fn block_tokens(b: &ContentBlock) -> u32 {
             .iter()
             .map(block_tokens)
             .fold(text_tokens(text) + 12, u32::saturating_add),
+        ContentBlock::ClaimCheck { findings, .. } => {
+            oxide_core::message::claim_check_text(findings).map_or(0, |t| text_tokens(&t))
+        }
     }
 }
 

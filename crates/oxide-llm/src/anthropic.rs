@@ -560,8 +560,9 @@ async fn convert_blocks(
                 "type": "text",
                 "text": format!("[Artifact: {title}, version {version}]"),
             })),
-            // A note the user added while the model worked: its text, then its files.
-            ContentBlock::UserNote { .. } => {
+            // A note the user added while the model worked: its text, then its files. A claim
+            // check's findings read as a note from Oxide (Phase 47).
+            ContentBlock::UserNote { .. } | ContentBlock::ClaimCheck { .. } => {
                 let expanded = oxide_core::message::expand_notes(std::slice::from_ref(block));
                 out.extend(Box::pin(convert_blocks(&expanded, req, toolset)).await?);
             }

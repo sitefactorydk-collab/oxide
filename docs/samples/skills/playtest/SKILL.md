@@ -56,6 +56,22 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
      crops of full recorded frames are only as sharp as `max_side` and often too blurry to
      tell. The busiest moments then measure motion near that point, not torch flicker
      elsewhere.
+   - **Anything timed** (a fight, a chase, a door that closes): do it inside **one** call, e.g.
+     click the floor, `until` the enemy is visible, click its body, `until` the fight is over.
+     A call may take 60 s (20 s with a recording). It ends with the page's clock held (`hold`,
+     default `"auto"` for games): nothing moves while you think, and the next call releases it
+     at its start. Between calls without a hold (`"hold": false`), the game runs on and an enemy
+     may kill the hero while you think.
+   - **Where clicks land:** the timeline names the element under each mouse step
+     (`on #orb-frame (inside #life-orb)`). When clicking floor points or enemies, set
+     `"click_on": "#game-canvas"` (the game's canvas) so a click that would hit the HUD is
+     skipped and named instead of drinking a potion.
+   - **`until` that waits for nothing:** an `until` that is already true when its step begins
+     proves nothing; the timeline says "already true when the step began". Make sure its
+     condition can be false at the start.
+   - **A short window:** when the page is short, fixed UI covers more of it and things near the
+     bottom edge go off screen; `"viewport": {"width": 1280, "height": 800}` gives a taller page
+     until the reply ends.
 4. **One control at a time.** Walk, jump, double jump, each in its own short run, reading the
    watched numbers: did the player move, how far, how high?
 5. **Each mechanic on its own, from a clean start.** Reset (eval, or `chrome__navigate`
@@ -76,13 +92,18 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
 9. **After changing the game's files, reload the page** (`chrome__navigate` to the same address)
    before testing again; the open page still runs the old code, and Oxide says so when it
    notices.
-10. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
+10. **The user's own steps:** when the user gives an exact `chrome__play` call, run it as written
+   (extra setup steps are fine). When they ask for a run from a fresh load, do it **before**
+   changing any file.
+11. **Before reporting a bug,** rule out your own setup (a teleport, a cheat, state left from an
    earlier run) and confirm it with a clean run. If the numbers don't show it, it isn't a bug yet.
-11. **Report** only what this playtest showed (mark anything from an earlier one as earlier), in this order:
+12. **Report** only what this playtest showed (mark anything from an earlier one as earlier), in this order:
    - **Works:** each control and mechanic, with the watched numbers or frame that show it.
    - **Broken:** each bug, how to repeat it, what you expected and what happened, with numbers.
    - **Feel:** too fast, floaty, hard, unclear? Be specific (jump height in units, time to cross).
    - **Not tested:** everything you didn't see with your own numbers or frames, and why. Always
      include this section, even when it's short.
+   Write a result into a file (a ticked box, "proven", "verified") only with the playtest line
+   that shows it: the call number and its timeline line or watched value.
 
 Don't write test files into the user's folder.

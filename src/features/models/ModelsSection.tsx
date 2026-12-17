@@ -67,6 +67,27 @@ export function ModelsSection() {
           }
         />
       </SettingsGroup>
+      <SettingsGroup title="Claim check">
+        <SettingRow
+          label="Claim reviewer"
+          description="After a reply that playtested and then wrote a result into a Markdown file, this model checks each claim against the playtests."
+          more="Off by default. Any model you have works; a strong cloud model is a good pick while the chat runs a local one. Its findings show under the reply, and the chat's model gets one more turn to fix the file or say why the claim holds. It costs one request per such reply."
+          control={
+            <Select
+              aria-label="Claim reviewer"
+              value={models.claimReviewer ?? ""}
+              onChange={(e) => setModels({ claimReviewer: e.target.value || null })}
+            >
+              <option value="">Off</option>
+              {usable.map((m) => (
+                <option key={m.id} value={m.id}>
+                  {m.label} ({providerName(lists, m)})
+                </option>
+              ))}
+            </Select>
+          }
+        />
+      </SettingsGroup>
       <SettingsGroup title="Thinking">
         <BudgetField
           value={models.thinkingBudget}

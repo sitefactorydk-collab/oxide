@@ -163,6 +163,64 @@ pub enum ContentBlock {
         attachments: Vec<ContentBlock>,
         sent_at: Timestamp,
     },
+    /// What the claim reviewer found (Phase 47): after a reply that playtested and wrote a
+    /// result into a Markdown file, another model checked each claim against the playtests.
+    /// Shown under the reply; when it found something, the model reads it as a note from Oxide
+    /// (`expand_notes`) and gets one more turn to fix the file or say why the claim holds.
+    #[serde(rename_all = "camelCase")]
+    ClaimCheck {
+        /// The reviewer (`<providerId>/<model>`).
+        model: String,
+        findings: Vec<ClaimFinding>,
+        /// Why the review couldn't be done, when it couldn't (nothing goes to the model then).
+        #[serde(default)]
+        error: Option<String>,
+    },
+}
+
+/// One thing the claim reviewer couldn't find support for.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ClaimFinding {
+    /// The claim as written, or the user's step that wasn't carried out.
+    pub claim: String,
+    /// Why the reviewer couldn't find it in the playtests.
+    pub why: String,
+    /// `Claim` for a written result, `Step` for a user's step not run as given.
+    #[serde(default)]
+    pub kind: ClaimKind,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub enum ClaimKind {
+    #[default]
+    Claim,
+    Step,
+}
+
+/// How models read a [`ContentBlock::ClaimCheck`] with findings.
+pub const CLAIM_CHECK_PREFIX: &str = "[Note from Oxide] A second model checked what you just wrote against this reply's playtests and couldn't find support for the following. For each one, either fix the file (mark it Not tested, or correct it) or answer with the playtest line that shows it:";
+
+/// The text a model reads for a claim check, or `None` when there is nothing to read.
+pub fn claim_check_text(findings: &[ClaimFinding]) -> Option<String> {
+    if findings.is_empty() {
+        return None;
+    }
+    let mut text = CLAIM_CHECK_PREFIX.to_owned();
+    for (i, f) in findings.iter().enumerate() {
+        let what = match f.kind {
+            ClaimKind::Claim => "Claim",
+            ClaimKind::Step => "The user's step",
+        };
+        text.push_str(&format!(
+            "\n{}. {what}: {} — {}",
+            i + 1,
+            f.claim.trim(),
+            f.why.trim()
+        ));
+    }
+    Some(text)
 }
 
 impl ContentBlock {
@@ -179,7 +237,8 @@ pub const NOTE_PREFIX: &str =
     "[A note from the user, written while you were working. It overrides your plan:]";
 
 /// `content` with each [`ContentBlock::UserNote`] replaced by what a model reads: its text
-/// (after [`NOTE_PREFIX`]), then its files. Other blocks are unchanged.
+/// (after [`NOTE_PREFIX`]), then its files; and each [`ContentBlock::ClaimCheck`] by its
+/// findings (nothing when it has none). Other blocks are unchanged.
 pub fn expand_notes(content: &[ContentBlock]) -> Vec<ContentBlock> {
     let mut out = Vec::with_capacity(content.len());
     for b in content {
@@ -189,6 +248,11 @@ pub fn expand_notes(content: &[ContentBlock]) -> Vec<ContentBlock> {
             } => {
                 out.push(ContentBlock::text(format!("{NOTE_PREFIX} {}", text.trim())));
                 out.extend(attachments.iter().cloned());
+            }
+            ContentBlock::ClaimCheck { findings, .. } => {
+                if let Some(t) = claim_check_text(findings) {
+                    out.push(ContentBlock::text(t));
+                }
             }
             other => out.push(other.clone()),
         }

@@ -4096,7 +4096,12 @@ ask: boolean;
  * When a reply ends, the tabs Oxide opened for the chat close (the user's own tabs never
  * do). Not after Stop, so the user can see where the model was. On by default.
  */
-closeTabs: boolean }
+closeTabs: boolean; 
+/**
+ * A page size every `chrome__play` emulates unless it passes its own `viewport`
+ * (Phase 47). Off by default.
+ */
+playtestViewport: PlaytestViewport }
 /**
  * The Chrome link as Settings shows it.
  */
@@ -4129,6 +4134,23 @@ sessions: string[];
  * The folder to load unpacked in `chrome://extensions`, when Oxide knows it.
  */
 extensionDir: string | null }
+/**
+ * One thing the claim reviewer couldn't find support for.
+ */
+export type ClaimFinding = { 
+/**
+ * The claim as written, or the user's step that wasn't carried out.
+ */
+claim: string; 
+/**
+ * Why the reviewer couldn't find it in the playtests.
+ */
+why: string; 
+/**
+ * `Claim` for a written result, `Step` for a user's step not run as given.
+ */
+kind?: ClaimKind }
+export type ClaimKind = "claim" | "step"
 export type CommandError = 
 /**
  * The thing asked for doesn't exist (any more).
@@ -4367,7 +4389,14 @@ export type ContentBlock = { type: "text"; text: string } | { type: "image"; med
  * two steps (Phase 30). It sits in the reply where it was read; `attachments` are its
  * files (image and document blocks) and `sent_at` when the model got it.
  */
-{ type: "userNote"; text: string; attachments?: ContentBlock[]; sentAt: number }
+{ type: "userNote"; text: string; attachments?: ContentBlock[]; sentAt: number } | 
+/**
+ * What the claim reviewer found (Phase 47): after a reply that playtested and wrote a
+ * result into a Markdown file, another model checked each claim against the playtests.
+ * Shown under the reply; when it found something, the model reads it as a note from Oxide
+ * (`expand_notes`) and gets one more turn to fix the file or say why the claim holds.
+ */
+{ type: "claimCheck"; model: string; findings: ClaimFinding[]; error?: string | null }
 /**
  * Context management (Settings → Models).
  */
@@ -5734,7 +5763,13 @@ images: ModelImagesOverride[];
  * Effort levels set by hand, for models whose levels Oxide guessed wrong or couldn't find.
  * Overrides what Oxide worked out.
  */
-effort: ModelEffortOverride[] }
+effort: ModelEffortOverride[]; 
+/**
+ * The claim reviewer (Phase 47, `<providerId>/<model>`): after a reply that playtested and
+ * then wrote a result into a Markdown file, this model checks each claim against the
+ * playtests. `None`: off.
+ */
+claimReviewer: string | null }
 export type NewMemory = { projectId: string | null; text: string }
 export type NewProject = { name: string; description: string }
 /**
@@ -5837,6 +5872,15 @@ export type PinRef = { kind: PinKind; id: string }
  * Response of [`ping`]: proves the IPC round trip and the generated bindings work.
  */
 export type PingResponse = { message: string; appName: string; appVersion: string; coreVersion: string }
+/**
+ * Settings → Chrome → Playtest viewport (Phase 47): the page size playtests emulate, so fixed
+ * UI covers less of a short window and things near its bottom edge stay on screen.
+ */
+export type PlaytestViewport = { enabled: boolean; 
+/**
+ * Page pixels.
+ */
+width: number; height: number }
 /**
  * One row of the Plugins page.
  */
@@ -7094,6 +7138,15 @@ export type StreamEvent =
  */
 { type: "noteRead"; block: ContentBlock } | 
 /**
+ * The claim reviewer is looking at what the reply wrote (Phase 47).
+ */
+{ type: "claimChecking"; model: string } | 
+/**
+ * The claim reviewer's findings: `block` (a [`ContentBlock::ClaimCheck`]) is now the
+ * reply's newest block.
+ */
+{ type: "claimChecked"; block: ContentBlock } | 
+/**
  * The reply ended before the note could be read: it was sent as the next message
  * (`message`), and its reply starts next.
  */
@@ -7612,7 +7665,12 @@ approvalMs: number;
  * Time spent building each step's request before it was sent: compaction, clearing old
  * results and images, counting tokens.
  */
-prepareMs: number }
+prepareMs: number; 
+/**
+ * The claim reviewer's request (Phase 47), counted apart from the reply's own: tokens and
+ * how long it took. 0 when there was no review.
+ */
+reviewInputTokens: number; reviewOutputTokens: number; reviewMs: number }
 export type UsageByModel = { providerId: string; 
 /**
  * The provider's model id.
