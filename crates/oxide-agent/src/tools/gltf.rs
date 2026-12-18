@@ -152,6 +152,32 @@ pub fn summary(json: &str) -> Result<String, String> {
             (0..nodes.len()).filter(|i| !held.contains(i)).collect()
         }
     };
+    // Where the scene's meshes are, in world units (Phase 48 follow-up): the whole scene
+    // and, with several roots, each root.
+    let bounds = |root: usize| world_bounds(root, &nodes, &meshes, &accessors);
+    let mut all = Aabb::EMPTY;
+    let per_root: Vec<(usize, Aabb)> = roots.iter().map(|r| (*r, bounds(*r))).collect();
+    for (_, b) in &per_root {
+        all.union(b);
+    }
+    if let Some(line) = all.describe() {
+        out.push(String::new());
+        out.push(format!(
+            "Scene bounds (world units, rest pose; y is up in glTF): {line}{}",
+            if skins.is_empty() {
+                ""
+            } else {
+                " (skinned meshes as authored, without their joints' pose)"
+            }
+        ));
+        if per_root.len() > 1 {
+            for (r, b) in per_root.iter().take(MAX_ITEMS) {
+                if let Some(line) = b.describe() {
+                    out.push(format!("  {} ({r}): {line}", node_name(*r)));
+                }
+            }
+        }
+    }
     if !nodes.is_empty() {
         out.push(String::new());
         out.push(
@@ -370,6 +396,201 @@ pub fn summary(json: &str) -> Result<String, String> {
     Ok(out.join("\n"))
 }
 
+/// An axis-aligned box.
+#[derive(Debug, Clone, Copy)]
+struct Aabb {
+    lo: [f64; 3],
+    hi: [f64; 3],
+}
+
+impl Aabb {
+    const EMPTY: Self = Self {
+        lo: [f64::INFINITY; 3],
+        hi: [f64::NEG_INFINITY; 3],
+    };
+
+    fn add(&mut self, p: [f64; 3]) {
+        for ((lo, hi), x) in self.lo.iter_mut().zip(self.hi.iter_mut()).zip(p) {
+            *lo = lo.min(x);
+            *hi = hi.max(x);
+        }
+    }
+
+    fn union(&mut self, o: &Self) {
+        if o.lo.iter().chain(o.hi.iter()).all(|x| x.is_finite()) {
+            self.add(o.lo);
+            self.add(o.hi);
+        }
+    }
+
+    /// `min → max (size [w, h, d]; height h)`, or `None` when empty.
+    fn describe(&self) -> Option<String> {
+        if !self.lo.iter().chain(self.hi.iter()).all(|x| x.is_finite()) {
+            return None;
+        }
+        let size: Vec<f64> = (0..3).map(|j| self.hi[j] - self.lo[j]).collect();
+        Some(format!(
+            "{} → {} (size {}; height {})",
+            fmt3(&self.lo),
+            fmt3(&self.hi),
+            fmt3(&size),
+            trim(size[1])
+        ))
+    }
+}
+
+/// A 4×4 matrix, column-major as in glTF.
+type Mat = [f64; 16];
+
+const IDENTITY: Mat = [
+    1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 0.0, 1.0,
+];
+
+fn mul(a: &Mat, b: &Mat) -> Mat {
+    let mut m = [0.0; 16];
+    for c in 0..4 {
+        for r in 0..4 {
+            m[c * 4 + r] = (0..4).map(|k| a[k * 4 + r] * b[c * 4 + k]).sum();
+        }
+    }
+    m
+}
+
+fn apply(m: &Mat, p: [f64; 3]) -> [f64; 3] {
+    let mut out = [0.0; 3];
+    for (r, o) in out.iter_mut().enumerate() {
+        *o = m[r] * p[0] + m[4 + r] * p[1] + m[8 + r] * p[2] + m[12 + r];
+    }
+    out
+}
+
+/// A node's own transform: its `matrix`, or translation × rotation × scale.
+fn local_matrix(n: &Value) -> Mat {
+    let vals = |k: &str, len: usize| -> Option<Vec<f64>> {
+        let v: Vec<f64> = n
+            .get(k)?
+            .as_array()?
+            .iter()
+            .filter_map(Value::as_f64)
+            .collect();
+        (v.len() == len).then_some(v)
+    };
+    if let Some(m) = vals("matrix", 16) {
+        let mut out = IDENTITY;
+        out.copy_from_slice(&m);
+        return out;
+    }
+    let t = vals("translation", 3).unwrap_or_else(|| vec![0.0; 3]);
+    let q = vals("rotation", 4).unwrap_or_else(|| vec![0.0, 0.0, 0.0, 1.0]);
+    let s = vals("scale", 3).unwrap_or_else(|| vec![1.0; 3]);
+    let (x, y, z, w) = (q[0], q[1], q[2], q[3]);
+    // Rotation columns, each scaled.
+    let r = [
+        [
+            1.0 - 2.0 * (y * y + z * z),
+            2.0 * (x * y + z * w),
+            2.0 * (x * z - y * w),
+        ],
+        [
+            2.0 * (x * y - z * w),
+            1.0 - 2.0 * (x * x + z * z),
+            2.0 * (y * z + x * w),
+        ],
+        [
+            2.0 * (x * z + y * w),
+            2.0 * (y * z - x * w),
+            1.0 - 2.0 * (x * x + y * y),
+        ],
+    ];
+    let mut m = IDENTITY;
+    for c in 0..3 {
+        for row in 0..3 {
+            m[c * 4 + row] = r[c][row] * s[c];
+        }
+        m[12 + c] = t[c];
+    }
+    m
+}
+
+/// The local bounds of a mesh: its primitives' POSITION min/max.
+fn mesh_bounds(mesh: &Value, accessors: &[Value]) -> Aabb {
+    let mut b = Aabb::EMPTY;
+    for p in mesh
+        .get("primitives")
+        .and_then(Value::as_array)
+        .into_iter()
+        .flatten()
+    {
+        let Some(a) = p
+            .pointer("/attributes/POSITION")
+            .and_then(Value::as_u64)
+            .and_then(|a| accessors.get(a as usize))
+        else {
+            continue;
+        };
+        let get = |k: &str| -> Option<[f64; 3]> {
+            let v: Vec<f64> = a
+                .get(k)?
+                .as_array()?
+                .iter()
+                .filter_map(Value::as_f64)
+                .collect();
+            (v.len() == 3).then(|| [v[0], v[1], v[2]])
+        };
+        if let (Some(lo), Some(hi)) = (get("min"), get("max")) {
+            b.add(lo);
+            b.add(hi);
+        }
+    }
+    b
+}
+
+/// The world bounds of the meshes under `root` (its own included). A skinned mesh is taken
+/// as authored (glTF ignores a skinned mesh node's own transform).
+fn world_bounds(root: usize, nodes: &[Value], meshes: &[Value], accessors: &[Value]) -> Aabb {
+    let mut out = Aabb::EMPTY;
+    let mut seen = vec![false; nodes.len()];
+    let mut stack = vec![(root, IDENTITY)];
+    while let Some((i, parent)) = stack.pop() {
+        let Some(n) = nodes.get(i) else { continue };
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        let world = mul(&parent, &local_matrix(n));
+        if let Some(mesh) = n
+            .get("mesh")
+            .and_then(Value::as_u64)
+            .and_then(|m| meshes.get(m as usize))
+        {
+            let local = mesh_bounds(mesh, accessors);
+            if local
+                .lo
+                .iter()
+                .chain(local.hi.iter())
+                .all(|x| x.is_finite())
+            {
+                let m = if n.get("skin").is_some() {
+                    IDENTITY
+                } else {
+                    world
+                };
+                for k in 0..8 {
+                    let corner = [
+                        if k & 1 == 0 { local.lo[0] } else { local.hi[0] },
+                        if k & 2 == 0 { local.lo[1] } else { local.hi[1] },
+                        if k & 4 == 0 { local.lo[2] } else { local.hi[2] },
+                    ];
+                    out.add(apply(&m, corner));
+                }
+            }
+        }
+        for c in indices(n.get("children")) {
+            stack.push((c, world));
+        }
+    }
+    out
+}
+
 fn indices(v: Option<&Value>) -> Vec<usize> {
     v.and_then(Value::as_array)
         .map(|a| {
@@ -528,5 +749,63 @@ pub(crate) mod tests {
         fs::write(&junk, "not json").expect("write");
         let e = summary(&gltf_json(&junk).expect("text")).expect_err("junk");
         assert!(e.contains("bad JSON"), "{e}");
+    }
+
+    #[test]
+    fn scene_bounds_follow_the_node_transforms() {
+        // A hero (a box lifted and stretched, an arm turned 90° about z, a matrix-placed
+        // boot) and a shield as a second root.
+        let g = json!({
+            "asset": {"version": "2.0"},
+            "scenes": [{"nodes": [0, 4]}],
+            "nodes": [
+                {"name": "Hero", "translation": [0.0, 0.1, 0.0], "children": [1, 2, 3]},
+                {"name": "Torso", "translation": [0.0, 1.5, 0.0], "scale": [1.0, 2.0, 1.0], "mesh": 0},
+                {"name": "Arm", "translation": [1.0, 1.0, 0.0],
+                 "rotation": [0.0, 0.0, 0.6, 0.8], "mesh": 1},
+                {"name": "Boot", "matrix": [1,0,0,0, 0,1,0,0, 0,0,1,0, 0,-0.05,0,1], "mesh": 0},
+                {"name": "Shield", "translation": [3.0, 0.0, 0.0], "mesh": 1}
+            ],
+            "meshes": [
+                {"primitives": [{"attributes": {"POSITION": 0}}]},
+                {"primitives": [{"attributes": {"POSITION": 1}}]}
+            ],
+            "accessors": [
+                {"count": 8, "min": [-0.5, -0.5, -0.5], "max": [0.5, 0.5, 0.5]},
+                {"count": 8, "min": [-1.0, -0.1, -0.1], "max": [1.0, 0.1, 0.1]}
+            ]
+        });
+        let s = summary(&g.to_string()).expect("summary");
+        // Torso: y 0.1 + 1.5 ± 1 → 0.6..2.6; boot: 0.1 - 0.05 ± 0.5 → -0.45..0.55.
+        // Arm (cos 0.28, sin 0.96 turn): x 1 ± (0.28 + 0.096), y 1.1 ± (0.96 + 0.028).
+        // Shield: x 3 ± 1.
+        assert!(
+            s.contains(
+                "Scene bounds (world units, rest pose; y is up in glTF): \
+                        [-0.5, -0.45, -0.5] → [4, 2.6, 0.5] (size [4.5, 3.05, 1]; height 3.05)"
+            ),
+            "{s}"
+        );
+        assert!(
+            s.contains("  “Hero” (0): [-0.5, -0.45, -0.5] → [1.376, 2.6, 0.5] (size [1.876, 3.05, 1]; height 3.05)"),
+            "{s}"
+        );
+        assert!(
+            s.contains(
+                "  “Shield” (4): [2, -0.1, -0.1] → [4, 0.1, 0.1] (size [2, 0.2, 0.2]; height 0.2)"
+            ),
+            "{s}"
+        );
+        assert!(!s.contains("skinned"), "{s}");
+        // One root: no list per root; skinned meshes are noted.
+        let one = summary(&sample_json().to_string()).expect("summary");
+        assert!(
+            one.contains(
+                "[-0.5, 0, -0.25] → [0.5, 1.8, 0.25] (size [1, 1.8, 0.5]; height 1.8) \
+                          (skinned meshes as authored"
+            ),
+            "{one}"
+        );
+        assert!(!one.contains("  “Root” (0): ["), "{one}");
     }
 }

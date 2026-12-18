@@ -1811,6 +1811,8 @@ Requested by the user on 2026-12-18, after an approval card for `(Get-Content sr
 
 **Exit (manual, on Windows):** in a chat with `emberfall` shared: the line count of `src\entities\cloak.js`, the bones and height of `hero.glb`, a close-up of part of a screenshot and a backup copy of a file are all done with file tools, without a command or a card.
 
+**48b (2026-12-18, from the exit check):** the glTF summary gives the scene's bounds in world units (whole scene and each root, following node transforms; height along y), so a model's height is read, not worked out.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

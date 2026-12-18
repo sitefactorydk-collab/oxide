@@ -1379,9 +1379,9 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
              bmp) comes back as the picture itself, with its size in pixels, so you can look at \
              it: also one a script or command of yours just wrote. For a close-up, pass region \
              [x0, y0, x1, y1] in the picture's pixels and scale (up to 4) to enlarge it. A glTF \
-             model (.glb, .gltf) comes back as a summary: its scene tree with transforms, meshes \
-             with vertex counts and bounds, skins with their joints, animations with their \
-             length, materials; raw: true gives its JSON. Use this, not a command or script, \
+             model (.glb, .gltf) comes back as a summary: its size in world units (the whole \
+             scene and each root), its scene tree with transforms, meshes with vertex counts and \
+             bounds, skins with their joints, animations with their length, materials; raw: true gives its JSON. Use this, not a command or script, \
              for all of these: it needs no approval.",
             json!({"type": "object", "properties": {
                 "path": path,
