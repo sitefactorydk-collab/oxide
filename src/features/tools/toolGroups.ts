@@ -132,6 +132,7 @@ type SumKind =
   | "writeFile"
   | "editFile"
   | "moveFile"
+  | "copyFile"
   | "deleteFile"
   | "command"
   | "python"
@@ -161,6 +162,7 @@ const FILE_KINDS: Record<string, SumKind> = {
   write_file: "writeFile",
   edit_file: "editFile",
   move_file: "moveFile",
+  copy_file: "copyFile",
   delete_file: "deleteFile",
 };
 

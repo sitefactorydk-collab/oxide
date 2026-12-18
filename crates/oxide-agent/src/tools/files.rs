@@ -15,7 +15,8 @@ use std::path::{Component, Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use oxide_core::workspace::{
-    DELETE_FILE, EDIT_FILE, LIST_DIR, MOVE_FILE, READ_FILE, SEARCH_FILES, TO_DELETE_DIR, WRITE_FILE,
+    COPY_FILE, DELETE_FILE, EDIT_FILE, LIST_DIR, MOVE_FILE, READ_FILE, SEARCH_FILES, TO_DELETE_DIR,
+    WRITE_FILE,
 };
 use oxide_core::{ChatFolder, ChatWorkspace};
 use serde_json::{Value, json};
@@ -34,6 +35,10 @@ pub const EDIT_EXCERPT_LINES: usize = 40;
 pub const MAX_LIST_ENTRIES: usize = 1_000;
 /// Most files `search_files` looks at.
 pub const MAX_SEARCH_FILES: usize = 20_000;
+/// Most files one `copy_file` copies.
+pub const MAX_COPY_FILES: usize = 10_000;
+/// Most bytes one `copy_file` copies.
+pub const MAX_COPY_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Most matches `search_files` returns.
 pub const MAX_SEARCH_MATCHES: usize = 200;
 /// Names `read_file` takes for the first line: its own and the ones models use instead.
@@ -53,17 +58,19 @@ pub enum FileOp {
     Write,
     Edit,
     Move,
+    Copy,
     Delete,
 }
 
 impl FileOp {
-    pub const ALL: [FileOp; 7] = [
+    pub const ALL: [FileOp; 8] = [
         FileOp::List,
         FileOp::Read,
         FileOp::Search,
         FileOp::Write,
         FileOp::Edit,
         FileOp::Move,
+        FileOp::Copy,
         FileOp::Delete,
     ];
 
@@ -75,6 +82,7 @@ impl FileOp {
             FileOp::Write => WRITE_FILE,
             FileOp::Edit => EDIT_FILE,
             FileOp::Move => MOVE_FILE,
+            FileOp::Copy => COPY_FILE,
             FileOp::Delete => DELETE_FILE,
         }
     }
@@ -201,7 +209,7 @@ impl Sandbox {
         if self.root_of(&resolved).is_none() {
             return Err(format!(
                 "“{raw}” is outside the folders shared with this chat ({}). Only paths inside \
-                 them can be used.",
+                 them can be used; the user can add another folder to the chat (+ → Add folder).",
                 self.root_paths().join(", ")
             ));
         }
@@ -237,6 +245,7 @@ impl Sandbox {
             FileOp::Write => self.write_file(input),
             FileOp::Edit => self.edit_file(input),
             FileOp::Move => self.move_file(input),
+            FileOp::Copy => self.copy_file(input),
             FileOp::Delete => self.delete(input),
         }
     }
@@ -276,18 +285,20 @@ impl Sandbox {
         lines: &mut Vec<String>,
         cut: &mut bool,
     ) -> Result<(), String> {
-        let mut entries: Vec<(bool, String, u64, PathBuf)> = fs::read_dir(dir)
+        let mut entries: Vec<(bool, String, u64, PathBuf, Option<SystemTime>)> = fs::read_dir(dir)
             .map_err(|e| format!("“{}” can't be listed: {e}", display_path(dir)))?
             .filter_map(Result::ok)
             .map(|e| {
                 let meta = fs::symlink_metadata(e.path()).ok();
                 let is_dir = e.path().is_dir();
-                let size = meta.map(|m| m.len()).unwrap_or(0);
+                let size = meta.as_ref().map(fs::Metadata::len).unwrap_or(0);
+                let modified = meta.and_then(|m| m.modified().ok());
                 (
                     is_dir,
                     e.file_name().to_string_lossy().into_owned(),
                     size,
                     e.path(),
+                    modified,
                 )
             })
             .collect();
@@ -295,7 +306,7 @@ impl Sandbox {
             b.0.cmp(&a.0)
                 .then_with(|| a.1.to_lowercase().cmp(&b.1.to_lowercase()))
         });
-        for (is_dir, name, size, path) in entries {
+        for (is_dir, name, size, path, modified) in entries {
             if lines.len() >= MAX_LIST_ENTRIES {
                 *cut = true;
                 return Ok(());
@@ -310,7 +321,10 @@ impl Sandbox {
                     self.list_into(&path, &format!("{indent}  "), depth - 1, lines, cut)?;
                 }
             } else {
-                lines.push(format!("{indent}{name}  ({})", human_size(size)));
+                let when = modified
+                    .map(|t| format!(", modified {}", utc_minute(t)))
+                    .unwrap_or_default();
+                lines.push(format!("{indent}{name}  ({}{when})", human_size(size)));
             }
         }
         Ok(())
@@ -336,10 +350,70 @@ impl Sandbox {
             ));
         }
         let bytes = fs::read(&path).map_err(|e| format!("The file can't be read: {e}"))?;
+        let shown = display_path(&path);
+        let dims = image::ImageReader::new(std::io::Cursor::new(&bytes))
+            .with_guessed_format()
+            .ok()
+            .and_then(|r| r.into_dimensions().ok());
+        let region = input.get("region").filter(|v| !v.is_null());
+        let scale = input.get("scale").filter(|v| !v.is_null());
+        if region.is_none() && scale.is_none() {
+            let note = dims.map(|(w, h)| format!("{w}×{h} px"));
+            return Ok(Some(ImageFile {
+                shown,
+                media_type,
+                bytes,
+                note,
+            }));
+        }
+        // A close-up (Phase 48): a region, enlarged by `scale`.
+        let img = image::load_from_memory(&bytes)
+            .map_err(|e| format!("“{shown}” can't be decoded as an image: {e}"))?;
+        let (w, h) = (img.width(), img.height());
+        let (x0, y0, x1, y1) = match region {
+            Some(r) => parse_region(r, w, h)?,
+            None => (0, 0, w, h),
+        };
+        let scale = match scale {
+            None => 1.0,
+            Some(v) => {
+                let s = v
+                    .as_f64()
+                    .ok_or("\"scale\" must be a number from 1 to 4.")?;
+                if !(1.0..=4.0).contains(&s) {
+                    return Err("\"scale\" must be a number from 1 to 4.".into());
+                }
+                s
+            }
+        };
+        let (cw, ch) = (x1 - x0, y1 - y0);
+        let ow = ((f64::from(cw) * scale).round() as u32).max(1);
+        let oh = ((f64::from(ch) * scale).round() as u32).max(1);
+        if ow.max(oh) > MAX_CLOSE_UP_SIDE {
+            return Err(format!(
+                "The close-up would be {ow}×{oh} px; at most {MAX_CLOSE_UP_SIDE} px a side. Use a \
+                 smaller region or scale."
+            ));
+        }
+        let mut crop = img.crop_imm(x0, y0, cw, ch);
+        if (ow, oh) != (cw, ch) {
+            crop = crop.resize_exact(ow, oh, image::imageops::FilterType::Lanczos3);
+        }
+        let mut png = Vec::new();
+        crop.write_to(&mut std::io::Cursor::new(&mut png), image::ImageFormat::Png)
+            .map_err(|e| format!("The close-up can't be made: {e}"))?;
         Ok(Some(ImageFile {
-            shown: display_path(&path),
-            media_type,
-            bytes,
+            shown,
+            media_type: "image/png",
+            bytes: png,
+            note: Some(format!(
+                "region {x0},{y0}–{x1},{y1} of {w}×{h} px{}, shown at {ow}×{oh} px",
+                if scale == 1.0 {
+                    String::new()
+                } else {
+                    format!(", ×{}", super::gltf::trim(scale))
+                }
+            )),
         }))
     }
 
@@ -352,6 +426,25 @@ impl Sandbox {
             ));
         }
         let size = fs::metadata(&path).map(|m| m.len()).unwrap_or(0);
+        // A glTF model: a summary of its JSON, or the JSON itself (Phase 48).
+        if super::gltf::is_gltf(&path) {
+            let json = super::gltf::gltf_json(&path)?;
+            if input.get("raw").and_then(Value::as_bool).unwrap_or(false) {
+                let text = super::gltf::pretty(&json)?;
+                let head = format!(
+                    "{} ({}), the model's JSON",
+                    display_path(&path),
+                    human_size(size)
+                );
+                return page_text(&head, &text, input);
+            }
+            return Ok(format!(
+                "{} ({}), a glTF model.\n\n{}",
+                display_path(&path),
+                human_size(size),
+                super::gltf::summary(&json)?
+            ));
+        }
         if size > MAX_READ_BYTES {
             return Err(format!(
                 "“{}” is {}, too large to read (at most {}).",
@@ -373,49 +466,8 @@ impl Sandbox {
             Err(e) => String::from_utf8_lossy(e.as_bytes()).into_owned(),
         };
         let text = text.strip_prefix('\u{feff}').unwrap_or(&text);
-        let lines: Vec<&str> = text.lines().collect();
-        let total = lines.len();
-        // Models often send the start under another name ("start", "offset", …); an
-        // ignored start silently re-reads the top of the file.
-        let start = START_LINE_NAMES
-            .iter()
-            .find_map(|k| input.get(*k).and_then(Value::as_u64))
-            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
-            .unwrap_or(1)
-            .max(1);
-        let want = input
-            .get("max_lines")
-            .and_then(Value::as_u64)
-            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
-            .unwrap_or(usize::MAX)
-            .max(1);
-        if start > total.max(1) {
-            return Err(format!("The file has only {total} lines."));
-        }
-        let mut out = String::new();
-        let mut shown = 0usize;
-        for line in lines.iter().skip(start - 1).take(want) {
-            if out.chars().count() + line.chars().count() + 1 > MAX_READ_CHARS && shown > 0 {
-                break;
-            }
-            out.push_str(line);
-            out.push('\n');
-            shown += 1;
-        }
-        let end = start - 1 + shown;
-        let mut head = format!("{} ({})", display_path(&path), human_size(size));
-        if start > 1 || end < total {
-            head.push_str(&format!(", lines {start}–{end} of {total}"));
-        }
-        let mut res = format!("{head}\n\n{out}");
-        if end < total {
-            res.push_str(&format!(
-                "\n[{} more lines. Call read_file with start_line {} to read on.]",
-                total - end,
-                end + 1
-            ));
-        }
-        Ok(res)
+        let head = format!("{} ({})", display_path(&path), human_size(size));
+        page_text(&head, text, input)
     }
 
     fn write_file(&self, input: &Value) -> Result<String, String> {
@@ -521,6 +573,111 @@ impl Sandbox {
         ))
     }
 
+    fn copy_file(&self, input: &Value) -> Result<String, String> {
+        let from_raw = str_arg(input, "from")
+            .or_else(|| str_arg(input, "source"))
+            .or_else(|| str_arg(input, "path"))
+            .ok_or("copy_file needs \"from\" and \"to\" paths.")?;
+        let to_raw = str_arg(input, "to")
+            .or_else(|| str_arg(input, "destination"))
+            .ok_or("copy_file needs \"from\" and \"to\" paths.")?;
+        let from = self.existing(&from_raw)?;
+        let mut to = self.resolve(&to_raw)?;
+        // Copying into an existing folder keeps the name.
+        if to.is_dir()
+            && let Some(name) = from.file_name()
+        {
+            to = to.join(name);
+        }
+        self.changeable(&to)?;
+        if to.starts_with(&from) {
+            return Err("A folder can't be copied into itself.".into());
+        }
+        if fs::symlink_metadata(&to).is_ok() {
+            return Err(format!(
+                "“{}” already exists; pick another name.",
+                display_path(&to)
+            ));
+        }
+        // Count first, so a copy that is too large doesn't start.
+        let mut plan = CopyPlan::default();
+        self.plan_copy(&from, &to, &mut plan)?;
+        if plan.files.len() > MAX_COPY_FILES || plan.bytes > MAX_COPY_BYTES {
+            return Err(format!(
+                "That's {} files, {}: too much to copy at once (at most {MAX_COPY_FILES} files, \
+                 {}).",
+                plan.files.len(),
+                human_size(plan.bytes),
+                human_size(MAX_COPY_BYTES)
+            ));
+        }
+        for d in &plan.dirs {
+            fs::create_dir_all(d).map_err(|e| format!("The folder can't be made: {e}"))?;
+        }
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent).map_err(|e| format!("The folder can't be made: {e}"))?;
+        }
+        for (src, dst) in &plan.files {
+            fs::copy(src, dst)
+                .map_err(|e| format!("“{}” couldn't be copied: {e}", display_path(src)))?;
+        }
+        let what = if from.is_dir() {
+            format!(
+                " ({} file{}, {})",
+                plan.files.len(),
+                if plan.files.len() == 1 { "" } else { "s" },
+                human_size(plan.bytes)
+            )
+        } else {
+            format!(" ({})", human_size(plan.bytes))
+        };
+        let skipped = if plan.skipped > 0 {
+            format!(
+                " {} link{} pointing outside the shared folders {} left out.",
+                plan.skipped,
+                if plan.skipped == 1 { "" } else { "s" },
+                if plan.skipped == 1 { "was" } else { "were" }
+            )
+        } else {
+            String::new()
+        };
+        Ok(format!(
+            "Copied {} → {}{what}.{skipped}",
+            display_path(&from),
+            display_path(&to)
+        ))
+    }
+
+    /// What copying `from` to `to` makes: folders and (source, target) files. Links whose
+    /// target is outside the shared folders are left out.
+    fn plan_copy(&self, from: &Path, to: &Path, plan: &mut CopyPlan) -> Result<(), String> {
+        let inside = fs::canonicalize(from)
+            .ok()
+            .is_some_and(|real| self.root_of(&real).is_some());
+        if !inside {
+            plan.skipped += 1;
+            return Ok(());
+        }
+        if from.is_dir() {
+            plan.dirs.push(to.to_path_buf());
+            let mut entries: Vec<_> = fs::read_dir(from)
+                .map_err(|e| format!("“{}” can't be listed: {e}", display_path(from)))?
+                .filter_map(Result::ok)
+                .collect();
+            entries.sort_by_key(|e| e.file_name());
+            for e in entries {
+                if plan.files.len() > MAX_COPY_FILES {
+                    return Ok(());
+                }
+                self.plan_copy(&e.path(), &to.join(e.file_name()), plan)?;
+            }
+        } else {
+            plan.bytes += fs::metadata(from).map(|m| m.len()).unwrap_or(0);
+            plan.files.push((from.to_path_buf(), to.to_path_buf()));
+        }
+        Ok(())
+    }
+
     fn delete(&self, input: &Value) -> Result<String, String> {
         let path = self.existing(&required(input, "path", DELETE_FILE)?)?;
         self.changeable(&path)?;
@@ -574,7 +731,11 @@ impl Sandbox {
             );
         }
         let sort = SortBy::parse(input)?;
-        let needle = text.as_deref().map(str::to_lowercase);
+        let regex = input.get("regex").and_then(Value::as_bool).unwrap_or(false);
+        let needle = text
+            .as_deref()
+            .map(|t| Matcher::new(t, regex))
+            .transpose()?;
         let mut matches: Vec<String> = Vec::new();
         let mut found: Vec<FoundFile> = Vec::new();
         let mut cut = false;
@@ -588,7 +749,7 @@ impl Sandbox {
                 &base,
                 &fname,
                 &patterns,
-                needle.as_deref(),
+                needle.as_ref(),
                 &mut matches,
                 &mut found,
             );
@@ -636,7 +797,7 @@ impl Sandbox {
                     &p,
                     &fname,
                     &patterns,
-                    needle.as_deref(),
+                    needle.as_ref(),
                     &mut matches,
                     &mut found,
                 ) {
@@ -693,6 +854,105 @@ impl Sandbox {
     }
 }
 
+/// One page of a text for `read_file`: from `start_line` (or the last `tail` lines), at most
+/// `max_lines` lines and [`MAX_READ_CHARS`] characters. The first line always gives the
+/// text's line count.
+fn page_text(head: &str, text: &str, input: &Value) -> Result<String, String> {
+    let lines: Vec<&str> = text.lines().collect();
+    let total = lines.len();
+    let num = |k: &str| {
+        input
+            .get(k)
+            .and_then(Value::as_u64)
+            .map(|n| usize::try_from(n).unwrap_or(usize::MAX))
+    };
+    let tail = num("tail").or_else(|| num("last_lines"));
+    // Models often send the start under another name ("start", "offset", …); an
+    // ignored start silently re-reads the top of the file.
+    let start = match tail {
+        Some(n) => total.saturating_sub(n.max(1)) + 1,
+        None => START_LINE_NAMES
+            .iter()
+            .find_map(|k| num(k))
+            .unwrap_or(1)
+            .max(1),
+    };
+    let want = num("max_lines").unwrap_or(usize::MAX).max(1);
+    if start > total.max(1) {
+        return Err(format!("The file has only {total} lines."));
+    }
+    let mut out = String::new();
+    let mut shown = 0usize;
+    for line in lines.iter().skip(start - 1).take(want) {
+        if out.chars().count() + line.chars().count() + 1 > MAX_READ_CHARS && shown > 0 {
+            break;
+        }
+        out.push_str(line);
+        out.push('\n');
+        shown += 1;
+    }
+    let end = start - 1 + shown;
+    let mut head = head.to_owned();
+    if start > 1 || end < total {
+        head.push_str(&format!(", lines {start}–{end} of {total}"));
+    } else {
+        // Inside the brackets: "a.txt (12 B, 2 lines)".
+        let count = format!(", {total} line{})", if total == 1 { "" } else { "s" });
+        if head.ends_with(')') {
+            head.pop();
+            head.push_str(&count);
+        } else {
+            head.push_str(&format!(" ({}", &count[2..]));
+        }
+    }
+    let mut res = format!("{head}\n\n{out}");
+    if end < total {
+        res.push_str(&format!(
+            "\n[{} more lines. Call read_file with start_line {} to read on.]",
+            total - end,
+            end + 1
+        ));
+    }
+    Ok(res)
+}
+
+/// What a `copy_file` call copies.
+#[derive(Default)]
+struct CopyPlan {
+    dirs: Vec<PathBuf>,
+    files: Vec<(PathBuf, PathBuf)>,
+    bytes: u64,
+    /// Links out of the shared folders, left out.
+    skipped: usize,
+}
+
+/// What a text search looks for: plain text or a regular expression, ignoring case.
+enum Matcher {
+    Plain(String),
+    Regex(regex::Regex),
+}
+
+impl Matcher {
+    fn new(text: &str, regex: bool) -> Result<Self, String> {
+        if !regex {
+            return Ok(Self::Plain(text.to_lowercase()));
+        }
+        regex::RegexBuilder::new(text)
+            .case_insensitive(true)
+            .size_limit(1 << 20)
+            .build()
+            .map(Self::Regex)
+            .map_err(|e| format!("\"{text}\" isn't a regular expression that can be used: {e}"))
+    }
+
+    fn fits(&self, line: &str) -> bool {
+        match self {
+            Self::Plain(n) => line.to_lowercase().contains(n.as_str()),
+            Self::Regex(r) => r.is_match(line),
+        }
+    }
+}
+
 /// A file a name-only `search_files` found.
 struct FoundFile {
     path: PathBuf,
@@ -715,8 +975,11 @@ impl FoundFile {
             .modified
             .map(|t| format!(", modified {}", utc_minute(t)))
             .unwrap_or_default();
+        let lines = line_count(&self.path, self.size)
+            .map(|n| format!(", {n} line{}", if n == 1 { "" } else { "s" }))
+            .unwrap_or_default();
         format!(
-            "{}  ({}{when})",
+            "{}  ({}{lines}{when})",
             display_path(&self.path),
             human_size(self.size)
         )
@@ -818,7 +1081,7 @@ fn consider(
     p: &Path,
     fname: &str,
     patterns: &[String],
-    needle: Option<&str>,
+    needle: Option<&Matcher>,
     matches: &mut Vec<String>,
     found: &mut Vec<FoundFile>,
 ) -> bool {
@@ -865,6 +1128,40 @@ pub struct ImageFile {
     pub shown: String,
     pub media_type: &'static str,
     pub bytes: Vec<u8>,
+    /// Its size in pixels, or the close-up's region (Phase 48).
+    pub note: Option<String>,
+}
+
+/// Largest side of a `read_file` close-up, in pixels.
+pub const MAX_CLOSE_UP_SIDE: u32 = 4096;
+
+/// A close-up's `region`: `[x0, y0, x1, y1]` in image pixels, inside a `w`×`h` picture.
+fn parse_region(v: &Value, w: u32, h: u32) -> Result<(u32, u32, u32, u32), String> {
+    let bad = || {
+        format!(
+            "\"region\" must be [x0, y0, x1, y1] in the picture's pixels, with x0 < x1 ≤ {w} and \
+             y0 < y1 ≤ {h}."
+        )
+    };
+    let xs: Vec<f64> = v
+        .as_array()
+        .ok_or_else(bad)?
+        .iter()
+        .map(Value::as_f64)
+        .collect::<Option<Vec<_>>>()
+        .ok_or_else(bad)?;
+    let [x0, y0, x1, y1] = xs[..] else {
+        return Err(bad());
+    };
+    if [x0, y0, x1, y1].iter().any(|x| *x < 0.0)
+        || x0 >= x1
+        || y0 >= y1
+        || x1 > f64::from(w)
+        || y1 > f64::from(h)
+    {
+        return Err(bad());
+    }
+    Ok((x0 as u32, y0 as u32, x1.ceil() as u32, y1.ceil() as u32))
 }
 
 /// The media type of an image file `read_file` shows, by extension (`None` for others).
@@ -883,9 +1180,9 @@ pub fn image_media_type(path: &Path) -> Option<&'static str> {
 /// Adds `p`'s lines that contain `needle` to `matches`. Returns true when a match didn't
 /// fit because `matches` is full, so the search must say it stopped early. Reaching exactly
 /// the limit isn't a cut.
-fn search_one(p: &Path, needle: &str, matches: &mut Vec<String>) -> bool {
+fn search_one(p: &Path, needle: &Matcher, matches: &mut Vec<String>) -> bool {
     for (no, line) in text_lines(p) {
-        if line.to_lowercase().contains(needle) {
+        if needle.fits(&line) {
             if matches.len() >= MAX_SEARCH_MATCHES {
                 return true;
             }
@@ -972,6 +1269,19 @@ fn text_lines(p: &Path) -> Vec<(usize, String)> {
         .collect()
 }
 
+/// The line count of a text file up to [`MAX_SEARCH_BYTES`] (`None` for others; Phase 48).
+fn line_count(p: &Path, size: u64) -> Option<usize> {
+    if size > MAX_SEARCH_BYTES || image_media_type(p).is_some() || super::gltf::is_gltf(p) {
+        return None;
+    }
+    let bytes = fs::read(p).ok()?;
+    if looks_binary(&bytes) {
+        return None;
+    }
+    let ends_open = bytes.last().is_some_and(|b| *b != b'\n');
+    Some(bytes.iter().filter(|b| **b == b'\n').count() + usize::from(ends_open))
+}
+
 fn looks_binary(bytes: &[u8]) -> bool {
     bytes.iter().take(8_000).any(|b| *b == 0)
 }
@@ -1034,7 +1344,7 @@ fn required(input: &Value, key: &str, tool: &str) -> Result<String, String> {
 /// The usage-log label of a file call: its path, or `from → to` for moves.
 pub fn file_label(op: FileOp, input: &Value) -> Option<String> {
     match op {
-        FileOp::Move => {
+        FileOp::Move | FileOp::Copy => {
             let from = str_arg(input, "from").or_else(|| str_arg(input, "source"))?;
             let to = str_arg(input, "to").or_else(|| str_arg(input, "destination"))?;
             Some(format!("{from} → {to}"))
@@ -1054,7 +1364,7 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
         FileOp::List => (
             "List folder",
             "List the files and folders in a shared folder (folders end with /, files show \
-             their size). `depth` 2 or 3 also lists subfolders.",
+             their size and when they last changed). `depth` 2 or 3 also lists subfolders.",
             json!({"type": "object", "properties": {
                 "path": path,
                 "depth": {"type": "integer", "minimum": 1, "maximum": 3,
@@ -1063,30 +1373,46 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
         ),
         FileOp::Read => (
             "Read file",
-            "Read a text file in a shared folder. Long files are cut; pass start_line to \
-             read on. An image (png, jpg, gif, webp, bmp) comes back as the picture itself, so \
-             you can look at it: also one a script or command of yours just wrote, such as a \
-             frame or crop taken from a video.",
+            "Read a text file in a shared folder. The first line gives the file's size and \
+             line count (max_lines 1 is a cheap way to get them). Long files are cut; pass \
+             start_line to read on, or tail for the last lines. An image (png, jpg, gif, webp, \
+             bmp) comes back as the picture itself, with its size in pixels, so you can look at \
+             it: also one a script or command of yours just wrote. For a close-up, pass region \
+             [x0, y0, x1, y1] in the picture's pixels and scale (up to 4) to enlarge it. A glTF \
+             model (.glb, .gltf) comes back as a summary: its scene tree with transforms, meshes \
+             with vertex counts and bounds, skins with their joints, animations with their \
+             length, materials; raw: true gives its JSON. Use this, not a command or script, \
+             for all of these: it needs no approval.",
             json!({"type": "object", "properties": {
                 "path": path,
                 "start_line": {"type": "integer", "minimum": 1},
-                "max_lines": {"type": "integer", "minimum": 1}
+                "max_lines": {"type": "integer", "minimum": 1},
+                "tail": {"type": "integer", "minimum": 1,
+                         "description": "Read the last this many lines."},
+                "region": {"type": "array", "items": {"type": "number"}, "minItems": 4, "maxItems": 4,
+                           "description": "Images: [x0, y0, x1, y1] in the picture's pixels, for a close-up."},
+                "scale": {"type": "number", "minimum": 1, "maximum": 4,
+                          "description": "Images: enlarge the picture or region this many times."},
+                "raw": {"type": "boolean",
+                        "description": "glTF models: the JSON itself instead of the summary."}
             }, "required": ["path"]}),
         ),
         FileOp::Search => (
             "Search files",
             "Find files in a shared folder and its subfolders by name (wildcards * and ?; \
              several patterns at once, e.g. \"*.blend, *.fbx, *.png\") and/or by text they \
-             contain (case-insensitive). Finding by name alone lists each file with its size and \
-             when it was last changed, and `sort` can put the newest or largest first. Text \
-             matches come with line numbers. \"path\" may also be one file, to search inside \
-             it. The text is matched as plain text (no wildcards or regular expressions). At \
-             most 200 matches are shown; the result says when there were more. Use this, not a \
-             command, to find or list files: it needs no approval.",
+             contain (case-insensitive). Finding by name alone lists each file with its size, its \
+             line count (text files) and when it was last changed, and `sort` can put the newest \
+             or largest first. Text matches come with line numbers. \"path\" may also be one \
+             file, to search inside it. The text is matched as plain text, or as a regular \
+             expression with regex: true (e.g. \"^## \" or \"attack|swing\"). At most 200 \
+             matches are shown; the result says when there were more. Use this, not a command, \
+             to find, list or count files and lines: it needs no approval.",
             json!({"type": "object", "properties": {
                 "path": {"type": "string", "description": "Folder or file to search (default: the first shared folder)."},
                 "name": {"type": "string", "description": "File name or pattern, e.g. *.pdf; several separated by commas, e.g. *.blend, *.blend1"},
                 "text": {"type": "string", "description": "Text to find inside files."},
+                "regex": {"type": "boolean", "description": "Match text as a regular expression (case-insensitive)."},
                 "sort": {"type": "string", "enum": ["path", "newest", "oldest", "largest", "smallest"],
                          "description": "Order of files found by name (default: path)."}
             }}),
@@ -1122,6 +1448,16 @@ pub fn file_entry(op: FileOp, delete_for_good: bool) -> ToolEntry {
             json!({"type": "object", "properties": {
                 "from": {"type": "string", "description": "What to move."},
                 "to": {"type": "string", "description": "The new path, or a folder to move it into."}
+            }, "required": ["from", "to"]}),
+        ),
+        FileOp::Copy => (
+            "Copy file",
+            "Copy a file or folder (with everything in it) inside the shared folders, e.g. a \
+             backup before a big change. Copying into an existing folder keeps the name; \
+             missing folders on the way are made. Existing files are never overwritten.",
+            json!({"type": "object", "properties": {
+                "from": {"type": "string", "description": "What to copy."},
+                "to": {"type": "string", "description": "The new path, or a folder to copy it into."}
             }, "required": ["from", "to"]}),
         ),
         FileOp::Delete => (
@@ -1413,11 +1749,19 @@ mod tests {
         let (_t, root, _) = setup();
         let s = sandbox(&[&root], false);
         let l = run(&s, FileOp::List, json!({})).expect("list");
-        assert!(l.contains("sub/\na.txt  (12 B)"), "{l}");
+        assert!(l.contains("sub/\na.txt  (12 B, modified "), "{l}");
+        assert!(l.contains(" UTC)"), "{l}");
         let l2 = run(&s, FileOp::List, json!({"path": "work", "depth": 2})).expect("list");
         assert!(l2.contains("  b.md"), "{l2}");
         let r = run(&s, FileOp::Read, json!({"path": "a.txt"})).expect("read");
         assert!(r.ends_with("hello\nworld\n"), "{r}");
+        assert!(
+            r.starts_with(&format!(
+                "{} (12 B, 2 lines)\n",
+                display_path(&fs::canonicalize(root.join("a.txt")).expect("real"))
+            )),
+            "{r}"
+        );
         let r2 = run(&s, FileOp::Read, json!({"path": "a.txt", "start_line": 2})).expect("read");
         assert!(
             r2.contains("lines 2–2 of 2") && r2.ends_with("world\n"),
@@ -1504,7 +1848,10 @@ mod tests {
         assert!(f.starts_with("3 matches"), "{f}");
         assert!(!f.contains("notes.txt"), "{f}");
         let order: Vec<&str> = f.lines().skip(1).collect();
-        assert!(order[0].contains("ship.blend  (2.9 KB, modified "), "{f}");
+        assert!(
+            order[0].contains("ship.blend  (2.9 KB, 1 line, modified "),
+            "{f}"
+        );
         assert!(order[1].contains("tree.FBX  (500 B"), "{f}");
         assert!(order[2].contains("ship.blend1  (10 B"), "{f}");
         assert!(order[0].ends_with(" UTC)"), "{f}");
@@ -1791,5 +2138,220 @@ mod tests {
             file_label(FileOp::Search, &json!({"name": "*.md"})).as_deref(),
             Some("*.md")
         );
+    }
+
+    #[test]
+    fn line_counts_tails_and_regex() {
+        let (_t, root, _) = setup();
+        let s = sandbox(&[&root], false);
+        let text: String = (1..=10)
+            .map(|i| format!("## line {i}\nbody {i}\n"))
+            .collect();
+        fs::write(root.join("notes.md"), &text).expect("write");
+        fs::write(root.join("one.txt"), "no newline at the end").expect("write");
+        // The line count, also when the whole file fits; max_lines 1 is a cheap way to it.
+        let one = run(&s, FileOp::Read, json!({"path": "one.txt"})).expect("read");
+        assert!(one.contains("(21 B, 1 line)\n"), "{one}");
+        let head = run(
+            &s,
+            FileOp::Read,
+            json!({"path": "notes.md", "max_lines": 1}),
+        )
+        .expect("read");
+        assert!(head.contains("lines 1–1 of 20"), "{head}");
+        // tail: the last lines.
+        let tail = run(&s, FileOp::Read, json!({"path": "notes.md", "tail": 3})).expect("read");
+        assert!(tail.contains("lines 18–20 of 20"), "{tail}");
+        assert!(tail.ends_with("body 9\n## line 10\nbody 10\n"), "{tail}");
+        let all = run(&s, FileOp::Read, json!({"path": "notes.md", "tail": 99})).expect("read");
+        assert!(
+            all.contains("20 lines)") && all.ends_with("body 10\n"),
+            "{all}"
+        );
+        // A regex search: anchors and alternatives, ignoring case.
+        let f = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "notes.md", "text": "^## LINE (3|7)$", "regex": true}),
+        )
+        .expect("search");
+        assert!(f.starts_with("2 matches"), "{f}");
+        assert!(
+            f.contains("notes.md:5: ## line 3") && f.contains("notes.md:13: ## line 7"),
+            "{f}"
+        );
+        // Without regex the text is plain: nothing matches the pattern's characters.
+        let plain = run(
+            &s,
+            FileOp::Search,
+            json!({"path": "notes.md", "text": "^## line"}),
+        )
+        .expect("search");
+        assert!(plain.starts_with("Nothing found"), "{plain}");
+        let bad = run(&s, FileOp::Search, json!({"text": "(oops", "regex": true}));
+        assert!(bad.expect_err("bad").contains("isn't a regular expression"));
+        // A name search lists line counts for text files only.
+        fs::write(root.join("bin.dat"), [0u8, 1, 2, 10]).expect("bin");
+        let list = run(&s, FileOp::Search, json!({"name": "*.md, *.dat"})).expect("search");
+        assert!(
+            list.contains("notes.md  (") && list.contains(", 20 lines, modified "),
+            "{list}"
+        );
+        let bin_line = list
+            .lines()
+            .find(|l| l.contains("bin.dat"))
+            .expect("bin listed");
+        assert!(!bin_line.contains("line"), "{bin_line}");
+    }
+
+    #[test]
+    fn gltf_models_are_summed_up_by_read_file() {
+        let (_t, root, _) = setup();
+        fs::write(
+            root.join("hero.glb"),
+            super::super::gltf::tests::sample_glb(),
+        )
+        .expect("write");
+        let s = sandbox(&[&root], false);
+        assert_eq!(
+            s.read_image(&json!({"path": "hero.glb"})).expect("ok"),
+            None
+        );
+        let r = run(&s, FileOp::Read, json!({"path": "hero.glb"})).expect("read");
+        assert!(
+            r.contains("hero.glb (") && r.contains("), a glTF model.\n\nglTF 2.0"),
+            "{r}"
+        );
+        assert!(r.contains("skin 0 “Rig”: 2 joints"), "{r}");
+        let raw = run(
+            &s,
+            FileOp::Read,
+            json!({"path": "hero.glb", "raw": true, "max_lines": 3}),
+        )
+        .expect("raw");
+        assert!(raw.contains("the model's JSON, lines 1–3 of "), "{raw}");
+        assert!(raw.contains("start_line 4"), "{raw}");
+    }
+
+    #[test]
+    fn images_give_their_size_and_close_ups() {
+        let (_t, root, _) = setup();
+        let mut img = image::RgbImage::new(40, 20);
+        for (x, _, px) in img.enumerate_pixels_mut() {
+            *px = if x < 20 {
+                image::Rgb([255, 0, 0])
+            } else {
+                image::Rgb([0, 0, 255])
+            };
+        }
+        img.save(root.join("shot.png")).expect("png");
+        let s = sandbox(&[&root], false);
+        let whole = s
+            .read_image(&json!({"path": "shot.png"}))
+            .expect("ok")
+            .expect("image");
+        assert_eq!(whole.note.as_deref(), Some("40×20 px"));
+        let close = s
+            .read_image(&json!({"path": "shot.png", "region": [20, 0, 30, 10], "scale": 2}))
+            .expect("ok")
+            .expect("image");
+        assert_eq!(close.media_type, "image/png");
+        assert_eq!(
+            close.note.as_deref(),
+            Some("region 20,0–30,10 of 40×20 px, ×2, shown at 20×20 px")
+        );
+        let out = image::load_from_memory(&close.bytes)
+            .expect("decodes")
+            .to_rgb8();
+        assert_eq!(out.dimensions(), (20, 20));
+        assert_eq!(out.get_pixel(10, 10), &image::Rgb([0, 0, 255]));
+        // Scale alone enlarges the whole picture.
+        let big = s
+            .read_image(&json!({"path": "shot.png", "scale": 1.5}))
+            .expect("ok")
+            .expect("image");
+        assert!(
+            big.note
+                .as_deref()
+                .is_some_and(|n| n.ends_with("shown at 60×30 px")),
+            "{big:?}"
+        );
+        for (bad, why) in [
+            (
+                json!({"path": "shot.png", "region": [0, 0, 50, 10]}),
+                "region",
+            ),
+            (
+                json!({"path": "shot.png", "region": [10, 0, 5, 10]}),
+                "region",
+            ),
+            (json!({"path": "shot.png", "region": [0, 0, 5]}), "region"),
+            (json!({"path": "shot.png", "scale": 5}), "scale"),
+            (json!({"path": "shot.png", "scale": 0.5}), "scale"),
+        ] {
+            let e = s.read_image(&bad).expect_err(why);
+            assert!(e.contains(why), "{e}");
+        }
+    }
+
+    #[test]
+    fn copy_files_and_folders_without_overwriting() {
+        let (_t, root, outside) = setup();
+        let s = sandbox(&[&root], false);
+        let real = fs::canonicalize(&root).expect("real");
+        let c = run(
+            &s,
+            FileOp::Copy,
+            json!({"from": "a.txt", "to": "backup/a.txt"}),
+        )
+        .expect("copy");
+        assert!(c.starts_with("Copied ") && c.ends_with("(12 B)."), "{c}");
+        assert_eq!(
+            fs::read_to_string(real.join("backup/a.txt")).expect("copied"),
+            "hello\nworld\n"
+        );
+        assert!(real.join("a.txt").exists(), "the original stays");
+        // Into an existing folder keeps the name; never over an existing file.
+        run(
+            &s,
+            FileOp::Copy,
+            json!({"from": "sub/b.md", "to": "backup"}),
+        )
+        .expect("into");
+        assert!(real.join("backup/b.md").exists());
+        let again = run(
+            &s,
+            FileOp::Copy,
+            json!({"from": "a.txt", "to": "backup/a.txt"}),
+        );
+        assert!(again.expect_err("exists").contains("already exists"));
+        // A whole folder.
+        let d = run(&s, FileOp::Copy, json!({"from": "sub", "to": "sub-copy"})).expect("folder");
+        assert!(d.contains("(1 file, "), "{d}");
+        assert!(real.join("sub-copy/b.md").exists());
+        let into_itself = run(&s, FileOp::Copy, json!({"from": "sub", "to": "sub/inner"}));
+        assert!(into_itself.expect_err("itself").contains("into itself"));
+        // Nothing to or from outside the grant.
+        let out_to = run(
+            &s,
+            FileOp::Copy,
+            json!({"from": "a.txt", "to": outside.join("a.txt").to_string_lossy()}),
+        );
+        assert!(out_to.expect_err("outside").contains("outside"));
+        assert!(!outside.join("a.txt").exists());
+        let out_from = run(
+            &s,
+            FileOp::Copy,
+            json!({"from": outside.join("key.txt").to_string_lossy(), "to": "key.txt"}),
+        );
+        assert!(out_from.expect_err("outside").contains("outside"));
+        assert_eq!(
+            file_label(FileOp::Copy, &json!({"from": "a", "to": "b"})).as_deref(),
+            Some("a → b")
+        );
+        assert!(!FileOp::Copy.read_only());
+        let e = file_entry(FileOp::Copy, false);
+        assert_eq!(e.api_name, "copy_file");
+        assert!(!e.destructive);
     }
 }

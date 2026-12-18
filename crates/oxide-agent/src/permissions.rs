@@ -249,7 +249,7 @@ fn inside(folders: &Sandbox, op: FileOp, input: &Value) -> bool {
             .to_owned()
     };
     let paths = match op {
-        FileOp::Move => vec![arg(&["from", "source"]), arg(&["to", "destination"])],
+        FileOp::Move | FileOp::Copy => vec![arg(&["from", "source"]), arg(&["to", "destination"])],
         _ => vec![arg(&["path"])],
     };
     paths.iter().all(|p| folders.resolve(p).is_ok())
@@ -870,6 +870,21 @@ mod tests {
                 json!({"from": "a.txt", "to": "Images/a.txt"})
             ),
             in_folder
+        );
+        // Copies inside the shared folders run like moves (Phase 48); out of them, a card.
+        assert_eq!(
+            c.route(
+                &file_entry(FileOp::Copy, false),
+                json!({"from": "a.txt", "to": "backup/a.txt"})
+            ),
+            in_folder
+        );
+        assert_eq!(
+            c.route(
+                &file_entry(FileOp::Copy, false),
+                json!({"from": "a.txt", "to": "../../a.txt"})
+            ),
+            Route::Ask(Some(REASON_OUTSIDE.into()))
         );
         // Delete goes to _to_delete here.
         assert_eq!(

@@ -153,6 +153,8 @@ export const en = {
   "toolsum.editFile.many": "edited {n} files",
   "toolsum.moveFile.one": "moved a file",
   "toolsum.moveFile.many": "moved {n} files",
+  "toolsum.copyFile.one": "copied a file",
+  "toolsum.copyFile.many": "copied {n} files",
   "toolsum.deleteFile.one": "deleted a file",
   "toolsum.deleteFile.many": "deleted {n} files",
   "toolsum.command.one": "ran a command",

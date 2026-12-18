@@ -1795,6 +1795,22 @@ Requested by the user on 2026-12-17, after six Emberfall milestone chats (M11b�
 
 **Built (2026-12-17):** as planned, with the deviations in PROGRESS.md's Phase 47 section (the hold and between-calls texts come from the extension; the hold comes before the call's last frame and reading; the findings are a content block of their own; the viewport setting is under Settings → Chrome).
 
+### Phase 48 — File tools that make commands unnecessary
+Requested by the user on 2026-12-18, after an approval card for `(Get-Content src\entities\cloak.js).Count` (the safety check didn't answer within 60 s). A review of all 122 `run_command`/`run_python` calls in the user's Oxide database showed what the file tools couldn't do: read `.glb` models (~34 scripts), list sizes and dates (~30), search with regular expressions or read the end of a file (~17), crop and zoom into images (~16), copy files (~8) and count lines (4).
+
+**Tasks (`crates/oxide-agent/src/tools/files.rs`, a new `tools/gltf.rs`):**
+1. `read_file` on `.glb`/`.gltf`: a summary (scene tree with transforms, meshes with vertex counts and POSITION bounds, skins with joints, animations with their length, materials); `raw: true` gives the JSON, paged.
+2. `read_file` on images gives the size in pixels; `region: [x0, y0, x1, y1]` and `scale` (1–4) give a PNG close-up.
+3. `search_files` `regex: true`; `read_file` `tail: N`.
+4. `read_file`'s first line always gives the line count; a name-only `search_files` lists line counts of text files.
+5. `list_dir` shows when files changed.
+6. `copy_file` (files and folders, inside the shared folders, never overwriting; runs like `move_file` in Auto).
+7. Wording: `run_command`, `run_python` and the shared-folders prompt name the new abilities; a path outside the shared folders says the user can add the folder.
+
+**Tests:** Rust unit tests for each (a GLB built in the test, a PNG close-up, regex, tail, line counts, list dates, copies and the Auto route); Vitest for the `copy_file` headline.
+
+**Exit (manual, on Windows):** in a chat with `emberfall` shared: the line count of `src\entities\cloak.js`, the bones and height of `hero.glb`, a close-up of part of a screenshot and a backup copy of a file are all done with file tools, without a command or a card.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

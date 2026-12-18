@@ -3840,6 +3840,7 @@ impl ChatService {
             shown,
             media_type,
             bytes,
+            note,
         } = found;
         use base64::Engine as _;
         let size = crate::attachments::format_bytes(bytes.len() as u64);
@@ -3851,7 +3852,13 @@ impl ChatService {
         let image = self.tools.image_block(media_type, data, &stem).await;
         Some(ToolOutput {
             content: vec![
-                ContentBlock::text(format!("{shown} ({size}), an image: the picture follows.")),
+                ContentBlock::text(match note {
+                    Some(n) if n.starts_with("region") => {
+                        format!("{shown}: a close-up, {n} ({size}): the picture follows.")
+                    }
+                    Some(n) => format!("{shown} ({size}, {n}), an image: the picture follows."),
+                    None => format!("{shown} ({size}), an image: the picture follows."),
+                }),
                 image,
             ],
             is_error: false,

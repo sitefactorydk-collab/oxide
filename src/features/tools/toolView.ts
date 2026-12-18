@@ -307,7 +307,7 @@ export function callDetail(call: Pick<ToolCallView, "tool" | "server" | "inputJs
   }
   if (call.tool === "web_fetch") return str("url") ?? "";
   if (call.tool === "project_search") return str("query") ?? "";
-  if (call.server === null && call.tool === "move_file") {
+  if (call.server === null && (call.tool === "move_file" || call.tool === "copy_file")) {
     const from = str("from") ?? str("source") ?? "";
     const to = str("to") ?? str("destination") ?? "";
     return from && to ? `${from} → ${to}` : from || to;
@@ -431,6 +431,7 @@ export const FILE_TOOL_VERBS: Record<string, [string, string]> = {
   write_file: ["Writing", "Wrote"],
   edit_file: ["Editing", "Edited"],
   move_file: ["Moving", "Moved"],
+  copy_file: ["Copying", "Copied"],
   delete_file: ["Deleting", "Deleted"],
 };
 

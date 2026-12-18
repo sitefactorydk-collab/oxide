@@ -41,8 +41,10 @@ pub fn python_entry() -> ToolEntry {
              between runs). Files the code writes there come back: images are shown to the user, \
              small text files (csv, json, md, svg, html) open as artifacts, other files are \
              listed (not files under a _to_delete folder). To look at an image yourself (a \
-             chart, a frame from a video, a crop), open it with read_file: it comes back as the \
-             picture. matplotlib draws to files: call plt.savefig('chart.png') (figures left \
+             chart, a frame from a video), open it with read_file: it comes back as the \
+             picture, and read_file's region and scale give a close-up without code. read_file \
+             also sums up glTF models (.glb, .gltf: nodes, skins, meshes, bounds, animations), \
+             so they need no script. matplotlib draws to files: call plt.savefig('chart.png') (figures left \
              open are saved as figure-1.png, … when you save no image). The code isn't sandboxed and \
              the user approves each run; it is stopped after a time limit. The very first run \
              downloads Python and the packages, which takes a few minutes.",

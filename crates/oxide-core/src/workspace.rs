@@ -18,6 +18,8 @@ pub const EDIT_FILE: &str = "edit_file";
 pub const SEARCH_FILES: &str = "search_files";
 /// Moves or renames a file or folder.
 pub const MOVE_FILE: &str = "move_file";
+/// Copies a file or folder (Phase 48).
+pub const COPY_FILE: &str = "copy_file";
 /// Deletes a file or folder (by default: moves it into [`TO_DELETE_DIR`]).
 pub const DELETE_FILE: &str = "delete_file";
 /// Sets the chat's task list.
@@ -31,13 +33,14 @@ pub const OPEN_PREVIEW: &str = "open_preview";
 pub const FILES_SWITCH: &str = "files";
 
 /// The file tools, in the order models get them.
-pub const FILE_TOOLS: [&str; 7] = [
+pub const FILE_TOOLS: [&str; 8] = [
     LIST_DIR,
     READ_FILE,
     SEARCH_FILES,
     WRITE_FILE,
     EDIT_FILE,
     MOVE_FILE,
+    COPY_FILE,
     DELETE_FILE,
 ];
 

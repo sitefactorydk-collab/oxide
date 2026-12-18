@@ -9,7 +9,7 @@ use std::path::Path;
 use std::process::Stdio;
 use std::time::Duration;
 
-use oxide_core::workspace::{LIST_DIR, READ_FILE, RUN_COMMAND, SEARCH_FILES};
+use oxide_core::workspace::{COPY_FILE, LIST_DIR, READ_FILE, RUN_COMMAND, SEARCH_FILES};
 use serde_json::{Value, json};
 use tokio::io::AsyncReadExt;
 
@@ -558,6 +558,7 @@ const TOOL_NAMES: &[&str] = &[
     oxide_core::workspace::EDIT_FILE,
     oxide_core::workspace::SEARCH_FILES,
     oxide_core::workspace::MOVE_FILE,
+    oxide_core::workspace::COPY_FILE,
     oxide_core::workspace::DELETE_FILE,
     oxide_core::workspace::TASK_LIST,
     oxide_core::RUN_PYTHON,
@@ -618,7 +619,11 @@ pub fn shell_entry(shell: &Shell) -> ToolEntry {
              the first shared folder). Returns the exit code and output. Commands can't read \
              input and are stopped after a time limit. The user approves commands unless \
              they're on their allowlist. To find, list or read files, use {LIST_DIR}, \
-             {SEARCH_FILES} and {READ_FILE} instead: they need no approval.",
+             {SEARCH_FILES} and {READ_FILE} instead: they need no approval. They also count \
+             lines (the first line of {READ_FILE}; a name search lists line counts), show the \
+             end of a file ({READ_FILE} tail), search with regular expressions ({SEARCH_FILES} \
+             regex), show file sizes and dates, read glTF models (.glb, .gltf) and zoom into \
+             images ({READ_FILE} region and scale); {COPY_FILE} copies files and folders.",
             shell.label
         ),
         schema: json!({"type": "object", "properties": {

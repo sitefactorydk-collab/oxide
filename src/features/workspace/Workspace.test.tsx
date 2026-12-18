@@ -327,6 +327,10 @@ describe("helpers", () => {
       action: "Moved",
       detail: "a.png → Images",
     });
+    expect(callHeadline(call("copy_file", '{"from":"a.js","to":"backup"}'))).toEqual({
+      action: "Copied",
+      detail: "a.js → backup",
+    });
     expect(callHeadline(call("list_dir", "{}", "running"))).toEqual({
       action: "Listing",
       detail: "folder",

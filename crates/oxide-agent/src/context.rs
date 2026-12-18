@@ -379,7 +379,7 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
             "\n\n<shared_folders>\n{}\n</shared_folders>\nThe user shared these folders on \
              their computer with this chat. You can list, read and search files in them \
              (list_dir, read_file, search_files) and change them (write_file, edit_file, \
-             move_file, delete_file; the user approves changes). Nothing outside these folders \
+             move_file, copy_file, delete_file; the user approves changes). Nothing outside these folders \
              can be reached. Look before you change things, and don't delete or overwrite \
              anything the user didn't ask you to. To change an existing file, read it first \
              and use edit_file with edit blocks (exact passages and their replacements, \
