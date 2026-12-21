@@ -16,6 +16,8 @@ src-tauri/binaries/*
 
 # Misc
 *.log
+# Benchmark test data is a fixture, not a log (the smoke test reads it).
+!crates/oxide-agent/tests/data/**/*.log
 .env
 .env.*
 .DS_Store
