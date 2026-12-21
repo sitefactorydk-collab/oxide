@@ -4,6 +4,7 @@ import {
   commands,
   type AppSettings,
   type BrowserSettings,
+  type CapabilityDefaults,
   type ChatFont,
   type ChromeSettings,
   type ComputerSettings,
@@ -34,6 +35,15 @@ export const settingsKeys = { app: ["settings", "app"] as const };
 export const DEFAULT_SETTINGS: AppSettings = {
   profile: { name: "" },
   appearance: { theme: "system", chatFont: "serif", language: "system", toolSteps: "collapsed" },
+  capabilities: {
+    web: "on",
+    browser: "off",
+    chrome: "off",
+    computer: "off",
+    sandbox: "off",
+    shell: "off",
+    python: "off",
+  },
   models: {
     showUnsupported: false,
     autoTitle: true,
@@ -45,9 +55,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
   },
   tools: {
     autoAllowReadOnly: false,
-    askBeforeWeb: false,
+    trustedConnectors: [],
     maxSteps: 25,
-    defaultMode: "manual",
+    defaultMode: "auto",
     safetyModel: null,
     alwaysAsk: [],
   },
@@ -61,10 +71,9 @@ export const DEFAULT_SETTINGS: AppSettings = {
     launchAtLogin: false,
     notifications: true,
   },
-  shell: { enabled: false, allowlist: [], timeoutSecs: 120 },
-  python: { enabled: true, timeoutSecs: 120 },
+  shell: { allowlist: [], timeoutSecs: 120 },
+  python: { timeoutSecs: 120 },
   sandbox: {
-    enabled: false,
     image: "python:3.12-bookworm",
     filesImage: "mcp/filesystem",
     cpus: 2,
@@ -74,28 +83,22 @@ export const DEFAULT_SETTINGS: AppSettings = {
     folder: "",
     idleMinutes: 15,
     timeoutSecs: 600,
-    ask: true,
   },
   browser: {
-    enabled: false,
     source: "auto",
     cdpUrl: "http://127.0.0.1:9222",
     showWindow: false,
-    ask: true,
     maxSteps: 25,
     taskTimeoutSecs: 600,
     idleMinutes: 15,
     agentModel: null,
   },
   chrome: {
-    enabled: false,
     port: 47820,
-    ask: false,
     closeTabs: true,
     playtestViewport: { enabled: false, width: 1280, height: 800 },
   },
   computer: {
-    enabled: false,
     display: null,
     hideOxide: true,
     nativeAnthropic: true,
@@ -301,6 +304,13 @@ export function useSetComputerSettings() {
   const update = useUpdateSettings();
   return (patch: Partial<ComputerSettings>) =>
     update((s) => ({ ...s, computer: { ...s.computer, ...patch } }));
+}
+
+/** The defaults for new chats' capabilities (Settings → Permissions; Phase 49). */
+export function useSetCapabilityDefaults() {
+  const update = useUpdateSettings();
+  return (patch: Partial<CapabilityDefaults>) =>
+    update((s) => ({ ...s, capabilities: { ...s.capabilities, ...patch } }));
 }
 
 export function useSetToolSettings() {

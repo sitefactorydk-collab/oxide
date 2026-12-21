@@ -11,7 +11,8 @@ import {
 } from "@/features/mcp/ConnectorsSection";
 import { useMcpServers } from "@/features/mcp/queries";
 import { ServerDetails } from "@/features/mcp/ServerDetails";
-import { Button } from "@/features/mcp/ui";
+import { Button, Switch } from "@/features/mcp/ui";
+import { DEFAULT_SETTINGS, useSetToolSettings, useSettings } from "@/features/settings/queries";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { errorMessage } from "@/lib/api";
 import { useBundles } from "./bundles/queries";
@@ -65,7 +66,64 @@ function ConnectorBody({ entry }: { entry: PluginEntry }) {
   const { data: servers, isPending } = useMcpServers();
   const server = servers.find((s) => s.name === entry.server);
   if (!server) return <Missing what={isPending ? "Loading…" : "This server is gone."} />;
-  return <ServerCard server={server} defaultOpen />;
+  return (
+    <div className="flex flex-col gap-4">
+      <ConnectorTrust server={server.name} />
+      <ServerCard server={server} defaultOpen />
+    </div>
+  );
+}
+
+/**
+ * Whether a connector's tools ask (Phase 49, in place of "allowed everywhere"): trusted, its
+ * tools run without asking in every chat (a chat's or project's "Ask" still wins); and,
+ * for all connectors, whether tools marked read-only run without asking.
+ */
+function ConnectorTrust({ server }: { server: string }) {
+  const tools = (useSettings().data ?? DEFAULT_SETTINGS).tools;
+  const set = useSetToolSettings();
+  const trusted = tools.trustedConnectors.includes(server);
+  return (
+    <section
+      aria-label={`${server} approvals`}
+      className="flex flex-col gap-3 rounded-xl border border-line bg-raised p-4"
+    >
+      <div className="flex items-start gap-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-base text-fg">Runs without asking</p>
+          <p className="text-sm text-fg-subtle">
+            Its tools run in every chat without a card or the safety check. A chat or project can
+            still set one of them to ask; Always ask in Settings → Permissions still wins.
+          </p>
+        </div>
+        <Switch
+          checked={trusted}
+          label={`${server} runs without asking`}
+          onChange={(on) =>
+            set({
+              trustedConnectors: on
+                ? [...new Set([...tools.trustedConnectors, server])]
+                : tools.trustedConnectors.filter((t) => t !== server),
+            })
+          }
+        />
+      </div>
+      <div className="flex items-start gap-3 border-t border-line pt-3">
+        <div className="min-w-0 flex-1">
+          <p className="text-base text-fg">Read-only tools run without asking</p>
+          <p className="text-sm text-fg-subtle">
+            For every connector: tools whose server marks them as read-only (readOnlyHint). The hint
+            comes from the server, so only turn this on if you trust your servers.
+          </p>
+        </div>
+        <Switch
+          checked={tools.autoAllowReadOnly}
+          label="Read-only connector tools run without asking"
+          onChange={(autoAllowReadOnly) => set({ autoAllowReadOnly })}
+        />
+      </div>
+    </section>
+  );
 }
 
 function ExtensionBody({ entry }: { entry: PluginEntry }) {

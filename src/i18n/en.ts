@@ -127,7 +127,7 @@ export const en = {
   "settings.keywords.computer": "screen, mouse, keyboard, calibrate, Ctrl+Alt+Esc, apps, displays",
   "settings.keywords.sandbox": "Docker, container, code, commands, isolated, network",
   "settings.keywords.permissions":
-    "approvals, ask, allow, Manual, Auto, steps, shell, safety check",
+    "approvals, ask, allow, Manual, Auto, steps, shell, safety check, capabilities, PowerShell, commands, Python, Limited, Full, defaults, new chats",
   "settings.keywords.memory": "remember, facts, project knowledge",
   "settings.keywords.desktop":
     "tray, shortcut, hotkey, quick entry, start at login, autostart, notifications",

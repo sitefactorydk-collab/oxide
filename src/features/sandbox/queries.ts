@@ -1,7 +1,7 @@
+import { useCapabilityRows } from "@/features/permissions/capabilities";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { commands, events, type SandboxChange } from "@/bindings";
-import { DEFAULT_SETTINGS, useSettings } from "@/features/settings/queries";
 import { unwrap } from "@/lib/api";
 
 export const sandboxKeys = {
@@ -131,10 +131,11 @@ export function useSandboxEvents(): void {
   }, [qc]);
 }
 
-/** Whether the panel shows a Sandbox section for this chat. */
+/** Whether the panel shows a Sandbox section for this chat: it may use one (Phase 49: its
+ * Sandbox capability), or has one. */
 export function useShowSandbox(id: string): boolean {
-  const { data } = useSettings();
-  const enabled = (data ?? DEFAULT_SETTINGS).sandbox.enabled;
-  const { data: sb } = useChatSandbox(id, enabled);
+  const { data } = useCapabilityRows(id, null);
+  const enabled = data?.find((r) => r.capability === "sandbox")?.level !== "off" && !!data;
+  const { data: sb } = useChatSandbox(id, true);
   return enabled || (sb !== undefined && sb.state !== "none");
 }

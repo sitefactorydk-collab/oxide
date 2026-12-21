@@ -22,7 +22,7 @@ import { renderApp } from "@/test/renderApp";
 import { ComputerBar } from "./ComputerBar";
 import { computerKeys } from "./queries";
 
-const ON = { settings: { computer: { enabled: true } } };
+const ON = { settings: { capabilities: { computer: "on" as const } } };
 
 function view(inputJson: string, status: ToolCallView["status"] = "done"): ToolCallView {
   return {
@@ -50,10 +50,8 @@ describe("Settings → Computer use", () => {
         },
       },
     });
-    const toggle = await screen.findByRole("switch", { name: "Let models use the computer" });
-    expect(screen.getByText(/Ctrl\+Alt\+Esc/)).toBeInTheDocument();
-    fireEvent.click(toggle);
-    await waitFor(() => expect(fakeState().settings.computer.enabled).toBe(true));
+    expect(await screen.findByText(/Ctrl\+Alt\+Esc/)).toBeInTheDocument();
+    expect(screen.getAllByText(/New chats: Off/)[0]).toBeInTheDocument();
 
     const pick = screen.getByRole("combobox", { name: "Screen" });
     await within(pick).findByRole("option", { name: "LG HDR (1920×1080)" });
@@ -72,7 +70,7 @@ describe("Settings → Computer use", () => {
 
   it("shows a chat controlling the computer and stops it", async () => {
     renderApp("/settings/computer", { backend: ON });
-    await screen.findByRole("switch", { name: "Let models use the computer" });
+    await screen.findAllByRole("button", { name: "Permissions" });
     act(() =>
       setFakeComputerActivity({ conversationId: "c2", state: "working", action: "Clicking" }),
     );
@@ -88,7 +86,7 @@ describe("Settings → Computer use", () => {
 
   it("says when the panic shortcut couldn't be registered, and when this system can't", async () => {
     const { client } = renderApp("/settings/computer", { backend: ON });
-    await screen.findByRole("switch", { name: "Let models use the computer" });
+    await screen.findAllByRole("button", { name: "Permissions" });
     setFakeComputerStatus({ panicError: "Ctrl+Alt+Esc couldn't be registered." });
     await act(() => client.invalidateQueries({ queryKey: computerKeys.status }));
     expect(await screen.findByText("Ctrl+Alt+Esc couldn't be registered.")).toBeInTheDocument();

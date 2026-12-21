@@ -219,7 +219,7 @@ function builtIn(
   };
   switch (which) {
     case "chrome": {
-      const on = settings.chrome.enabled;
+      const on = settings.capabilities.chrome !== "off";
       let status: PluginStatus = "off";
       let note: string | null = null;
       let problem: string | null = null;
@@ -248,11 +248,11 @@ function builtIn(
         name: "Browser agent",
         description:
           "A browser of Oxide’s own for each chat (Browser-Use and Playwright), for reading pages and whole browsing tasks.",
-        enabled: settings.browser.enabled,
-        status: settings.browser.enabled ? "ready" : "off",
+        enabled: settings.capabilities.browser !== "off",
+        status: settings.capabilities.browser !== "off" ? "ready" : "off",
       };
     case "computer": {
-      const on = settings.computer.enabled;
+      const on = settings.capabilities.computer !== "off";
       return {
         ...entry,
         name: "Computer use",
@@ -340,10 +340,14 @@ export function fakePluginCommands(
         case "builtIn": {
           const s = data(await c.getSettings());
           let next: AppSettings;
-          if (t.name === "chrome") next = { ...s, chrome: { ...s.chrome, enabled } };
-          else if (t.name === "browser") next = { ...s, browser: { ...s.browser, enabled } };
-          else if (t.name === "computer") next = { ...s, computer: { ...s.computer, enabled } };
-          else if (t.name === "web-search") {
+          const level = enabled ? ("on" as const) : ("off" as const);
+          if (t.name === "chrome")
+            next = { ...s, capabilities: { ...s.capabilities, chrome: level } };
+          else if (t.name === "browser") {
+            next = { ...s, capabilities: { ...s.capabilities, browser: level } };
+          } else if (t.name === "computer") {
+            next = { ...s, capabilities: { ...s.capabilities, computer: level } };
+          } else if (t.name === "web-search") {
             return fail(
               "Web search is set up in Settings → Web search: pick a search service there.",
             );

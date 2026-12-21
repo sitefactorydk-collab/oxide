@@ -20,6 +20,7 @@ export const AUTO_MARK_LABELS: Record<AutoMark, string> = {
   allowed: "allowed",
   checked: "checked",
   stopped: "stopped",
+  full: "full access",
 };
 
 /** What each Auto mark means (its tooltip). */
@@ -30,4 +31,5 @@ export const AUTO_MARK_HINTS: Record<AutoMark, string> = {
   allowed: "Ran on its own in Auto: you allowed this tool for the chat.",
   checked: "Ran on its own in Auto after the safety check looked at it.",
   stopped: "Auto’s safety check stopped this to ask you.",
+  full: "Ran on its own: shell commands or Python are on Full here, and it stayed inside the shared folders.",
 };

@@ -1531,11 +1531,35 @@ async setToolGrant(unit: string, level: GrantLevel, toolState: GrantState | null
 }
 },
 /**
- * The grants saved on one level: a chat's or a project's (`id`), or everywhere's.
+ * The grants saved on one level: a chat's or a project's (`id`).
  */
 async listToolGrants(level: GrantLevel, id: string | null) : Promise<Result<ToolGrant[], CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("list_tool_grants", { level, id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What a chat may use (Phase 49), with where each level comes from; a project's with only
+ * `projectId`; the defaults for new chats with neither.
+ */
+async capabilities(conversationId: string | null, projectId: string | null) : Promise<Result<CapabilityRow[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("capabilities", { conversationId, projectId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Sets a capability's level (`level` null clears it) for a chat, a project, or (neither) the
+ * defaults for new chats. A running reply follows it from its next step.
+ */
+async setCapability(capability: Capability, level: CapabilityLevel | null, conversationId: string | null, projectId: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_capability", { capability, level, conversationId, projectId }) };
 } catch (e) {
     if(e instanceof Error) throw e;
     else return { status: "error", error: e  as any };
@@ -3371,7 +3395,11 @@ storageBytes: number }
  * answers with `answer_preview_request`.
  */
 export type AppPreviewRequest = { requestId: string; appId: string; kind: PreviewRequestKind }
-export type AppSettings = { profile: ProfileSettings; appearance: AppearanceSettings; models: ModelSettings; tools: ToolSettings; webSearch: WebSearchSettings; projects: ProjectSettings; memory: MemorySettings; desktop: DesktopSettings; shell: ShellSettings; python: PythonSettings; sandbox: SandboxSettings; browser: BrowserSettings; 
+export type AppSettings = { profile: ProfileSettings; appearance: AppearanceSettings; 
+/**
+ * What new chats may use (Settings → Permissions; Phase 49).
+ */
+capabilities: CapabilityDefaults; models: ModelSettings; tools: ToolSettings; webSearch: WebSearchSettings; projects: ProjectSettings; memory: MemorySettings; desktop: DesktopSettings; shell: ShellSettings; python: PythonSettings; sandbox: SandboxSettings; browser: BrowserSettings; 
 /**
  * Settings → Capabilities → Chrome (the extension and its bridge).
  */
@@ -3408,7 +3436,11 @@ export type ApprovalDecision = "allowOnce" |
 /**
  * Allow this tool for the rest of the chat (saved).
  */
-"allowChat" | "deny"
+"allowChat" | 
+/**
+ * Allow this tool for every chat of the chat's project (saved; Phase 49).
+ */
+"allowProject" | "deny"
 /**
  * How runs handle tool calls that would ask for approval.
  */
@@ -3587,7 +3619,12 @@ export type AutoMark =
 /**
  * The safety check stopped it and asked the user (whatever they answered).
  */
-"stopped"
+"stopped" | 
+/**
+ * Shell commands or Python are on Full for the chat or its project (Phase 49), and it
+ * stayed inside the shared folders.
+ */
+"full"
 export type AutoMarkCount = { mark: string; count: number }
 /**
  * One axis of a model's pointing: it reports `true × scale + offset` (screenshot pixels).
@@ -3722,11 +3759,7 @@ export type BrowserLive = BrowserFrame
 /**
  * Settings → Capabilities → Browser. Off by default: it installs extra packages and a browser.
  */
-export type BrowserSettings = { 
-/**
- * Models get the browser's tools.
- */
-enabled: boolean; source: BrowserSource; 
+export type BrowserSettings = { source: BrowserSource; 
 /**
  * With `Cdp`: where the running Chrome listens.
  */
@@ -3735,11 +3768,6 @@ cdpUrl: string;
  * Show the browser window (otherwise it runs headless; the chat shows screenshots).
  */
 showWindow: boolean; 
-/**
- * Browsing actions (open, click, type, tasks) ask first. Reading the page and
- * screenshots never ask.
- */
-ask: boolean; 
 /**
  * Most steps of one `browser_task`.
  */
@@ -3935,6 +3963,118 @@ command: string;
  */
 env: string[] }
 /**
+ * Something the AI may use, or not.
+ */
+export type Capability = 
+/**
+ * Web search and web fetch.
+ */
+"web" | 
+/**
+ * Oxide's own browser (the browser agent).
+ */
+"browser" | 
+/**
+ * The user's Chrome, through the extension.
+ */
+"chrome" | 
+/**
+ * The screen, mouse and keyboard.
+ */
+"computer" | 
+/**
+ * The Docker sandbox.
+ */
+"sandbox" | 
+/**
+ * Shell commands (`run_command`: PowerShell on Windows).
+ */
+"shell" | 
+/**
+ * Python in the managed environment (`run_python`).
+ */
+"python"
+/**
+ * The defaults for new chats (Settings → Permissions).
+ */
+export type CapabilityDefaults = { web: CapabilityLevel; browser: CapabilityLevel; chrome: CapabilityLevel; computer: CapabilityLevel; sandbox: CapabilityLevel; shell: CapabilityLevel; python: CapabilityLevel }
+/**
+ * How far a capability is on.
+ */
+export type CapabilityLevel = 
+/**
+ * Not offered: the model doesn't see its tools.
+ */
+"off" | 
+/**
+ * Offered (everything but the shell and Python).
+ */
+"on" | 
+/**
+ * The shell or Python, each command or script checked (Auto) or asked (Manual).
+ */
+"limited" | 
+/**
+ * The shell or Python, running inside the shared folders without asking.
+ */
+"full"
+/**
+ * What the request card shows (`request_capability`).
+ */
+export type CapabilityRequest = { capability: Capability; 
+/**
+ * The model's reason, in its words.
+ */
+reason: string; 
+/**
+ * The level the card turns it on at.
+ */
+level: CapabilityLevel; 
+/**
+ * The chat is in a project ("for this project" is offered).
+ */
+inProject: boolean }
+/**
+ * One row of a capability list (the chat's permissions menu, a project's Permissions).
+ */
+export type CapabilityRow = { capability: Capability; 
+/**
+ * What applies now.
+ */
+level: CapabilityLevel; source: CapabilitySource; 
+/**
+ * The default for new chats.
+ */
+defaultLevel: CapabilityLevel; 
+/**
+ * The project's own setting, in a project.
+ */
+projectLevel: CapabilityLevel | null; 
+/**
+ * The chat's own setting (chat lists only).
+ */
+chatLevel: CapabilityLevel | null }
+/**
+ * One capability set for a chat or a project.
+ */
+export type CapabilitySetting = { capability: Capability; level: CapabilityLevel }
+/**
+ * Where a capability's level was set.
+ */
+export type CapabilitySource = 
+/**
+ * Settings → Permissions (the defaults for new chats).
+ */
+"default" | 
+/**
+ * The chat's project.
+ */
+"project" | 
+/**
+ * The chat itself.
+ */
+"chat"
+/**
  * A card in the catalogue.
  */
 export type CatalogueItem = { server: RegistryServer; 
@@ -4034,9 +4174,14 @@ disabledServers: string[];
  */
 disabledTools: string[]; 
 /**
- * Built-in tools that are off (`web_search`, `web_fetch`).
+ * Built-in tools that are off (`artifact`, `files`, …). Capabilities (web, the browser,
+ * Chrome, …) are in `capabilities` since Phase 49.
  */
-disabledBuiltins: string[] }
+disabledBuiltins: string[]; 
+/**
+ * The chat's own capability levels (Phase 49): the "+" menu and the permissions menu.
+ */
+capabilities: CapabilitySetting[] }
 /**
  * The folders of a chat and what its file tools may do there.
  */
@@ -4080,18 +4225,9 @@ export type ChromeChanged = ChromeStatus
  */
 export type ChromeSettings = { 
 /**
- * Listen for the extension and give models its tools while a paired Chrome is connected.
- */
-enabled: boolean; 
-/**
  * Port on 127.0.0.1.
  */
 port: number; 
-/**
- * Acting in Chrome (opening, clicking, typing, closing tabs) asks first. Off by default:
- * pairing is the permission (the extension can still ask per site, from its popup).
- */
-ask: boolean; 
 /**
  * When a reply ends, the tabs Oxide opened for the chat close (the user's own tabs never
  * do). Not after Stop, so the user can see where the model was. On by default.
@@ -4317,7 +4453,7 @@ calibration: PointerCalibration | null }
  * Settings → Capabilities → Computer use. Off by default: while on, models in a chat may ask to control
  * the computer (each chat asks first, and each app it uses asks too).
  */
-export type ComputerSettings = { enabled: boolean; 
+export type ComputerSettings = { 
 /**
  * Which screen models see and use ([`ComputerDisplay::id`]); `None`: the main one.
  */
@@ -5142,11 +5278,7 @@ export type GrantLevel =
 /**
  * Every chat in the chat's project.
  */
-"project" | 
-/**
- * Every chat.
- */
-"everywhere"
+"project"
 /**
  * What a unit is set to on one level.
  */
@@ -5291,7 +5423,7 @@ perTask: (number | null)[] }
 /**
  * One unit's state on each level.
  */
-export type LevelStates = { chat: GrantState | null; project: GrantState | null; everywhere: GrantState | null }
+export type LevelStates = { chat: GrantState | null; project: GrantState | null }
 export type LiveApproval = { toolUseId: string; tool: string; deadline: number }
 /**
  * A marketplace the user added.
@@ -5833,7 +5965,7 @@ export type PermissionMode =
 /**
  * Oxide works on its own: reads, changes inside shared folders and what was allowed run
  * at once; a few things always ask; the rest goes to the safety check, which stops to
- * ask when an action looks risky.
+ * ask when an action looks risky. The default since Phase 49.
  */
 "auto"
 /**
@@ -6165,14 +6297,10 @@ export type PythonChanged = PythonStatus
  */
 export type PythonPackage = { name: string; version: string }
 /**
- * The Python tool (Settings → Permissions). Every run asks for approval until the user
- * chooses "Allow always for this chat".
+ * The Python tool (Settings → Permissions → Advanced). Whether a chat has it is its Python
+ * capability (Phase 49).
  */
 export type PythonSettings = { 
-/**
- * Models may run Python code (`run_python`).
- */
-enabled: boolean; 
 /**
  * Time limit of one script, in seconds.
  */
@@ -6754,10 +6882,6 @@ export type SandboxListing = { path: string; entries: SandboxFile[]; truncated: 
  */
 export type SandboxSettings = { 
 /**
- * Models get the sandbox's tools (when Docker runs).
- */
-enabled: boolean; 
-/**
  * The image commands run in.
  */
 image: string; 
@@ -6781,12 +6905,7 @@ idleMinutes: number;
 /**
  * Time limit of one command, in seconds.
  */
-timeoutSecs: number; 
-/**
- * Commands and file changes inside the sandbox ask first (like connector tools).
- * Copies in and out of the sandbox always ask.
- */
-ask: boolean }
+timeoutSecs: number }
 /**
  * Whether a chat's sandbox exists and runs.
  */
@@ -6867,13 +6986,10 @@ export type SentReport = { number: number; url: string; kind: ReportKind; title:
  */
 account: string; createdAt: number }
 /**
- * The shell tool (Settings → Permissions). Off by default.
+ * The shell tool (Settings → Permissions → Advanced). Whether a chat has it is its Shell
+ * capability (Phase 49).
  */
 export type ShellSettings = { 
-/**
- * Models may run commands in a chat's granted folders (`run_command`).
- */
-enabled: boolean; 
 /**
  * Commands that run without asking: a command whose start matches an entry word by
  * word (`git status` allows `git status -s`, not `git push`). Everything else asks.
@@ -7302,6 +7418,11 @@ report?: ReportCard | null;
  */
 computer?: ComputerApproval | null; 
 /**
+ * For `request_capability` (Phase 49): what the model wants turned on, and why. The card
+ * offers "for this chat", "for this project" (in a project) and No.
+ */
+capability?: CapabilityRequest | null; 
+/**
  * In Auto: why the call stopped to ask ("it sends the folder's files to an outside
  * server"), from the safety check or Oxide's own rules.
  */
@@ -7421,13 +7542,14 @@ note: string }
  */
 export type ToolSettings = { 
 /**
- * Run MCP tools that say they only read (`readOnlyHint`) without asking.
+ * Run MCP tools that say they only read (`readOnlyHint`) without asking (Plugins).
  */
 autoAllowReadOnly: boolean; 
 /**
- * Ask before Oxide's own web search and web fetch run.
+ * Connectors whose tools run without asking in every chat (Plugins → Runs without
+ * asking; Phase 49, in place of "allowed everywhere").
  */
-askBeforeWeb: boolean; 
+trustedConnectors: string[]; 
 /**
  * Most model → tools → model rounds in one reply.
  */
@@ -7540,7 +7662,11 @@ export type ToolUsageKind = "webSearch" | "webFetch" |
  * `open_preview`: a shared folder's page served over http (Phase 38; the label is the
  * path).
  */
-"preview"
+"preview" | 
+/**
+ * A request to turn a capability on (Phase 49).
+ */
+"capability"
 /**
  * The language of Oxide's own interface (Phase 18). Model replies follow the user.
  */

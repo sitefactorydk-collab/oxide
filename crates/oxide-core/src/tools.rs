@@ -43,6 +43,10 @@ pub struct ToolApprovalRequest {
     /// For computer use: the card that starts it in a chat, or one for an app.
     #[serde(default)]
     pub computer: Option<Box<crate::computer::ComputerApproval>>,
+    /// For `request_capability` (Phase 49): what the model wants turned on, and why. The card
+    /// offers "for this chat", "for this project" (in a project) and No.
+    #[serde(default)]
+    pub capability: Option<crate::capability::CapabilityRequest>,
     /// In Auto: why the call stopped to ask ("it sends the folder's files to an outside
     /// server"), from the safety check or Oxide's own rules.
     #[serde(default)]
@@ -61,6 +65,8 @@ pub enum ApprovalDecision {
     AllowOnce,
     /// Allow this tool for the rest of the chat (saved).
     AllowChat,
+    /// Allow this tool for every chat of the chat's project (saved; Phase 49).
+    AllowProject,
     Deny,
 }
 
@@ -109,6 +115,8 @@ pub enum ToolUsageKind {
     /// `open_preview`: a shared folder's page served over http (Phase 38; the label is the
     /// path).
     Preview,
+    /// A request to turn a capability on (Phase 49).
+    Capability,
 }
 
 /// One tool call, logged per chat.

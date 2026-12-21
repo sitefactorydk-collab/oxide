@@ -203,7 +203,6 @@ async fn the_browser_agent_opens_reads_clicks_and_screenshots() {
     let sink = Arc::new(Collect::default());
     let agents = BrowserAgents::with_installed(env, installed, sink.clone());
     agents.configure(&BrowserSettings {
-        enabled: true,
         source: BrowserSource::Auto,
         task_timeout_secs: 300,
         ..BrowserSettings::default()

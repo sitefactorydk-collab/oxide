@@ -27,6 +27,7 @@ import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useDockerStatus, usePrepareSandbox, useRefreshDocker } from "./queries";
+import { CapabilityNote } from "@/features/permissions/CapabilityNote";
 
 /** Settings → Capabilities → Sandbox: Docker's status, the images, and how sandboxes are made. */
 export function SandboxSection() {
@@ -46,13 +47,7 @@ export function SandboxSection() {
         <SettingBlock>
           <DockerCard status={docker} />
         </SettingBlock>
-        <Toggle
-          label="Let models use a sandbox"
-          hint="Adds sandbox commands, its file tools and copies in and out of shared folders to chats."
-          more="Needs Docker running."
-          checked={sandbox.enabled}
-          onChange={(enabled) => set({ enabled })}
-        />
+        <CapabilityNote capability="sandbox" />
       </SettingsGroup>
       <Images status={docker} settings={sandbox} onChange={set} />
       <SettingsGroup title="Limits">
@@ -96,15 +91,6 @@ export function SandboxSection() {
           more="On: they can download packages (pip, apt-get, npm) — and anything else, so only turn it on when you need it. New limits and network settings apply to a chat's sandbox the next time it is used: its container is made again (files in /workspace stay; installed packages don't)."
           checked={sandbox.network}
           onChange={(network) => set({ network })}
-        />
-      </SettingsGroup>
-      <SettingsGroup title="Approvals">
-        <Toggle
-          label="Ask before commands and file changes in the sandbox"
-          hint="Like connector tools: each one asks, with Allow always for this chat."
-          more="Off: they run without asking, since they can't reach your computer. Copies in and out of the sandbox always ask."
-          checked={sandbox.ask}
-          onChange={(ask) => set({ ask })}
         />
       </SettingsGroup>
       <Storage settings={sandbox} onChange={set} />

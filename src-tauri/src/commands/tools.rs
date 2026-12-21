@@ -1,8 +1,9 @@
 //! The tool loop: approvals, what a chat used, web search settings.
 
 use oxide_core::{
-    ApprovalDecision, GrantLevel, GrantState, SearchKeyKind, ToolApprovalRequest, ToolChecks,
-    ToolGrant, ToolGrantInfo, ToolUsage, WebSearchKeys, WebSearchSettings, WebSearchTest,
+    ApprovalDecision, Capability, CapabilityLevel, CapabilityRow, GrantLevel, GrantState,
+    SearchKeyKind, ToolApprovalRequest, ToolChecks, ToolGrant, ToolGrantInfo, ToolUsage,
+    WebSearchKeys, WebSearchSettings, WebSearchTest,
 };
 use oxide_store::GrantScope;
 use tauri::State;
@@ -123,12 +124,48 @@ pub async fn set_tool_grant(
                 .as_deref()
                 .ok_or_else(|| CommandError::Invalid("this chat isn't in a project".into()))?,
         ),
-        GrantLevel::Everywhere => GrantScope::Everywhere,
     };
     Ok(state.chat.set_tool_grant(scope, &unit, tool_state).await?)
 }
 
-/// The grants saved on one level: a chat's or a project's (`id`), or everywhere's.
+/// What a chat may use (Phase 49), with where each level comes from; a project's with only
+/// `projectId`; the defaults for new chats with neither.
+#[tauri::command]
+#[specta::specta]
+pub async fn capabilities(
+    state: State<'_, AppState>,
+    conversation_id: Option<String>,
+    project_id: Option<String>,
+) -> CmdResult<Vec<CapabilityRow>> {
+    Ok(state
+        .chat
+        .capabilities(conversation_id.as_deref(), project_id.as_deref())
+        .await?)
+}
+
+/// Sets a capability's level (`level` null clears it) for a chat, a project, or (neither) the
+/// defaults for new chats. A running reply follows it from its next step.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_capability(
+    state: State<'_, AppState>,
+    capability: Capability,
+    level: Option<CapabilityLevel>,
+    conversation_id: Option<String>,
+    project_id: Option<String>,
+) -> CmdResult<()> {
+    Ok(state
+        .chat
+        .set_capability(
+            capability,
+            level,
+            conversation_id.as_deref(),
+            project_id.as_deref(),
+        )
+        .await?)
+}
+
+/// The grants saved on one level: a chat's or a project's (`id`).
 #[tauri::command]
 #[specta::specta]
 pub async fn list_tool_grants(
@@ -140,7 +177,6 @@ pub async fn list_tool_grants(
     let scope = match level {
         GrantLevel::Chat => GrantScope::Chat(id.as_deref().ok_or_else(need)?),
         GrantLevel::Project => GrantScope::Project(id.as_deref().ok_or_else(need)?),
-        GrantLevel::Everywhere => GrantScope::Everywhere,
     };
     Ok(state.store.tool_grants(scope).await?)
 }

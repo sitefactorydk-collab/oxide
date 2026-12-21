@@ -6,8 +6,7 @@ import { useChromeStatus } from "@/features/chrome/queries";
 import { useDockerStatus } from "@/features/sandbox/queries";
 import {
   DEFAULT_SETTINGS,
-  useSetBrowserSettings,
-  useSetChromeSettings,
+  useSetCapabilityDefaults,
   useSettings,
 } from "@/features/settings/queries";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
@@ -447,15 +446,16 @@ function ServerFormFields({
 
 /**
  * The browser agent (Phase 13): Oxide's own MCP server, run per chat in the managed Python, so
- * it isn't an entry of the config file. Its switch is Settings → Capabilities → Browser's.
+ * it isn't an entry of the config file. Its switch is the Browser capability's default for new
+ * chats (Phase 49).
  */
 export function BuiltInBrowserServer() {
   const { data } = useSettings();
-  const browser = (data ?? DEFAULT_SETTINGS).browser;
-  const setBrowser = useSetBrowserSettings();
-  const { data: status } = useBrowserStatus(browser.enabled);
+  const on = (data ?? DEFAULT_SETTINGS).capabilities.browser !== "off";
+  const setCaps = useSetCapabilityDefaults();
+  const { data: status } = useBrowserStatus(on);
   const openSettings = useOpenSettings();
-  const state = !browser.enabled
+  const state = !on
     ? "Off"
     : status?.installing
       ? "Setting up"
@@ -484,9 +484,9 @@ export function BuiltInBrowserServer() {
       <div className="flex items-center gap-2">
         <Button onClick={() => openSettings("browser")}>Browser settings</Button>
         <Switch
-          checked={browser.enabled}
-          label="Use browser"
-          onChange={(enabled) => setBrowser({ enabled })}
+          checked={on}
+          label="Use browser in new chats"
+          onChange={(enabled) => setCaps({ browser: enabled ? "on" : "off" })}
         />
       </div>
     </section>
@@ -495,15 +495,16 @@ export function BuiltInBrowserServer() {
 
 /**
  * The Chrome extension (Phase 14): Oxide's own bridge to the user's Chrome, so it isn't an
- * entry of the config file. Its switch is Settings → Capabilities → Chrome's.
+ * entry of the config file. Its switch is the Chrome capability's default for new chats
+ * (Phase 49).
  */
 export function BuiltInChromeServer() {
   const { data } = useSettings();
-  const chrome = (data ?? DEFAULT_SETTINGS).chrome;
-  const setChrome = useSetChromeSettings();
+  const on = (data ?? DEFAULT_SETTINGS).capabilities.chrome !== "off";
+  const setCaps = useSetCapabilityDefaults();
   const { data: status } = useChromeStatus();
   const openSettings = useOpenSettings();
-  const state = !chrome.enabled
+  const state = !on
     ? "Off"
     : status?.error
       ? "Can't listen (see Chrome settings)"
@@ -530,9 +531,9 @@ export function BuiltInChromeServer() {
       <div className="flex items-center gap-2">
         <Button onClick={() => openSettings("chrome")}>Chrome settings</Button>
         <Switch
-          checked={chrome.enabled}
-          label="Use Chrome"
-          onChange={(enabled) => setChrome({ enabled })}
+          checked={on}
+          label="Use Chrome in new chats"
+          onChange={(enabled) => setCaps({ chrome: enabled ? "on" : "off" })}
         />
       </div>
     </section>
@@ -546,10 +547,12 @@ export function BuiltInChromeServer() {
  */
 export function BuiltInSandboxServer() {
   const { data } = useSettings();
-  const sandbox = (data ?? DEFAULT_SETTINGS).sandbox;
-  const { data: docker } = useDockerStatus(sandbox.enabled);
+  const settings = data ?? DEFAULT_SETTINGS;
+  const sandbox = settings.sandbox;
+  const on = settings.capabilities.sandbox !== "off";
+  const { data: docker } = useDockerStatus(on);
   const openSettings = useOpenSettings();
-  if (!sandbox.enabled) return null;
+  if (!on) return null;
   const image = docker?.images.find((i) => i.role === "Files");
   const status =
     docker?.state !== "ready"

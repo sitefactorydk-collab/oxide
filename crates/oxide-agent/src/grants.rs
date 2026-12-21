@@ -1,5 +1,6 @@
-//! Tool grants as a reply sees them (Phase 35): the chat's, its project's and everyone's,
-//! resolved by [`oxide_core::grant_for`], and the tools no grant can change.
+//! Tool grants as a reply sees them (Phase 35): the chat's and its project's, resolved by
+//! [`oxide_core::grant_for`], connectors trusted on the Plugins page (Phase 49), and the
+//! tools no grant can change.
 //!
 //! A reply keeps its grants with the store's [`oxide_store::Store::grants_version`] and
 //! reloads them before a call when the version moved, so a change made in Tool Checks (or
@@ -65,11 +66,31 @@ impl Grants {
         if key != tool_key || hard_stop(&tool_key, settings, allows_delete).is_some() {
             return self.contains(key);
         }
-        matches!(
-            grant_for(&tool_key, connector_of(entry), &self.set),
-            Some(r) if r.state == GrantState::Allowed
-        )
+        granted_or_trusted(&tool_key, connector_of(entry), &self.set, settings)
     }
+}
+
+/// A grant allows the tool, or nothing says Ask and its connector is trusted everywhere
+/// (Plugins → Runs without asking).
+pub(crate) fn granted_or_trusted(
+    tool_key: &str,
+    server: Option<&str>,
+    set: &GrantSet,
+    settings: &AppSettings,
+) -> bool {
+    match grant_for(tool_key, server, set) {
+        Some(r) => r.state == GrantState::Allowed,
+        None => server.is_some_and(|s| trusted(s, settings)),
+    }
+}
+
+/// Whether a connector runs without asking in every chat (Plugins).
+pub(crate) fn trusted(server: &str, settings: &AppSettings) -> bool {
+    settings
+        .tools
+        .trusted_connectors
+        .iter()
+        .any(|t| t == server)
 }
 
 /// The connector a tool belongs to for grants: connector (MCP) tools only. The browser,
@@ -81,12 +102,13 @@ pub(crate) fn connector_of(entry: &ToolEntry) -> Option<&str> {
     }
 }
 
-pub(crate) const HARD_PYTHON: &str = "Python runs as you on this computer, without a sandbox, \
-     so Auto always sends it to the safety check and Manual asks (Allow always on its card \
-     still works for one chat).";
-pub(crate) const HARD_SHELL: &str = "Shell commands run as you on this computer, so Auto always \
-     sends them to the safety check and Manual asks (Allow always on a command's card allows \
-     that exact command in this chat).";
+pub(crate) const HARD_PYTHON: &str = "Python runs as you on this computer, without a sandbox. \
+     How much it asks is its level in the chat's permissions: Limited checks (Auto) or asks \
+     (Manual) each script; Full runs scripts inside the shared folders without asking.";
+pub(crate) const HARD_SHELL: &str = "Shell commands run as you on this computer. How much they \
+     ask is their level in the chat's permissions: Limited checks (Auto) or asks (Manual) each \
+     command except the allowlist and commands allowed for the chat; Full runs commands inside \
+     the shared folders without asking.";
 pub(crate) const HARD_DELETE: &str = "Delete for good is on in this chat's folders, so deleting \
      always asks: those files don't go to the _to_delete folder.";
 pub(crate) const HARD_COMPUTER: &str =
@@ -156,8 +178,7 @@ pub(crate) fn check_status(
         };
     }
     let server = entry.and_then(connector_of).or(key_connector(tool_key));
-    if matches!(grant_for(tool_key, server, &grants.set), Some(r) if r.state == GrantState::Allowed)
-    {
+    if granted_or_trusted(tool_key, server, &grants.set, settings) {
         return ToolCheckStatus::Allowed;
     }
     let reads = entry.is_some_and(|e| match &e.kind {
@@ -169,7 +190,7 @@ pub(crate) fn check_status(
             | Builtin::TaskList
             | Builtin::AppBuild(_),
         ) => true,
-        ToolKind::Builtin(Builtin::WebSearch | Builtin::WebFetch) => !settings.tools.ask_before_web,
+        ToolKind::Builtin(Builtin::WebSearch | Builtin::WebFetch) => true,
         ToolKind::Browser { tool } => oxide_core::browser::browser_tool_reads_only(tool),
         ToolKind::Chrome { tool } => oxide_core::chrome::chrome_tool_reads_only(tool),
         ToolKind::Mcp { .. } => {
@@ -368,7 +389,6 @@ pub(crate) fn tool_checks(
         all_tools: oxide_core::LevelStates {
             chat: all(&ctx.grants.set.chat),
             project: all(&ctx.grants.set.project),
-            everywhere: None,
         },
         project_id: ctx.project_id.clone(),
         project_name: ctx.project_name.clone(),
@@ -436,7 +456,6 @@ mod tests {
             let map = match level {
                 GrantLevel::Chat => &mut g.set.chat,
                 GrantLevel::Project => &mut g.set.project,
-                GrantLevel::Everywhere => &mut g.set.everywhere,
             };
             map.insert((*unit).to_owned(), *state);
         }
@@ -451,7 +470,7 @@ mod tests {
             (GrantLevel::Project, "sppb/*", GrantState::Allowed),
             (GrantLevel::Chat, "sppb/sppb_delete", GrantState::Ask),
             (
-                GrantLevel::Everywhere,
+                GrantLevel::Project,
                 "builtin/run_python",
                 GrantState::Allowed,
             ),
@@ -468,7 +487,7 @@ mod tests {
         // A shell command is allowed one command at a time, by the chat only.
         let sh = builtin(Builtin::RunCommand);
         let key = format!("{}:ls", sh.grant_key());
-        let g3 = grants(&[(GrantLevel::Everywhere, &key, GrantState::Allowed)]);
+        let g3 = grants(&[(GrantLevel::Project, &key, GrantState::Allowed)]);
         assert!(!g3.allows(&sh, &key, &s, false));
         // The Always ask list beats every grant.
         let mut listed = s.clone();
@@ -477,12 +496,40 @@ mod tests {
         // Deleting is a hard stop only when it deletes for good.
         let delf = builtin(Builtin::File(crate::tools::files::FileOp::Delete));
         let g4 = grants(&[(
-            GrantLevel::Everywhere,
+            GrantLevel::Project,
             "builtin/delete_file",
             GrantState::Allowed,
         )]);
         assert!(g4.allows(&delf, &delf.grant_key(), &s, false));
         assert!(!g4.allows(&delf, &delf.grant_key(), &s, true));
+    }
+
+    #[test]
+    fn trusted_connectors_run_unless_a_grant_says_ask() {
+        let mut s = AppSettings::default();
+        s.tools.trusted_connectors = vec!["sppb".into()];
+        let save = mcp("sppb", "sppb_save", false);
+        let other = mcp("joomla", "save_article", false);
+        let none = Grants::default();
+        assert!(none.allows(&save, &save.grant_key(), &s, false));
+        assert!(!none.allows(&other, &other.grant_key(), &s, false));
+        let ask = grants(&[(GrantLevel::Chat, "sppb/sppb_save", GrantState::Ask)]);
+        assert!(!ask.allows(&save, &save.grant_key(), &s, false));
+        assert_eq!(
+            check_status(
+                "sppb/sppb_save",
+                Some(&save),
+                &none,
+                PermissionMode::Auto,
+                &s,
+                false,
+                None
+            ),
+            S::Allowed
+        );
+        // The Always ask list still wins.
+        s.tools.always_ask = vec!["sppb".into()];
+        assert!(!none.allows(&save, &save.grant_key(), &s, false));
     }
 
     #[test]

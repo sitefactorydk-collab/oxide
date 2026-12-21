@@ -1813,6 +1813,15 @@ Requested by the user on 2026-12-18, after an approval card for `(Get-Content sr
 
 **48b (2026-12-18, from the exit check):** the glTF summary gives the scene's bounds in world units (whole scene and each root, following node transforms; height along y), so a model's height is read, not worked out.
 
+### Phase 49 — Simpler permissions: what the AI may use, and how much it asks
+Requested by the user on 2026-12-20: the AI shouldn't run Python or PowerShell unless he turns them on for a chat, a project or a Utility App (all kinds, or limited as now), and the permission settings — the Manual/Auto mode, Tool Checks per chat and project, and many switches in Settings — should be simpler. His decisions: keep Manual but make **Auto the default**; grants at chat, project and Utility App level only (no "everywhere" for single tools); **PowerShell and Python Off everywhere** by default. Full plan in the project doc `claude/PHASE49-PLAN.md`.
+
+**The model:** each chat answers two questions: **what the AI may use** (seven capabilities: web, browser, Chrome, computer, sandbox, shell, Python; levels set for new chats in Settings, for a project on its page, for a chat in the composer's permissions menu; the narrowest wins) and **how much it asks** (Auto or Manual). Off means the model doesn't get the tools. Shell and Python are Off, Limited (each command or script is checked or asks, as before) or Full (runs inside the shared folders without asking; deleting, downloading or installing, Python starting programs, and paths outside still stop). Full only for a project or a chat.
+
+**Tasks:** capabilities in `oxide-core` (`capability.rs`) with the resolver and a one-time settings migration; `project_capabilities` (migration 0022) and the chat's own levels in its `ChatTools`; Off removes tools and the system prompt says what is off; `request_capability` asks the user on a card (for this chat / this project / no); Full and Limited in `auto_route` and Manual; the composer's permissions menu; the project page's Permissions; Tool Checks becomes "Allowed in this chat"; Settings → Permissions becomes the defaults with an Advanced fold; Capabilities pages keep setup only; Plugins gets "Runs without asking" per connector; `GrantLevel::Everywhere` goes (connectors allowed everywhere become trusted connectors).
+
+**Exit (manual, on Windows):** see `claude/PHASE49-PLAN.md`: after the update Auto and Shell/Python Off; a new chat answers from file tools with no `run_command` offered; a request card turns the shell on for a chat; Full on the Emberfall project runs `node --check` and `Get-ChildItem` without a card while `Remove-Item` and `Invoke-WebRequest` still stop; another project still has it Off; Manual with Full; a trusted connector; a Utility App's own capabilities.
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

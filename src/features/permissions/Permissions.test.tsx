@@ -56,8 +56,9 @@ describe("the permission mode picker", () => {
   it("is kept per chat and starts from the default", async () => {
     renderApp("/chat/c2");
     await screen.findByText(/warm neutral palette/);
-    await pickMode("Manual", "Auto");
-    await waitFor(() => expect(fakeState().permissionModes.get("c2")).toBe("auto"));
+    // New chats start in Auto (Phase 49).
+    await pickMode("Auto", "Manual");
+    await waitFor(() => expect(fakeState().permissionModes.get("c2")).toBe("manual"));
   });
 
   it("saves a new chat's pick with it, then new chats start from the default again", async () => {
@@ -285,9 +286,10 @@ describe("tool lines in Auto", () => {
 describe("permission settings", () => {
   it("saves the default mode, the safety check model and the always-ask list", async () => {
     renderApp("/settings/permissions");
-    fireEvent.click(await screen.findByRole("radio", { name: /^Auto/ }));
-    await waitFor(() => expect(fakeState().settings.tools.defaultMode).toBe("auto"));
-    const select = screen.getByRole("combobox", { name: "Safety check model" });
+    fireEvent.click(await screen.findByRole("radio", { name: /^Manual/ }));
+    await waitFor(() => expect(fakeState().settings.tools.defaultMode).toBe("manual"));
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    const select = await screen.findByRole("combobox", { name: "Safety check model" });
     const option = within(select).getAllByRole("option")[1] as HTMLOptionElement;
     fireEvent.change(select, { target: { value: option.value } });
     await waitFor(() => expect(fakeState().settings.tools.safetyModel).toBe(option.value));

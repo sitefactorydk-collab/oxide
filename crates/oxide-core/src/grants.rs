@@ -1,12 +1,13 @@
-//! Tool grants (Phase 35): which tools may run without asking, per chat, per project or
-//! everywhere, and which setting wins.
+//! Tool grants (Phase 35): which tools may run without asking, per chat or per project, and
+//! which setting wins. (The "everywhere" level went away in Phase 49: a connector can be
+//! trusted everywhere on the Plugins page instead.)
 //!
 //! A grant's **unit** is one tool (`server/tool` or `builtin/<name>`, the key of "Allow always
 //! for this chat") or every tool of one connector (`server/*`). Each unit has a **state** per
 //! **level**: Allowed, Ask (an explicit "no" that overrides broader grants), or nothing.
 //! [`grant_for`] resolves them: the narrowest level that says something wins (chat, then
-//! project, then everywhere), and within a level the tool's own setting beats its connector's,
-//! which beats **all tools** (`*`, chat and project only; Phase 35 follow-up).
+//! project), and within a level the tool's own setting beats its connector's, which beats
+//! **all tools** (`*`; Phase 35 follow-up).
 
 use std::collections::HashMap;
 
@@ -53,8 +54,6 @@ pub enum GrantLevel {
     Chat,
     /// Every chat in the chat's project.
     Project,
-    /// Every chat.
-    Everywhere,
 }
 
 /// One saved grant.
@@ -86,15 +85,13 @@ pub struct ResolvedGrant {
 pub struct LevelStates {
     pub chat: Option<GrantState>,
     pub project: Option<GrantState>,
-    pub everywhere: Option<GrantState>,
 }
 
-/// The grants a chat sees: its own, its project's (empty outside a project) and everyone's.
+/// The grants a chat sees: its own and its project's (empty outside a project).
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct GrantSet {
     pub chat: HashMap<String, GrantState>,
     pub project: HashMap<String, GrantState>,
-    pub everywhere: HashMap<String, GrantState>,
 }
 
 impl GrantSet {
@@ -102,7 +99,6 @@ impl GrantSet {
         match level {
             GrantLevel::Chat => &self.chat,
             GrantLevel::Project => &self.project,
-            GrantLevel::Everywhere => &self.everywhere,
         }
     }
 
@@ -111,12 +107,11 @@ impl GrantSet {
         LevelStates {
             chat: self.chat.get(unit).copied(),
             project: self.project.get(unit).copied(),
-            everywhere: self.everywhere.get(unit).copied(),
         }
     }
 }
 
-/// The unit for every tool, used now or later (chat and project levels only).
+/// The unit for every tool, used now or later.
 pub const ALL_TOOLS_UNIT: &str = "*";
 
 /// Whether [`ALL_TOOLS_UNIT`] covers a tool: everything but media generation, which can cost
@@ -163,44 +158,40 @@ pub fn valid_unit(unit: &str) -> bool {
 
 /// Which grant decides `tool_key` (of connector `server`, `None` for built-ins): the narrowest
 /// level that sets the tool, its connector or all tools wins; within a level the tool's own
-/// setting beats the connector's, which beats all tools (chat and project levels only, and not
-/// for media generation). `None`: nothing set anywhere.
+/// setting beats the connector's, which beats all tools (not for media generation). `None`:
+/// nothing set.
 pub fn grant_for(tool_key: &str, server: Option<&str>, grants: &GrantSet) -> Option<ResolvedGrant> {
     let connector = server.map(connector_unit);
-    [
-        GrantLevel::Chat,
-        GrantLevel::Project,
-        GrantLevel::Everywhere,
-    ]
-    .into_iter()
-    .find_map(|level| {
-        let map = grants.level(level);
-        if let Some(&state) = map.get(tool_key) {
-            return Some(ResolvedGrant {
+    [GrantLevel::Chat, GrantLevel::Project]
+        .into_iter()
+        .find_map(|level| {
+            let map = grants.level(level);
+            if let Some(&state) = map.get(tool_key) {
+                return Some(ResolvedGrant {
+                    state,
+                    level,
+                    connector: false,
+                    all_tools: false,
+                });
+            }
+            if let Some(&state) = connector.as_ref().and_then(|c| map.get(c)) {
+                return Some(ResolvedGrant {
+                    state,
+                    level,
+                    connector: true,
+                    all_tools: false,
+                });
+            }
+            if !all_tools_cover(tool_key) {
+                return None;
+            }
+            map.get(ALL_TOOLS_UNIT).map(|&state| ResolvedGrant {
                 state,
                 level,
                 connector: false,
-                all_tools: false,
-            });
-        }
-        if let Some(&state) = connector.as_ref().and_then(|c| map.get(c)) {
-            return Some(ResolvedGrant {
-                state,
-                level,
-                connector: true,
-                all_tools: false,
-            });
-        }
-        if level == GrantLevel::Everywhere || !all_tools_cover(tool_key) {
-            return None;
-        }
-        map.get(ALL_TOOLS_UNIT).map(|&state| ResolvedGrant {
-            state,
-            level,
-            connector: false,
-            all_tools: true,
+                all_tools: true,
+            })
         })
-    })
 }
 
 /// Everything the gear menu of one tool shows (`tool_grant_state`).
@@ -282,7 +273,6 @@ mod tests {
             let map = match level {
                 Chat => &mut g.chat,
                 Project => &mut g.project,
-                Everywhere => &mut g.everywhere,
             };
             map.insert((*unit).to_owned(), *state);
         }
@@ -321,19 +311,14 @@ mod tests {
         let cases: Vec<Case<'_>> = vec![
             ("nothing set", vec![], None),
             (
-                "everywhere tool",
-                vec![(Everywhere, tool, Allowed)],
-                r(Allowed, Everywhere, false),
-            ),
-            (
                 "project connector",
                 vec![(Project, "sppb/*", Allowed)],
                 r(Allowed, Project, true),
             ),
             (
-                "project beats everywhere",
-                vec![(Everywhere, tool, Allowed), (Project, tool, Ask)],
-                r(Ask, Project, false),
+                "chat beats project",
+                vec![(Project, tool, Allowed), (Chat, tool, Ask)],
+                r(Ask, Chat, false),
             ),
             (
                 "chat Ask overrides a project connector grant",
@@ -342,8 +327,8 @@ mod tests {
             ),
             (
                 "a narrower connector beats a broader tool",
-                vec![(Everywhere, tool, Ask), (Project, "sppb/*", Allowed)],
-                r(Allowed, Project, true),
+                vec![(Project, tool, Ask), (Chat, "sppb/*", Allowed)],
+                r(Allowed, Chat, true),
             ),
             (
                 "within a level the tool beats the connector",
@@ -376,11 +361,6 @@ mod tests {
                 all(Ask, Chat),
             ),
             (
-                "all tools doesn't apply everywhere",
-                vec![(Everywhere, "*", Allowed)],
-                None,
-            ),
-            (
                 "another tool doesn't count",
                 vec![(Chat, "sppb/sppb_save", Allowed)],
                 None,
@@ -391,7 +371,7 @@ mod tests {
         }
         // Built-ins have no connector unit.
         let g = set(&[
-            (Everywhere, "builtin/*", Allowed),
+            (Chat, "builtin/*", Allowed),
             (Project, "builtin/web_fetch", Allowed),
         ]);
         assert_eq!(
@@ -425,13 +405,12 @@ mod tests {
         for s in [Allowed, Ask] {
             assert_eq!(GrantState::parse(s.as_str()), Some(s));
         }
-        let g = set(&[(Chat, "a/b", Allowed), (Everywhere, "a/b", Ask)]);
+        let g = set(&[(Chat, "a/b", Allowed), (Project, "a/b", Ask)]);
         assert_eq!(
             g.states("a/b"),
             LevelStates {
                 chat: Some(Allowed),
-                project: None,
-                everywhere: Some(Ask)
+                project: Some(Ask),
             }
         );
     }

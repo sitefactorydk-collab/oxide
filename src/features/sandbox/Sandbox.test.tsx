@@ -15,8 +15,9 @@ import {
 } from "@/test/fakeSandbox";
 import { renderApp } from "@/test/renderApp";
 import { invalidateFor, sandboxKeys } from "./queries";
+import { pickCapability } from "@/test/permissionsMenu";
 
-const ON = { settings: { sandbox: { enabled: true } } };
+const ON = { settings: { capabilities: { sandbox: "on" as const } } };
 
 describe("Settings → Sandbox", () => {
   it("shows Docker's status and saves the settings", async () => {
@@ -25,8 +26,7 @@ describe("Settings → Sandbox", () => {
     expect(await within(docker).findByText("Docker 28.1.1 is running")).toBeInTheDocument();
     expect(docker).toHaveTextContent("8 CPUs");
 
-    fireEvent.click(screen.getByRole("switch", { name: "Let models use a sandbox" }));
-    await waitFor(() => expect(fakeState().settings.sandbox.enabled).toBe(true));
+    expect(screen.getAllByText(/New chats: Off/)[0]).toBeInTheDocument();
 
     // The network is off by default; turning it on is a choice.
     const net = screen.getByRole("switch", { name: "Internet access" });
@@ -48,10 +48,7 @@ describe("Settings → Sandbox", () => {
     await waitFor(() => expect(fakeState().settings.sandbox.storage).toBe("folder"));
     expect(screen.getByText("Oxide's data folder (default)")).toBeInTheDocument();
 
-    fireEvent.click(
-      screen.getByRole("switch", { name: "Ask before commands and file changes in the sandbox" }),
-    );
-    await waitFor(() => expect(fakeState().settings.sandbox.ask).toBe(false));
+    expect(screen.queryByRole("switch", { name: /Ask before/ })).not.toBeInTheDocument();
   });
 
   it("says clearly when Docker is missing, with a link to get it", async () => {
@@ -305,16 +302,14 @@ describe("sandbox calls in a reply", () => {
 });
 
 describe("the + menu", () => {
-  it("has a Sandbox switch only when the sandbox is on", async () => {
+  it("is switched per chat in the permissions menu", async () => {
     renderApp("/chat/c2", { backend: ON });
     await screen.findByText(/warm neutral palette/);
-    const plus = screen.getByRole("button", { name: "Add files, context and tools" });
-    fireEvent.keyDown(plus, { key: "Enter" });
-    const item = await screen.findByRole("menuitemcheckbox", { name: "Sandbox" });
-    expect(item).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(item);
+    await pickCapability(/^Sandbox: On/, "Off");
     await waitFor(() =>
-      expect(fakeMcpState().chatTools.get("c2")?.disabledBuiltins).toContain("sandbox"),
+      expect(fakeMcpState().chatTools.get("c2")?.capabilities).toEqual([
+        { capability: "sandbox", level: "off" },
+      ]),
     );
   });
 });

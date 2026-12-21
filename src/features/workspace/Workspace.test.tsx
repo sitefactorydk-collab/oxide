@@ -284,11 +284,13 @@ describe("needs your input", () => {
 });
 
 describe("Settings → Permissions → Shell commands", () => {
-  it("switches the shell on and saves the allowlist", async () => {
+  it("turns the shell on for new chats and saves the allowlist under Advanced", async () => {
     renderApp("/settings/permissions");
-    const section = await screen.findByRole("region", { name: "Shell commands" });
-    fireEvent.click(within(section).getByRole("switch", { name: /run commands/ }));
-    await waitFor(() => expect(fakeState().settings.shell.enabled).toBe(true));
+    const shell = await screen.findByRole("radiogroup", { name: "Shell commands for new chats" });
+    fireEvent.click(within(shell).getByRole("radio", { name: "Limited" }));
+    await waitFor(() => expect(fakeState().settings.capabilities.shell).toBe("limited"));
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    const section = await screen.findByRole("region", { name: "Advanced" });
     const list = await within(section).findByRole("textbox", {
       name: "Commands that run without asking",
     });

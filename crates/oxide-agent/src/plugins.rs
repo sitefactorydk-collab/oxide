@@ -103,13 +103,19 @@ impl PluginTarget {
     }
 }
 
-/// Turns a built-in tool on or off in the settings (the caller saves and applies them).
-/// Web search has no switch: it needs a service picked in Settings → Capabilities → Web search.
+/// Turns a built-in tool on or off for new chats (its capability's default, Phase 49; the
+/// caller saves and applies the settings). Web search has no switch: it needs a service picked
+/// in Settings → Capabilities → Web search.
 pub fn set_built_in(settings: &mut AppSettings, which: BuiltIn, on: bool) -> Result<(), String> {
+    let level = if on {
+        oxide_core::CapabilityLevel::On
+    } else {
+        oxide_core::CapabilityLevel::Off
+    };
     match which {
-        BuiltIn::Chrome => settings.chrome.enabled = on,
-        BuiltIn::Browser => settings.browser.enabled = on,
-        BuiltIn::Computer => settings.computer.enabled = on,
+        BuiltIn::Chrome => settings.capabilities.chrome = level,
+        BuiltIn::Browser => settings.capabilities.browser = level,
+        BuiltIn::Computer => settings.capabilities.computer = level,
         BuiltIn::WebSearch => {
             return Err(
                 "web search is set up in Settings → Capabilities → Web search: pick a search service there".into(),
@@ -430,7 +436,7 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
     let settings = src.settings;
     let (name, description, enabled, status, note, problem) = match which {
         BuiltIn::Chrome => {
-            let on = settings.chrome.enabled;
+            let on = settings.capabilities.chrome.is_on();
             let c = src.chrome;
             let (status, note, problem) = if !on {
                 (PluginStatus::Off, None, None)
@@ -462,7 +468,7 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
             )
         }
         BuiltIn::Browser => {
-            let on = settings.browser.enabled;
+            let on = settings.capabilities.browser.is_on();
             (
                 "Browser agent",
                 "A browser of Oxide’s own for each chat (Browser-Use and Playwright), for \
@@ -478,7 +484,7 @@ fn built_in(which: BuiltIn, src: &PluginSources<'_>) -> PluginEntry {
             )
         }
         BuiltIn::Computer => {
-            let on = settings.computer.enabled;
+            let on = settings.capabilities.computer.is_on();
             let (status, problem) = if !on {
                 (PluginStatus::Off, None)
             } else if src.computer_supported {

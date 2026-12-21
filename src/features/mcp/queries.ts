@@ -167,6 +167,7 @@ export const NO_CHAT_TOOLS: Required<ChatTools> = {
   disabledServers: [],
   disabledTools: [],
   disabledBuiltins: [],
+  capabilities: [],
 };
 
 export function normalizeChatTools(t: ChatTools | undefined): Required<ChatTools> {
@@ -174,6 +175,7 @@ export function normalizeChatTools(t: ChatTools | undefined): Required<ChatTools
     disabledServers: t?.disabledServers ?? [],
     disabledTools: t?.disabledTools ?? [],
     disabledBuiltins: t?.disabledBuiltins ?? [],
+    capabilities: t?.capabilities ?? [],
   };
 }
 
@@ -200,5 +202,7 @@ export function useSetChatTools() {
     onError: (_e, _v, ctx) => {
       if (ctx) qc.setQueryData(ctx.key, ctx.before);
     },
+    // A chat's own capability levels are kept with its switches (Phase 49).
+    onSettled: () => void qc.invalidateQueries({ queryKey: ["capabilities"] }),
   });
 }

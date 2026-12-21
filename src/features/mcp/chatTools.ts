@@ -1,5 +1,5 @@
 import type { QueryClient } from "@tanstack/react-query";
-import type { ChatTools } from "@/bindings";
+import type { Capability, CapabilityLevel, ChatTools } from "@/bindings";
 import { mcpKeys, useChatTools, useSetChatTools } from "./queries";
 import { EMPTY_TOOLS, useMcpUi } from "./store";
 
@@ -37,16 +37,6 @@ export function useToolSwitches(conversationId: string | undefined) {
     });
   };
 
-  /** Web search and web fetch are switched together ("Web search" in the "+" menu). */
-  const webOn = !tools.disabledBuiltins.includes("web_search");
-  const toggleWeb = (on: boolean) =>
-    set({
-      ...tools,
-      disabledBuiltins: on
-        ? tools.disabledBuiltins.filter((b) => b !== "web_search" && b !== "web_fetch")
-        : [...new Set([...tools.disabledBuiltins, "web_search", "web_fetch"])],
-    });
-
   /** The `artifact` tool ("Artifacts" in the "+" menu). */
   const artifactsOn = !tools.disabledBuiltins.includes("artifact");
   const toggleArtifacts = (on: boolean) =>
@@ -57,44 +47,17 @@ export function useToolSwitches(conversationId: string | undefined) {
         : [...new Set([...tools.disabledBuiltins, "artifact"])],
     });
 
-  /** The Docker sandbox ("Sandbox" in the "+" menu, when it's on in Settings). */
-  const sandboxOn = !tools.disabledBuiltins.includes("sandbox");
-  const toggleSandbox = (on: boolean) =>
+  /**
+   * The chat's own level of a capability (Phase 49; the permissions menu): `null` clears it,
+   * so the project's or the default applies.
+   */
+  const setCapability = (capability: Capability, level: CapabilityLevel | null) =>
     set({
       ...tools,
-      disabledBuiltins: on
-        ? tools.disabledBuiltins.filter((b) => b !== "sandbox")
-        : [...new Set([...tools.disabledBuiltins, "sandbox"])],
-    });
-
-  /** The browser ("Browser" in the "+" menu, when it's on in Settings). */
-  const browserOn = !tools.disabledBuiltins.includes("browser");
-  const toggleBrowser = (on: boolean) =>
-    set({
-      ...tools,
-      disabledBuiltins: on
-        ? tools.disabledBuiltins.filter((b) => b !== "browser")
-        : [...new Set([...tools.disabledBuiltins, "browser"])],
-    });
-
-  /** The user's Chrome ("Chrome" in the "+" menu, when it's on in Settings). */
-  const chromeOn = !tools.disabledBuiltins.includes("chrome");
-  const toggleChrome = (on: boolean) =>
-    set({
-      ...tools,
-      disabledBuiltins: on
-        ? tools.disabledBuiltins.filter((b) => b !== "chrome")
-        : [...new Set([...tools.disabledBuiltins, "chrome"])],
-    });
-
-  /** Computer use ("Use the computer" in the "+" menu, when it's on in Settings). */
-  const computerOn = !tools.disabledBuiltins.includes("computer");
-  const toggleComputer = (on: boolean) =>
-    set({
-      ...tools,
-      disabledBuiltins: on
-        ? tools.disabledBuiltins.filter((b) => b !== "computer")
-        : [...new Set([...tools.disabledBuiltins, "computer"])],
+      capabilities: [
+        ...tools.capabilities.filter((c) => c.capability !== capability),
+        ...(level === null ? [] : [{ capability, level }]),
+      ],
     });
 
   /** `save_skill` ("Save skills" in the "+" menu): models may create and change skills. */
@@ -135,16 +98,7 @@ export function useToolSwitches(conversationId: string | undefined) {
     toggleSaveSkills,
     reportsOn,
     toggleReports,
-    chromeOn,
-    toggleChrome,
-    computerOn,
-    toggleComputer,
-    sandboxOn,
-    toggleSandbox,
-    browserOn,
-    toggleBrowser,
-    webOn,
-    toggleWeb,
+    setCapability,
     artifactsOn,
     toggleArtifacts,
     serverOn: (server: string) => !tools.disabledServers.includes(server),
@@ -160,7 +114,8 @@ export function draftChatTools(): Required<ChatTools> | null {
   const empty =
     draft.disabledServers.length === 0 &&
     draft.disabledTools.length === 0 &&
-    draft.disabledBuiltins.length === 0;
+    draft.disabledBuiltins.length === 0 &&
+    draft.capabilities.length === 0;
   return empty ? null : draft;
 }
 

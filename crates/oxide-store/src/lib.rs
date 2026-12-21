@@ -8,6 +8,7 @@ mod app_builder;
 mod apps;
 mod artifacts;
 mod benchmarks;
+mod capabilities;
 mod chat_tools;
 mod compactions;
 mod conversations;
@@ -38,6 +39,7 @@ use sqlx::sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions, S
 
 pub use artifacts::NewArtifactVersion;
 pub use benchmarks::{PROJECT_KIND_BENCHMARK, PROJECT_KIND_USER};
+pub use capabilities::PermissionsMigration;
 pub use dump::TableDump;
 pub use grants::GrantScope;
 pub use knowledge::{CHUNK_CHARS, MAX_FILE_CHARS, NewKnowledgeFile, any_word_query, chunk_text};
@@ -83,6 +85,8 @@ pub struct Store {
     pool: SqlitePool,
     /// Bumped on every change to tool grants, so readers can drop cached grants (Phase 35).
     grants_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
+    /// Bumped on every change to a chat's or a project's capabilities (Phase 49).
+    capabilities_version: std::sync::Arc<std::sync::atomic::AtomicU64>,
 }
 
 impl Store {
@@ -117,10 +121,13 @@ impl Store {
 
     async fn with_pool(pool: SqlitePool) -> Result<Self> {
         MIGRATOR.run(&pool).await?;
-        Ok(Self {
+        let store = Self {
             pool,
             grants_version: Default::default(),
-        })
+            capabilities_version: Default::default(),
+        };
+        store.migrate_permissions().await?;
+        Ok(store)
     }
 
     /// Closes the pool, waiting for connections to finish.

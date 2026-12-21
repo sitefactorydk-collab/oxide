@@ -49,6 +49,9 @@ import type {
   UpdateStatus,
   WebSearchKeys,
   GrantLevel,
+  Capability,
+  CapabilityLevel,
+  CapabilityRow,
   GrantState,
   ToolCheckRow,
   ToolCheckStatus,
@@ -146,7 +149,8 @@ export interface FakeState {
   chatAsk: Map<string, string[]>;
   /** Grants per project and everywhere (Phase 35). */
   projectGrants: Map<string, Map<string, GrantState>>;
-  everywhereGrants: Map<string, GrantState>;
+  /** A project's own capability levels (Phase 49). */
+  projectCapabilities: Map<string, Map<Capability, CapabilityLevel>>;
   /** Permission modes picked per chat (Phase 23). */
   permissionModes: Map<string, PermissionMode>;
   /** Granted folders per chat. */
@@ -182,7 +186,9 @@ export interface FakeSeed {
   settings?: Partial<{
     name: string;
     theme: AppSettings["appearance"]["theme"];
-    /** Changes to the sandbox settings (off by default). */
+    /** The defaults for new chats' capabilities (Phase 49: web on, the rest off). */
+    capabilities: Partial<AppSettings["capabilities"]>;
+    /** Changes to the sandbox settings. */
     sandbox: Partial<AppSettings["sandbox"]>;
     /** Changes to the browser settings (off by default). */
     browser: Partial<AppSettings["browser"]>;
@@ -241,6 +247,16 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         language: seed.settings?.language ?? "system",
         toolSteps: seed.settings?.toolSteps ?? "expanded",
       },
+      capabilities: {
+        web: "on",
+        browser: "off",
+        chrome: "off",
+        computer: "off",
+        sandbox: "off",
+        shell: "off",
+        python: "off",
+        ...seed.settings?.capabilities,
+      },
       models: {
         showUnsupported: false,
         autoTitle: true,
@@ -253,9 +269,9 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
       },
       tools: {
         autoAllowReadOnly: false,
-        askBeforeWeb: false,
+        trustedConnectors: [],
         maxSteps: 25,
-        defaultMode: "manual",
+        defaultMode: "auto",
         safetyModel: null,
         alwaysAsk: [],
         ...seed.settings?.tools,
@@ -270,10 +286,9 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         launchAtLogin: false,
         notifications: true,
       },
-      shell: { enabled: false, allowlist: [], timeoutSecs: 120 },
-      python: { enabled: true, timeoutSecs: 120 },
+      shell: { allowlist: [], timeoutSecs: 120 },
+      python: { timeoutSecs: 120 },
       sandbox: {
-        enabled: false,
         image: "python:3.12-bookworm",
         filesImage: "mcp/filesystem",
         cpus: 2,
@@ -283,15 +298,12 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         folder: "",
         idleMinutes: 15,
         timeoutSecs: 600,
-        ask: true,
         ...seed.settings?.sandbox,
       },
       browser: {
-        enabled: false,
         source: "auto",
         cdpUrl: "http://127.0.0.1:9222",
         showWindow: false,
-        ask: true,
         maxSteps: 25,
         taskTimeoutSecs: 600,
         idleMinutes: 15,
@@ -299,15 +311,12 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         ...seed.settings?.browser,
       },
       chrome: {
-        enabled: false,
         port: 47820,
-        ask: false,
         closeTabs: true,
         playtestViewport: { enabled: false, width: 1280, height: 800 },
         ...seed.settings?.chrome,
       },
       computer: {
-        enabled: false,
         display: null,
         hideOxide: true,
         nativeAnthropic: true,
@@ -352,7 +361,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     grants: new Map(),
     chatAsk: new Map(),
     projectGrants: new Map(),
-    everywhereGrants: new Map(),
+    projectCapabilities: new Map(),
     permissionModes: new Map(),
     workspaces: new Map(),
     projectFolders: new Map(),
@@ -390,7 +399,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
   resetFakeData();
   resetFakeInsights();
   resetFakeGeneration();
-  configureFakeChrome(state.settings.chrome.enabled, state.settings.chrome.port);
+  configureFakeChrome(true, state.settings.chrome.port);
   for (const [projectId, paths] of Object.entries(seed.projectFolders ?? {})) {
     for (const p of paths) linkProjectFolder(projectId, p);
   }
@@ -620,7 +629,6 @@ function grantMaps(cid: string): Record<GrantLevel, Map<string, GrantState>> {
   return {
     chat: chatGrantMap(cid),
     project: (projectId && state.projectGrants.get(projectId)) || new Map(),
-    everywhere: state.everywhereGrants,
   };
 }
 
@@ -632,18 +640,14 @@ function grantInfo(cid: string, toolKey: string): ToolGrantInfo {
   const states = (unit: string) => ({
     chat: maps.chat.get(unit) ?? null,
     project: maps.project.get(unit) ?? null,
-    everywhere: maps.everywhere.get(unit) ?? null,
   });
   const hard = HARD_STOPS[toolKey] ?? null;
   let resolved: ToolGrantInfo["resolved"] = null;
   if (!hard) {
-    for (const level of ["chat", "project", "everywhere"] as GrantLevel[]) {
+    for (const level of ["chat", "project"] as GrantLevel[]) {
       const own = maps[level].get(toolKey);
       const conn = server ? maps[level].get(`${server}/*`) : undefined;
-      const all =
-        level !== "everywhere" && !toolKey.startsWith("builtin/generate_")
-          ? maps[level].get("*")
-          : undefined;
+      const all = !toolKey.startsWith("builtin/generate_") ? maps[level].get("*") : undefined;
       if (own) {
         resolved = { state: own, level, connector: false, allTools: false };
         break;
@@ -736,6 +740,40 @@ function toolChecksOf(cid: string) {
   };
 }
 
+const CAPABILITY_ORDER: Capability[] = [
+  "web",
+  "browser",
+  "chrome",
+  "computer",
+  "sandbox",
+  "shell",
+  "python",
+];
+
+/** A chat's (or with `cid` null, a project's) capability rows, as the backend resolves them. */
+function capabilityRowsFor(cid: string | null, pid: string | null): CapabilityRow[] {
+  const project =
+    (pid && state.projectCapabilities.get(pid)) || new Map<Capability, CapabilityLevel>();
+  const chat = new Map(
+    (cid ? (fakeMcpState().chatTools.get(cid)?.capabilities ?? []) : []).map(
+      (c) => [c.capability, c.level] as const,
+    ),
+  );
+  return CAPABILITY_ORDER.map((capability) => {
+    const defaultLevel = state.settings.capabilities[capability];
+    const projectLevel = project.get(capability) ?? null;
+    const chatLevel = chat.get(capability) ?? null;
+    return {
+      capability,
+      level: chatLevel ?? projectLevel ?? defaultLevel,
+      source: chatLevel !== null ? "chat" : projectLevel !== null ? "project" : "default",
+      defaultLevel,
+      projectLevel,
+      chatLevel,
+    };
+  });
+}
+
 function setGrant(
   unit: string,
   level: GrantLevel,
@@ -743,9 +781,6 @@ function setGrant(
   cid: string | null,
   pid: string | null,
 ): void {
-  if (unit === "*" && level === "everywhere") {
-    throw new Error("all tools can be allowed for a chat or a project, not everywhere");
-  }
   if (value === "allowed" && HARD_STOPS[unit]) {
     throw new Error(`This tool can't be allowed: ${HARD_STOPS[unit]}`);
   }
@@ -765,7 +800,7 @@ function setGrant(
     if (!p) throw new Error("this chat isn't in a project");
     map = state.projectGrants.get(p) ?? new Map();
     state.projectGrants.set(p, map);
-  } else map = state.everywhereGrants;
+  } else throw new Error("unknown level");
   if (value) map.set(unit, value);
   else map.delete(unit);
 }
@@ -1843,9 +1878,46 @@ export const fakeCommands: typeof RealCommands = {
   listToolGrants: (level, id) => {
     const list = (m: Map<string, GrantState>): ToolGrant[] =>
       [...m].map(([unit, st]) => ({ unit, level, state: st, createdAt: 0 }));
-    if (level === "everywhere") return ok(list(state.everywhereGrants));
     if (level === "project") return ok(list(state.projectGrants.get(id ?? "") ?? new Map()));
     return ok(list(chatGrantMap(id ?? "")));
+  },
+  capabilities: (conversationId, projectId) => {
+    const pid =
+      conversationId !== null
+        ? (state.conversations.find((c) => c.id === conversationId)?.projectId ?? null)
+        : projectId;
+    return ok(capabilityRowsFor(conversationId, pid));
+  },
+  setCapability: (capability, level, conversationId, projectId) => {
+    if (conversationId !== null) {
+      const mcp = fakeMcpState();
+      const t = mcp.chatTools.get(conversationId) ?? {
+        disabledServers: [],
+        disabledTools: [],
+        disabledBuiltins: [],
+        capabilities: [],
+      };
+      const caps = (t.capabilities ?? []).filter((c) => c.capability !== capability);
+      if (level !== null) caps.push({ capability, level });
+      mcp.chatTools.set(conversationId, { ...t, capabilities: caps });
+      return ok(null);
+    }
+    if (projectId !== null) {
+      if (level === "on" && (capability === "shell" || capability === "python")) {
+        return fail("invalid", "Limited or Full, not On");
+      }
+      const m = state.projectCapabilities.get(projectId) ?? new Map();
+      if (level === null) m.delete(capability);
+      else m.set(capability, level);
+      state.projectCapabilities.set(projectId, m);
+      return ok(null);
+    }
+    if (level === null || level === "full") return fail("invalid", "not a default");
+    state.settings = {
+      ...state.settings,
+      capabilities: { ...state.settings.capabilities, [capability]: level },
+    };
+    return ok(null);
   },
   resolveFolder: (path) => Promise.resolve(resolvePath(path)),
   chatWorkspace: (conversationId) => ok(mergedWorkspace(conversationId)),
@@ -1919,7 +1991,7 @@ export const fakeCommands: typeof RealCommands = {
         thinkingBudget: Math.min(64000, Math.max(1024, settings.models.thinkingBudget)),
       },
     };
-    configureFakeChrome(state.settings.chrome.enabled, state.settings.chrome.port);
+    configureFakeChrome(true, state.settings.chrome.port);
     return ok(state.settings);
   },
 

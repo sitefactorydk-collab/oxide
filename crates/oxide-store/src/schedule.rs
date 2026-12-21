@@ -79,7 +79,11 @@ fn task_from_row(r: TaskRow) -> Result<ScheduledTask> {
         model,
         project_id,
         folders: serde_json::from_str(&folders).unwrap_or_default(),
-        tools: serde_json::from_str::<ChatTools>(&tools).unwrap_or_default(),
+        tools: {
+            let mut t = serde_json::from_str::<ChatTools>(&tools).unwrap_or_default();
+            oxide_core::normalize_chat_tools(&mut t);
+            t
+        },
         thinking: thinking != 0,
         approval: ApprovalMode::parse(&approval),
         missed: MissedRunPolicy::parse(&missed),
@@ -412,7 +416,11 @@ mod tests {
             project_id: None,
             folders: vec!["C:\\work".into()],
             tools: ChatTools {
-                disabled_builtins: vec!["web_fetch".into()],
+                disabled_builtins: vec!["artifact".into()],
+                capabilities: vec![oxide_core::CapabilitySetting {
+                    capability: oxide_core::Capability::Shell,
+                    level: oxide_core::CapabilityLevel::Limited,
+                }],
                 ..ChatTools::default()
             },
             thinking: true,

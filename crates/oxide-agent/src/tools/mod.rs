@@ -119,6 +119,9 @@ pub enum Builtin {
     /// Serve a shared folder's page over http for a browser (Phase 38; run by the chat
     /// service, which knows the chat's folders).
     Preview,
+    /// Ask the user to turn on a capability that is off (Phase 49; always shows a card; run
+    /// by the chat service, which knows the chat's capabilities).
+    RequestCapability,
 }
 
 impl Builtin {
@@ -141,6 +144,7 @@ impl Builtin {
             Builtin::AppBuild(op) => op.name(),
             Builtin::ReportIssue => oxide_core::REPORT_ISSUE,
             Builtin::Preview => oxide_core::workspace::OPEN_PREVIEW,
+            Builtin::RequestCapability => oxide_core::REQUEST_CAPABILITY,
         }
     }
 }
@@ -235,6 +239,7 @@ impl ToolEntry {
             ToolKind::Builtin(Builtin::Generate(_)) => ToolUsageKind::Generation,
             ToolKind::Builtin(Builtin::ReportIssue) => ToolUsageKind::Report,
             ToolKind::Builtin(Builtin::Preview) => ToolUsageKind::Preview,
+            ToolKind::Builtin(Builtin::RequestCapability) => ToolUsageKind::Capability,
             ToolKind::Builtin(
                 Builtin::SandboxExec | Builtin::SandboxCopyIn | Builtin::SandboxCopyOut,
             )
@@ -325,6 +330,15 @@ pub struct ToolOutput {
 }
 
 impl ToolOutput {
+    /// A plain text result.
+    pub fn text(message: impl Into<String>) -> Self {
+        Self {
+            content: vec![ContentBlock::text(message)],
+            is_error: false,
+            duration_ms: 0,
+        }
+    }
+
     pub fn error(message: impl Into<String>) -> Self {
         Self {
             content: vec![ContentBlock::text(message)],
@@ -500,16 +514,19 @@ impl Tools {
     }
 
     /// The tools a chat may use with a provider.
+    /// The tools a chat starts with: web search and fetch (when `web`, its Web capability, is
+    /// on), artifacts, skills, reports and the connectors' tools.
     pub async fn tool_set(
         &self,
         chat: &ChatTools,
         settings: &AppSettings,
         kind: ProviderKind,
+        web: bool,
     ) -> ToolSet {
         let mut set = ToolSet::default();
         let mut taken: HashSet<String> = HashSet::new();
         let ws = &settings.web_search;
-        if chat.allows_builtin(WEB_SEARCH) {
+        if web && chat.allows_builtin(WEB_SEARCH) {
             if kind == ProviderKind::Anthropic && ws.anthropic_native {
                 set.server_tools.push(json!({
                     "type": "web_search_20250305",
@@ -522,7 +539,7 @@ impl Tools {
                 taken.insert(WEB_SEARCH.into());
             }
         }
-        if chat.allows_builtin(WEB_FETCH) {
+        if web && chat.allows_builtin(WEB_FETCH) {
             set.entries.push(builtin_entry(Builtin::WebFetch));
             taken.insert(WEB_FETCH.into());
         }
@@ -637,7 +654,8 @@ impl Tools {
                 | Builtin::Generate(_)
                 | Builtin::AppBuild(_)
                 | Builtin::ReportIssue
-                | Builtin::Preview,
+                | Builtin::Preview
+                | Builtin::RequestCapability,
             )
             | ToolKind::SandboxFile { .. }
             | ToolKind::Browser { .. }
@@ -901,6 +919,9 @@ pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
         Builtin::SaveSkill => return crate::skills::save_skill_entry(&[]),
         Builtin::ReportIssue => return crate::reports::report_entry(oxide_core::ISSUES_REPO),
         Builtin::Preview => return crate::preview::preview_entry(),
+        Builtin::RequestCapability => {
+            return crate::capabilities::request_entry(&oxide_core::Capability::ALL);
+        }
         Builtin::File(op) => return files::file_entry(op, false),
         Builtin::TaskList => return crate::tasks::task_list_entry(),
         Builtin::RunCommand => return shell::shell_entry(&shell::Shell::detect()),
@@ -1254,7 +1275,9 @@ pub(crate) mod tests {
         let settings = AppSettings::default();
         let mut chat = ChatTools::default();
 
-        let set = tools.tool_set(&chat, &settings, ProviderKind::Strata).await;
+        let set = tools
+            .tool_set(&chat, &settings, ProviderKind::Strata, true)
+            .await;
         let names: Vec<&str> = set.entries.iter().map(|e| e.api_name.as_str()).collect();
         // No search service set up: no web_search; fetch is always there.
         assert_eq!(
@@ -1279,16 +1302,22 @@ pub(crate) mod tests {
 
         // Anthropic gets its own search.
         let set = tools
-            .tool_set(&chat, &settings, ProviderKind::Anthropic)
+            .tool_set(&chat, &settings, ProviderKind::Anthropic, true)
             .await;
         assert!(set.can_search());
         assert_eq!(set.server_tools[0]["type"], "web_search_20250305");
+        // Web off (Phase 49): neither Oxide's search nor its fetch.
+        let set = tools
+            .tool_set(&chat, &settings, ProviderKind::Anthropic, false)
+            .await;
+        assert!(set.server_tools.is_empty());
+        assert!(set.find("web_fetch").is_none());
 
         chat.disabled_servers = vec!["web search".into()];
         chat.disabled_tools = vec!["fs/write".into()];
         chat.disabled_builtins = vec![WEB_FETCH.into(), WEB_SEARCH.into(), ARTIFACT_TOOL.into()];
         let set = tools
-            .tool_set(&chat, &settings, ProviderKind::Anthropic)
+            .tool_set(&chat, &settings, ProviderKind::Anthropic, true)
             .await;
         let names: Vec<&str> = set.entries.iter().map(|e| e.api_name.as_str()).collect();
         assert_eq!(names, vec!["fs__read"]);

@@ -30,6 +30,7 @@ import { commands, type Message, type TaskItem, type ToolUsage } from "@/binding
 import { IconButton } from "@/components/ui/IconButton";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { attachmentsOf } from "@/features/chat/thread";
+import { CAPABILITY_LABELS, useChatCapabilities } from "@/features/permissions/capabilities";
 import { useToolSwitches } from "@/features/mcp/chatTools";
 import { useMcpServers } from "@/features/mcp/queries";
 import { EFFORT_LABELS, effectiveEffort, effortApplies, findModel } from "@/features/models/models";
@@ -67,7 +68,7 @@ export function SessionPanel({
 }) {
   const panel = useSessionPanel(id);
   const showSandbox = useShowSandbox(id);
-  const showBrowser = useBrowserEnabled();
+  const showBrowser = useBrowserEnabled(id);
   return (
     <aside aria-label="Chat details" className="flex w-80 shrink-0 flex-col p-3">
       <div className="flex min-h-0 flex-1 flex-col overflow-y-auto rounded-xl border border-line bg-raised p-4 shadow-sm">
@@ -396,13 +397,15 @@ function UsageTime({ row, durationMs }: { row: UsageRow; durationMs: number }) {
   );
 }
 
-/** Which tools the chat may use: web and running connectors. */
+/** Which tools the chat may use: its capabilities that are on, and running connectors. */
 function useToolsSummary(id: string): string {
   const switches = useToolSwitches(id);
+  const { rows } = useChatCapabilities(id, null);
   const { data: servers } = useMcpServers();
   const on = servers.filter((s) => s.status === "running" && switches.serverOn(s.name));
-  const parts: string[] = [];
-  if (switches.webOn) parts.push("Web");
+  const parts: string[] = rows
+    .filter((r) => r.level !== "off")
+    .map((r) => CAPABILITY_LABELS[r.capability] + (r.level === "full" ? " (Full)" : ""));
   if (on.length > 0) parts.push(on.map((s) => s.name).join(", "));
   return parts.length > 0 ? parts.join(" · ") : "None";
 }

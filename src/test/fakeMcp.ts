@@ -477,7 +477,14 @@ export const fakeMcpCommands: Pick<
     return ok(null);
   },
   getChatTools: (id) =>
-    ok(mcp.chatTools.get(id) ?? { disabledServers: [], disabledTools: [], disabledBuiltins: [] }),
+    ok(
+      mcp.chatTools.get(id) ?? {
+        disabledServers: [],
+        disabledTools: [],
+        disabledBuiltins: [],
+        capabilities: [],
+      },
+    ),
   setChatTools: (id, tools) => {
     mcp.chatTools.set(id, tools);
     return ok(null);

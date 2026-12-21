@@ -2,26 +2,31 @@ import { X } from "lucide-react";
 import type { GrantLevel } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { Tooltip } from "@/components/ui/Tooltip";
-import { unitLabel } from "@/features/workspace/toolCheckText";
+import { grantLabel } from "@/features/workspace/grants";
 import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { useLevelGrants, useSetToolGrant } from "./queries";
 
 /**
- * Tools and connectors set on one level (Phase 35): everywhere (Settings → Permissions) or for
- * a project (its page), each with its state and a remove button. A chat's own grants are
- * managed in its Tool Checks.
+ * Tools and connectors allowed on one level (Phase 35; Phase 49 dropped "everywhere"): a
+ * chat's (its details panel) or a project's (its page), each with its state and a remove
+ * button. Grants come from approval cards ("Allow for this chat", "for this project").
  */
 export function LevelGrantList({
   level,
   id,
   label,
   empty,
+  highlight = null,
 }: {
-  level: Exclude<GrantLevel, "chat">;
+  level: GrantLevel;
+  /** The chat's or the project's id. */
   id: string | null;
   label: string;
   empty: string;
+  /** A unit to mark (the shortcut from a tool line's Auto mark). */
+  highlight?: string | null;
 }) {
   const { data, error } = useLevelGrants(level, id);
   const set = useSetToolGrant();
@@ -31,9 +36,16 @@ export function LevelGrantList({
   return (
     <ul aria-label={label} className="flex flex-col">
       {grants.map((g) => {
-        const name = unitLabel(g.unit);
+        const name = g.unit === "*" ? "All tools" : grantLabel(g.unit);
         return (
-          <li key={g.unit} className="flex items-center gap-2 rounded-lg px-1 py-1">
+          <li
+            key={g.unit}
+            data-tool-check={g.unit}
+            className={cn(
+              "flex items-center gap-2 rounded-lg px-1 py-1",
+              highlight === g.unit && "bg-accent-soft",
+            )}
+          >
             <Tooltip label={g.unit}>
               <span className="min-w-0 flex-1 truncate text-base text-fg">{name}</span>
             </Tooltip>
@@ -47,7 +59,13 @@ export function LevelGrantList({
               label={`Remove ${name}`}
               onClick={() =>
                 set.mutate(
-                  { unit: g.unit, level, state: null, projectId: id },
+                  {
+                    unit: g.unit,
+                    level,
+                    state: null,
+                    conversationId: level === "chat" ? id : null,
+                    projectId: level === "project" ? id : null,
+                  },
                   { onError: (e) => toast(errorMessage(e), "error") },
                 )
               }

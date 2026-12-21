@@ -7,22 +7,22 @@ import { askApproval, emitStream, fakeState, heldReplyId } from "@/test/fakeBack
 import { fakeChromeState, pairFakeChrome, setFakeChromeConnected } from "@/test/fakeChrome";
 import { fakeMcpState } from "@/test/fakeMcp";
 import { renderApp } from "@/test/renderApp";
+import { pickCapability } from "@/test/permissionsMenu";
 
-const ON = { settings: { chrome: { enabled: true } } };
+const ON = { settings: { capabilities: { chrome: "on" as const } } };
 
 describe("Settings → Chrome", () => {
-  it("turns Chrome on, pairs with a six-word code, and forgets a browser", async () => {
+  it("listens for Chrome, pairs with a six-word code, and forgets a browser", async () => {
     renderApp("/settings/chrome");
     const card = await screen.findByRole("region", { name: "Chrome connection" });
-    expect(within(card).getByRole("status")).toHaveTextContent("Off");
     // How to install: the folder to load unpacked.
     const install = screen.getByRole("region", { name: "Install the extension" });
     expect(install).toHaveTextContent("chrome://extensions");
     expect(install).toHaveTextContent("C:/AI Apps/Oxide/extension/dist");
 
-    fireEvent.click(screen.getByRole("switch", { name: "Let models use Chrome" }));
-    await waitFor(() => expect(fakeState().settings.chrome.enabled).toBe(true));
+    // Oxide listens for the extension whatever chats may use (Phase 49).
     expect(await within(card).findByText("Not paired yet")).toBeInTheDocument();
+    expect(screen.getAllByText(/New chats: Off/)[0]).toBeInTheDocument();
     expect(card).toHaveTextContent("127.0.0.1:47820");
 
     fireEvent.click(within(card).getByRole("button", { name: "Pair a browser" }));
@@ -52,12 +52,7 @@ describe("Settings → Chrome", () => {
     fireEvent.change(port, { target: { value: "47900" } });
     fireEvent.blur(port);
     await waitFor(() => expect(fakeState().settings.chrome.port).toBe(47900));
-    fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Ask before opening pages, clicking and typing in Chrome",
-      }),
-    );
-    await waitFor(() => expect(fakeState().settings.chrome.ask).toBe(true));
+    expect(screen.queryByRole("switch", { name: /Ask before/ })).not.toBeInTheDocument();
     const close = screen.getByRole("switch", {
       name: "Close the tabs Oxide opened when a reply ends",
     });
@@ -72,8 +67,8 @@ describe("Settings → Chrome", () => {
     const panel = await screen.findByRole("complementary", { name: "Chrome details" });
     const card = await within(panel).findByRole("region", { name: "chrome (built in)" });
     expect(card).toHaveTextContent("Off");
-    fireEvent.click(within(card).getByRole("switch", { name: "Use Chrome" }));
-    await waitFor(() => expect(fakeState().settings.chrome.enabled).toBe(true));
+    fireEvent.click(within(card).getByRole("switch", { name: "Use Chrome in new chats" }));
+    await waitFor(() => expect(fakeState().settings.capabilities.chrome).toBe("on"));
     expect(await within(card).findByText(/Not paired yet/)).toBeInTheDocument();
   });
 });
@@ -175,17 +170,14 @@ describe("Chrome calls in a reply", () => {
 });
 
 describe("the + menu", () => {
-  it("has a Chrome switch when Chrome is on in Settings", async () => {
+  it("is switched per chat in the permissions menu", async () => {
     renderApp("/chat/c2", { backend: ON });
     await screen.findByText(/warm neutral palette/);
-    fireEvent.keyDown(screen.getByRole("button", { name: "Add files, context and tools" }), {
-      key: "Enter",
-    });
-    const item = await screen.findByRole("menuitemcheckbox", { name: "Chrome" });
-    expect(item).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(item);
+    await pickCapability(/^Chrome: On/, "Off");
     await waitFor(() =>
-      expect(fakeMcpState().chatTools.get("c2")?.disabledBuiltins).toContain("chrome"),
+      expect(fakeMcpState().chatTools.get("c2")?.capabilities).toEqual([
+        { capability: "chrome", level: "off" },
+      ]),
     );
   });
 });

@@ -20,7 +20,6 @@ use serde_json::json;
 
 fn settings(storage: SandboxStorage) -> SandboxSettings {
     let mut s = SandboxSettings {
-        enabled: true,
         storage,
         cpus: 1,
         memory_mb: 512,

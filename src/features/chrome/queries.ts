@@ -60,7 +60,7 @@ export function useChromeEvents(): void {
   }, [qc]);
 }
 
-/** Whether Chrome is on in Settings. */
+/** Whether Chrome is on by default for new chats (Phase 49). */
 export function useChromeEnabled(): boolean {
-  return (useSettings().data ?? DEFAULT_SETTINGS).chrome.enabled;
+  return (useSettings().data ?? DEFAULT_SETTINGS).capabilities.chrome !== "off";
 }

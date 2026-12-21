@@ -77,16 +77,11 @@ pub enum BrowserSource {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct BrowserSettings {
-    /// Models get the browser's tools.
-    pub enabled: bool,
     pub source: BrowserSource,
     /// With `Cdp`: where the running Chrome listens.
     pub cdp_url: String,
     /// Show the browser window (otherwise it runs headless; the chat shows screenshots).
     pub show_window: bool,
-    /// Browsing actions (open, click, type, tasks) ask first. Reading the page and
-    /// screenshots never ask.
-    pub ask: bool,
     /// Most steps of one `browser_task`.
     pub max_steps: u32,
     /// Time limit of one `browser_task`, in seconds.
@@ -100,11 +95,9 @@ pub struct BrowserSettings {
 impl Default for BrowserSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             source: BrowserSource::Auto,
             cdp_url: DEFAULT_CDP_URL.into(),
             show_window: false,
-            ask: true,
             max_steps: DEFAULT_BROWSER_MAX_STEPS,
             task_timeout_secs: DEFAULT_BROWSER_TASK_TIMEOUT_SECS,
             idle_minutes: DEFAULT_BROWSER_IDLE_MINUTES,
@@ -217,7 +210,7 @@ mod tests {
     #[test]
     fn settings_default_off_and_are_normalized() {
         let s = BrowserSettings::default();
-        assert!(!s.enabled && s.ask && !s.show_window);
+        assert!(!s.show_window);
         assert_eq!(s.source, BrowserSource::Auto);
         let s = BrowserSettings {
             cdp_url: "http://example.com:9222".into(),
@@ -233,8 +226,10 @@ mod tests {
         assert_eq!(s.task_timeout_secs, MIN_BROWSER_TASK_TIMEOUT_SECS);
         assert_eq!(s.idle_minutes, 1);
         assert_eq!(s.agent_model, None);
-        let back: BrowserSettings = serde_json::from_value(json!({"enabled": true})).expect("json");
-        assert!(back.enabled && back.ask);
+        // The switches of before Phase 49 are ignored.
+        let back: BrowserSettings =
+            serde_json::from_value(json!({"enabled": true, "ask": false})).expect("json");
+        assert_eq!(back, BrowserSettings::default());
     }
 
     #[test]

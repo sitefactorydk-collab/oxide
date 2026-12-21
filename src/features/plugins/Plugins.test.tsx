@@ -119,7 +119,7 @@ describe("the Plugins page", () => {
     renderApp("/plugins");
     const chrome = await row("Your plugins", "Chrome");
     fireEvent.click(within(chrome).getByRole("switch", { name: "Chrome" }));
-    await waitFor(() => expect(fakeState().settings.chrome.enabled).toBe(true));
+    await waitFor(() => expect(fakeState().settings.capabilities.chrome).toBe("on"));
     const attention = await row("Needs attention", "Chrome");
     expect(within(attention).getByText(/Pair your Chrome/)).toBeInTheDocument();
     expect(within(attention).getByRole("button", { name: "Set up" })).toBeInTheDocument();

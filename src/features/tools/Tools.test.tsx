@@ -341,14 +341,15 @@ describe("tool helpers", () => {
 });
 
 describe("tool settings", () => {
-  it("saves permission switches and the step limit", async () => {
+  it("saves the step limit under Advanced", async () => {
     renderApp("/settings/permissions");
-    const toggle = await screen.findByRole("switch", {
-      name: "Run read-only connector tools without asking",
-    });
-    fireEvent.click(toggle);
-    await waitFor(() => expect(fakeState().settings.tools.autoAllowReadOnly).toBe(true));
-    const steps = screen.getByRole("spinbutton", { name: /Most tool steps per reply/ });
+    // Read-only connector tools are on the Plugins page since Phase 49.
+    await screen.findByRole("radiogroup", { name: "New chats start in" });
+    expect(
+      screen.queryByRole("switch", { name: "Run read-only connector tools without asking" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    const steps = await screen.findByRole("spinbutton", { name: /Most tool steps per reply/ });
     fireEvent.change(steps, { target: { value: "500" } });
     fireEvent.blur(steps);
     await waitFor(() => expect(fakeState().settings.tools.maxSteps).toBe(500));
@@ -374,18 +375,27 @@ describe("tool settings", () => {
     expect(await screen.findByText(/2 results for a test search/)).toBeInTheDocument();
   });
 
-  it("switches web search off for a chat in the + menu", async () => {
+  it("switches web search off for a chat in its permissions menu", async () => {
     renderApp("/chat/c2");
     await screen.findByText(/warm neutral palette/);
-    const trigger = await screen.findByRole("button", { name: "Add files, context and tools" });
+    // Not in the + menu any more (Phase 49).
+    const plus = await screen.findByRole("button", { name: "Add files, context and tools" });
+    fireEvent.keyDown(plus, { key: "Enter" });
+    await screen.findByRole("menuitemcheckbox", { name: "Artifacts" });
+    expect(screen.queryByRole("menuitemcheckbox", { name: "Web search" })).not.toBeInTheDocument();
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+
+    const trigger = await screen.findByRole("button", { name: /^Permission mode:/ });
     fireEvent.keyDown(trigger, { key: "Enter" });
-    const item = await screen.findByRole("menuitemcheckbox", { name: "Web search" });
-    expect(item).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(item);
+    const menu = await screen.findByRole("menu");
+    const web = within(menu).getByRole("menuitem", { name: "Web search & fetch: On" });
+    fireEvent.keyDown(web, { key: "ArrowRight" });
+    const sub = (await screen.findAllByRole("menu")).at(-1) as HTMLElement;
+    fireEvent.click(within(sub).getByRole("menuitemradio", { name: /^Off/ }));
     await waitFor(() =>
-      expect(fakeMcpState().chatTools.get("c2")?.disabledBuiltins).toEqual([
-        "web_search",
-        "web_fetch",
+      expect(fakeMcpState().chatTools.get("c2")?.capabilities).toEqual([
+        { capability: "web", level: "off" },
       ]),
     );
   });

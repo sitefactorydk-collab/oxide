@@ -1,3 +1,4 @@
+import { useCapabilityRows } from "@/features/permissions/capabilities";
 import { useMutation, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect } from "react";
 import { create } from "zustand";
@@ -98,14 +99,18 @@ export function useBrowserEvents(): void {
   }, [qc]);
 }
 
-/** Whether the browser is on in Settings. */
-export function useBrowserEnabled(): boolean {
-  return (useSettings().data ?? DEFAULT_SETTINGS).browser.enabled;
+/** Whether a chat may use the browser (Phase 49: its Browser capability), or anywhere when
+ * no chat is given (the default for new chats). */
+export function useBrowserEnabled(conversationId?: string): boolean {
+  const settings = useSettings().data ?? DEFAULT_SETTINGS;
+  const { data } = useCapabilityRows(conversationId, null);
+  const row = conversationId ? data?.find((r) => r.capability === "browser") : undefined;
+  return (row?.level ?? settings.capabilities.browser) !== "off";
 }
 
 /** Whether a chat's browser is open now. */
 export function useChatBrowserOpen(conversationId: string): boolean {
-  const enabled = useBrowserEnabled();
+  const enabled = useBrowserEnabled(conversationId);
   const { data } = useBrowserStatus(enabled);
   return data?.openChats.includes(conversationId) ?? false;
 }

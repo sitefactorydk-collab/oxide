@@ -500,9 +500,6 @@ impl AppRuntime {
             }
             "python.run" => {
                 let env = self.tools.python().ok_or_else(|| failed("Python isn't available in this build."))?;
-                if !settings.python.enabled {
-                    return Err(failed("Python is switched off in Settings → Developer → Managed Python."));
-                }
                 let code = str_param(p, "code").ok_or_else(|| failed("python.run needs code"))?;
                 let secs = p
                     .get("timeoutSeconds")
@@ -526,9 +523,6 @@ impl AppRuntime {
             }
             "sandbox.exec" => {
                 let sb = self.tools.sandboxes().ok_or_else(|| failed("The sandbox isn't available in this build."))?;
-                if !settings.sandbox.enabled {
-                    return Err(failed("The sandbox is switched off in Settings → Capabilities → Sandbox."));
-                }
                 let command = str_param(p, "command").ok_or_else(|| failed("sandbox.exec needs a command"))?;
                 let cwd = str_param(p, "cwd").unwrap_or("");
                 let secs = p
@@ -551,9 +545,6 @@ impl AppRuntime {
                 .collect::<Vec<_>>())),
             "browser.call" => {
                 let b = self.tools.browser().ok_or_else(|| failed("The browser isn't available in this build."))?;
-                if !settings.browser.enabled {
-                    return Err(failed("The browser agent is switched off in Settings → Capabilities → Browser."));
-                }
                 let tool = str_param(p, "tool").ok_or_else(|| failed("browser.call needs a tool"))?;
                 let args = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 let llm = match self.text_model(manifest, prefs).await {
@@ -573,9 +564,6 @@ impl AppRuntime {
                 .collect::<Vec<_>>())),
             "chrome.call" => {
                 let c = self.tools.chrome().ok_or_else(|| failed("Chrome isn't available in this build."))?;
-                if !settings.chrome.enabled {
-                    return Err(failed("Chrome is switched off in Settings → Capabilities → Chrome."));
-                }
                 let tool = str_param(p, "tool").ok_or_else(|| failed("chrome.call needs a tool"))?;
                 let args = p.get("arguments").cloned().unwrap_or_else(|| json!({}));
                 let r = c

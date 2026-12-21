@@ -24,6 +24,7 @@ fn kind_str(kind: ToolUsageKind) -> &'static str {
         ToolUsageKind::Generation => "generation",
         ToolUsageKind::Report => "report",
         ToolUsageKind::Preview => "preview",
+        ToolUsageKind::Capability => "capability",
     }
 }
 
@@ -46,6 +47,7 @@ fn parse_kind(s: &str) -> ToolUsageKind {
         "generation" => ToolUsageKind::Generation,
         "report" => ToolUsageKind::Report,
         "preview" => ToolUsageKind::Preview,
+        "capability" => ToolUsageKind::Capability,
         _ => ToolUsageKind::Connector,
     }
 }

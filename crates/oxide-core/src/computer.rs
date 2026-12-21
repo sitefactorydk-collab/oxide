@@ -64,7 +64,6 @@ pub const COMPUTER_ACTIONS: [&str; 17] = [
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ComputerSettings {
-    pub enabled: bool,
     /// Which screen models see and use ([`ComputerDisplay::id`]); `None`: the main one.
     pub display: Option<String>,
     /// Minimize Oxide's window while a chat acts, so models see what's behind it.
@@ -303,7 +302,6 @@ pub struct ComputerTuning {
 impl Default for ComputerSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             display: None,
             hide_oxide: true,
             native_anthropic: true,
@@ -1915,6 +1913,5 @@ mod tests {
             id: "notepad.exe".into(),
             name: String::new()
         }));
-        assert!(!ComputerSettings::default().enabled);
     }
 }

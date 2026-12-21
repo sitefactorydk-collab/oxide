@@ -15,8 +15,9 @@ import {
 } from "@/test/fakeBrowser";
 import { fakeMcpState } from "@/test/fakeMcp";
 import { renderApp } from "@/test/renderApp";
+import { pickCapability } from "@/test/permissionsMenu";
 
-const ON = { settings: { browser: { enabled: true } } };
+const ON = { settings: { capabilities: { browser: "on" as const } } };
 
 describe("Settings → Browser", () => {
   it("shows what is installed, sets up with progress, and saves the settings", async () => {
@@ -26,8 +27,8 @@ describe("Settings → Browser", () => {
     expect(card).toHaveTextContent("Microsoft Edge");
     expect(card).toHaveTextContent("Not downloaded");
 
-    fireEvent.click(screen.getByRole("switch", { name: "Let models use a browser" }));
-    await waitFor(() => expect(fakeState().settings.browser.enabled).toBe(true));
+    // Who may use it is a permission (Phase 49): the page says so and links there.
+    expect(screen.getAllByText(/New chats: Off/)[0]).toBeInTheDocument();
 
     fireEvent.click(within(card).getByRole("button", { name: "Set up now" }));
     expect(await within(card).findByText("Installing the browser packages")).toBeInTheDocument();
@@ -63,12 +64,7 @@ describe("Settings → Browser", () => {
 
     fireEvent.click(screen.getByRole("switch", { name: "Show the browser window" }));
     await waitFor(() => expect(fakeState().settings.browser.showWindow).toBe(true));
-    fireEvent.click(
-      screen.getByRole("switch", {
-        name: "Ask before opening pages, clicking, typing and browsing tasks",
-      }),
-    );
-    await waitFor(() => expect(fakeState().settings.browser.ask).toBe(false));
+    expect(screen.queryByRole("switch", { name: /Ask before/ })).not.toBeInTheDocument();
   });
 
   it("is a built-in tool on the Plugins page, with its own switch", async () => {
@@ -77,8 +73,8 @@ describe("Settings → Browser", () => {
     const panel = await screen.findByRole("complementary", { name: "Browser agent details" });
     const card = await within(panel).findByRole("region", { name: "browser (built in)" });
     expect(card).toHaveTextContent("Off");
-    fireEvent.click(within(card).getByRole("switch", { name: "Use browser" }));
-    await waitFor(() => expect(fakeState().settings.browser.enabled).toBe(true));
+    fireEvent.click(within(card).getByRole("switch", { name: "Use browser in new chats" }));
+    await waitFor(() => expect(fakeState().settings.capabilities.browser).toBe("on"));
     expect(await within(card).findByText(/Sets up the first time/)).toBeInTheDocument();
   });
 });
@@ -218,7 +214,7 @@ describe("browser calls in a reply", () => {
 });
 
 describe("the chat's browser", () => {
-  it("shows in the session panel with Close, and has a + menu switch", async () => {
+  it("shows in the session panel with Close, and is switched in the permissions menu", async () => {
     renderApp("/chat/c2", { ui: { rightPanelOpen: true }, backend: ON });
     const panel = await screen.findByRole("complementary", { name: "Chat details" });
     const section = await within(panel).findByRole("region", { name: "Browser" });
@@ -234,36 +230,31 @@ describe("the chat's browser", () => {
     await waitFor(() => expect(fakeBrowserState().closed).toEqual(["c2"]));
     expect(await within(section).findByText("Closed")).toBeInTheDocument();
 
-    const plus = screen.getByRole("button", { name: "Add files, context and tools" });
-    fireEvent.keyDown(plus, { key: "Enter" });
-    const item = await screen.findByRole("menuitemcheckbox", { name: "Browser" });
-    expect(item).toHaveAttribute("aria-checked", "true");
-    fireEvent.click(item);
+    await pickCapability(/^Browser: On/, "Off");
     await waitFor(() =>
-      expect(fakeMcpState().chatTools.get("c2")?.disabledBuiltins).toContain("browser"),
+      expect(fakeMcpState().chatTools.get("c2")?.capabilities).toEqual([
+        { capability: "browser", level: "off" },
+      ]),
     );
   });
 });
 
 describe("a new chat", () => {
-  it("starts with the Browser switch the + menu had, so the first reply follows it", async () => {
+  it("starts with the Browser level the permissions menu had, so the first reply follows it", async () => {
     const start = vi.spyOn(commands, "startConversation");
     const { location } = renderApp("/new", { backend: ON });
     await screen.findByRole("button", { name: /Model:/ });
-    fireEvent.keyDown(screen.getByRole("button", { name: "Add files, context and tools" }), {
-      key: "Enter",
-    });
-    fireEvent.click(await screen.findByRole("menuitemcheckbox", { name: "Browser" }));
-    fireEvent.keyDown(await screen.findByRole("menu"), { key: "Escape" });
+    await pickCapability(/^Browser: On/, "Off");
     const box = screen.getByRole("textbox", { name: "Message" });
     await act(async () => {
       fireEvent.change(box, { target: { value: "Find the opening hours" } });
       fireEvent.keyDown(box, { key: "Enter" });
     });
     await waitFor(() => expect(location.pathname).toMatch(/^\/chat\//));
-    expect(start.mock.calls[0]?.[0].tools?.disabledBuiltins).toEqual(["browser"]);
+    const off = [{ capability: "browser", level: "off" }];
+    expect(start.mock.calls[0]?.[0].tools?.capabilities).toEqual(off);
     const id = location.pathname.split("/")[2] ?? "";
-    expect(fakeMcpState().chatTools.get(id)?.disabledBuiltins).toEqual(["browser"]);
+    expect(fakeMcpState().chatTools.get(id)?.capabilities).toEqual(off);
     start.mockRestore();
   });
 });

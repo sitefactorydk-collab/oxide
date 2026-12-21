@@ -31,13 +31,11 @@ pub const MAX_RUN_IMAGE_BYTES: u64 = 8 * 1024 * 1024;
 /// Largest text file a run turns into an artifact, in bytes.
 pub const MAX_RUN_ARTIFACT_BYTES: u64 = 200 * 1024;
 
-/// The Python tool (Settings → Permissions). Every run asks for approval until the user
-/// chooses "Allow always for this chat".
+/// The Python tool (Settings → Permissions → Advanced). Whether a chat has it is its Python
+/// capability (Phase 49).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PythonSettings {
-    /// Models may run Python code (`run_python`).
-    pub enabled: bool,
     /// Time limit of one script, in seconds.
     pub timeout_secs: u32,
 }
@@ -45,7 +43,6 @@ pub struct PythonSettings {
 impl Default for PythonSettings {
     fn default() -> Self {
         Self {
-            enabled: true,
             timeout_secs: DEFAULT_PYTHON_TIMEOUT_SECS,
         }
     }

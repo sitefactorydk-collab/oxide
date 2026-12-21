@@ -62,12 +62,12 @@ export function useToolChecks(conversationId: string) {
   });
 }
 
-/** Grants saved everywhere, or for one project. */
+/** Grants saved for one chat or one project. */
 export function useLevelGrants(level: GrantLevel, id: string | null) {
   return useQuery({
     queryKey: toolKeys.levelGrants(level, id),
     queryFn: () => unwrap(commands.listToolGrants(level, id)),
-    enabled: level === "everywhere" || (id ?? "") !== "",
+    enabled: (id ?? "") !== "",
   });
 }
 

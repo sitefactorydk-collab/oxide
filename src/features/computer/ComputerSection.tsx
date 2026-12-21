@@ -12,6 +12,7 @@ import {
 } from "@/features/settings/ui";
 import { ModelTuning } from "./ModelTuning";
 import { useComputerActivity, useComputerStatus, useStopComputer } from "./queries";
+import { CapabilityNote } from "@/features/permissions/CapabilityNote";
 
 /** Settings → Capabilities → Computer use: on or off, the screen models use, and the apps every chat may use. */
 export function ComputerSection() {
@@ -38,22 +39,10 @@ export function ComputerSection() {
         types card or bank account numbers, and never uses itself or a password manager.
       </SettingsIntro>
       <SettingsGroup title="Status">
-        <Toggle
-          label="Let models use the computer"
-          hint="Chats can ask to control the computer (switch it off per chat in the + menu)."
-          more={
-            <>
-              Scheduled runs ask too, even when set to run without asking. It works with models that
-              can see images (Claude, and others marked “Images” in Settings → Models: click “No
-              images” on a model there if it can see them).
-            </>
-          }
-          checked={computer.enabled}
-          onChange={(enabled) => set({ enabled })}
-        />
+        <CapabilityNote capability="computer" />
         <SettingBlock>
           <div className="flex flex-col gap-3">
-            <PanicCard status={status} enabled={computer.enabled} />
+            <PanicCard status={status} enabled />
             {active.length > 0 && (
               <div
                 role="status"

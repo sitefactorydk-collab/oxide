@@ -194,9 +194,7 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
     };
     bridge
         .configure(&ChromeSettings {
-            enabled: true,
             port,
-            ask: true,
             close_tabs: true,
             ..Default::default()
         })
@@ -548,9 +546,7 @@ async fn game_session() -> (Bridge, Driver, String, tempfile::TempDir) {
     };
     bridge
         .configure(&ChromeSettings {
-            enabled: true,
             port,
-            ask: false,
             close_tabs: true,
             ..Default::default()
         })

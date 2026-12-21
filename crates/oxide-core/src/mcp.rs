@@ -372,11 +372,39 @@ pub struct ChatTools {
     pub disabled_servers: Vec<String>,
     /// Single tools that are off, as `server/tool`.
     pub disabled_tools: Vec<String>,
-    /// Built-in tools that are off (`web_search`, `web_fetch`).
+    /// Built-in tools that are off (`artifact`, `files`, …). Capabilities (web, the browser,
+    /// Chrome, …) are in `capabilities` since Phase 49.
     pub disabled_builtins: Vec<String>,
+    /// The chat's own capability levels (Phase 49): the "+" menu and the permissions menu.
+    pub capabilities: Vec<crate::capability::CapabilitySetting>,
 }
 
 impl ChatTools {
+    /// The chat's own capability levels as a map (valid entries only).
+    pub fn capability_map(
+        &self,
+    ) -> std::collections::HashMap<crate::capability::Capability, crate::capability::CapabilityLevel>
+    {
+        crate::capability::settings_map(
+            &self.capabilities,
+            crate::capability::CapabilityScope::Chat,
+        )
+    }
+
+    /// Sets (`Some`) or clears the chat's own level of a capability.
+    pub fn set_capability(
+        &mut self,
+        capability: crate::capability::Capability,
+        level: Option<crate::capability::CapabilityLevel>,
+    ) {
+        self.capabilities.retain(|s| s.capability != capability);
+        if let Some(level) = level {
+            self.capabilities
+                .push(crate::capability::CapabilitySetting { capability, level });
+        }
+        crate::capability::normalize_chat_tools(self);
+    }
+
     /// Whether the built-in tool `name` may be used in this chat.
     pub fn allows_builtin(&self, name: &str) -> bool {
         !self.disabled_builtins.iter().any(|b| b == name)
@@ -439,6 +467,7 @@ mod tests {
             disabled_servers: vec!["fs".into()],
             disabled_tools: vec!["web/fetch".into()],
             disabled_builtins: vec!["web_search".into()],
+            capabilities: vec![],
         };
         assert!(!t.allows("fs", "read_file"));
         assert!(!t.allows("web", "fetch"));

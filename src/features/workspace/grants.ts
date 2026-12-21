@@ -15,6 +15,7 @@ export function grantLabel(key: string): string {
   if (key === "builtin/computer") return "Control the computer";
   if (key.startsWith("computer-app/")) return `Computer: ${key.slice("computer-app/".length)}`;
   if (key.startsWith("builtin/")) return key.slice("builtin/".length).replace(/_/g, " ");
+  if (key.endsWith("/*")) return `All ${key.slice(0, -2)} tools`;
   const [server, ...rest] = key.split("/");
   return `${rest.join("/")} · ${server}`;
 }

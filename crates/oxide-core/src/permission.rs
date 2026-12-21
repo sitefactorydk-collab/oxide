@@ -9,11 +9,11 @@ use specta::Type;
 #[serde(rename_all = "camelCase")]
 pub enum PermissionMode {
     /// Oxide asks before tools that change things (Allow once / Allow always / Deny).
-    #[default]
     Manual,
     /// Oxide works on its own: reads, changes inside shared folders and what was allowed run
     /// at once; a few things always ask; the rest goes to the safety check, which stops to
-    /// ask when an action looks risky.
+    /// ask when an action looks risky. The default since Phase 49.
+    #[default]
     Auto,
 }
 
@@ -50,6 +50,9 @@ pub enum AutoMark {
     Checked,
     /// The safety check stopped it and asked the user (whatever they answered).
     Stopped,
+    /// Shell commands or Python are on Full for the chat or its project (Phase 49), and it
+    /// stayed inside the shared folders.
+    Full,
 }
 
 impl AutoMark {
@@ -62,6 +65,7 @@ impl AutoMark {
             AutoMark::Allowed => "allowed",
             AutoMark::Checked => "checked",
             AutoMark::Stopped => "stopped",
+            AutoMark::Full => "full",
         }
     }
 
@@ -73,6 +77,7 @@ impl AutoMark {
             "allowed" => AutoMark::Allowed,
             "checked" => AutoMark::Checked,
             "stopped" => AutoMark::Stopped,
+            "full" => AutoMark::Full,
             _ => return None,
         })
     }

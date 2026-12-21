@@ -33,7 +33,9 @@ pub(crate) async fn store_and_apply(
 ) -> CmdResult<AppSettings> {
     let saved = state.store.save_app_settings(settings).await?;
     crate::desktop::apply_settings(app, &saved.desktop);
-    crate::desktop::apply_computer(app, saved.computer.enabled && state.computer.is_some());
+    // The panic shortcut is there whenever computer use can run: since Phase 49 it can be
+    // turned on for one chat or project.
+    crate::desktop::apply_computer(app, state.computer.is_some());
     state
         .computer_bar
         .set_display(saved.computer.display.clone());

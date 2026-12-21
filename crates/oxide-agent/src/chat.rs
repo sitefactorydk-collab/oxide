@@ -32,7 +32,7 @@ use oxide_core::{
     ModelInfo, ProviderKind, Role, StopReason, StreamEvent, TaskItem, TaskList, TaskStatus,
     ThinkingStyle, ToolApprovalRequest, ToolUsageKind, Usage,
 };
-use oxide_core::{Attachment, NoteRemoval, PendingNote};
+use oxide_core::{Attachment, NoteRemoval, PendingNote, always_ask_matches};
 use oxide_core::{AutoMark, GENERATION_SWITCH, GenerationKind, MediaSource, PermissionMode};
 use oxide_llm::capabilities::{anthropic_computer_flavor, anthropic_curated};
 use oxide_llm::{
@@ -441,11 +441,17 @@ struct Setup {
     chrome_on: bool,
     /// The system prompt for the other Chrome state, swapped in when Chrome joins or leaves.
     alt_system: Option<String>,
+    /// What the chat may use (Phase 49), and [`oxide_store::Store::capabilities_version`]
+    /// when it was read: a change rebuilds the tools before the next step.
+    capabilities: oxide_core::CapabilitySet,
+    capabilities_version: u64,
+    /// Capabilities the user said no to on a request card in this reply.
+    declined: Vec<oxide_core::Capability>,
 }
 
 /// A `chrome__…` call when Chrome is off for the chat (Phase 43).
 const CHROME_OFF: &str = "Chrome isn't turned on for this chat. The user can turn it on in \
-     Settings → Chrome or with the chat's tool switches.";
+     the chat's permissions (or ask with request_capability).";
 /// … when Chrome is on but no Chrome is connected.
 const CHROME_NOT_CONNECTED: &str = "Chrome isn't connected to Oxide right now. Ask the user to \
      open Chrome with the Oxide extension turned on; it reconnects within a few seconds, and \
@@ -461,6 +467,7 @@ fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
 /// Turns off every tool switch whose tools aren't in `only`, and every connector (a
 /// benchmark run's tools, Phase 37). The tool set is trimmed to `only` afterwards too.
 fn restrict_chat_tools(chat: &mut oxide_core::ChatTools, only: &[String]) {
+    crate::capabilities::restrict(chat, only);
     let has = |t: &str| only.iter().any(|o| o == t);
     let mut off: Vec<String> = Vec::new();
     for name in [
@@ -609,6 +616,71 @@ impl ChatService {
         Ok(())
     }
 
+    /// What a chat may use (Phase 49), row by row, with where each level comes from: the
+    /// chat's own, its project's or the default. With only a `project_id`, a project's rows
+    /// (no chat level); with neither, the defaults.
+    pub async fn capabilities(
+        &self,
+        conversation_id: Option<&str>,
+        project_id: Option<&str>,
+    ) -> Result<Vec<oxide_core::CapabilityRow>, AgentError> {
+        let project = match (conversation_id, project_id) {
+            (Some(c), _) => self.store.get_conversation(c).await?.project_id,
+            (None, p) => p.map(str::to_owned),
+        };
+        let set = self
+            .store
+            .capability_set(conversation_id, project.as_deref())
+            .await?;
+        Ok(oxide_core::capability_rows(&set))
+    }
+
+    /// Sets (`Some`) or clears a capability's level for a chat, a project, or (neither) the
+    /// defaults for new chats. A running reply follows it from its next step.
+    pub async fn set_capability(
+        &self,
+        capability: oxide_core::Capability,
+        level: Option<oxide_core::CapabilityLevel>,
+        conversation_id: Option<&str>,
+        project_id: Option<&str>,
+    ) -> Result<(), AgentError> {
+        use oxide_core::CapabilityScope;
+        match (conversation_id, project_id) {
+            (Some(c), _) => {
+                if let Some(l) = level {
+                    oxide_core::check_level(capability, l, CapabilityScope::Chat)
+                        .map_err(AgentError::Invalid)?;
+                }
+                let mut t = self.store.chat_tools(c).await?;
+                t.set_capability(capability, level);
+                self.store.set_chat_tools(c, &t).await?;
+            }
+            (None, Some(p)) => {
+                self.store
+                    .set_project_capability(p, capability, level)
+                    .await?;
+            }
+            (None, None) => {
+                let level = level.ok_or_else(|| {
+                    AgentError::Invalid("a default needs a level (off or on)".into())
+                })?;
+                oxide_core::check_level(capability, level, CapabilityScope::Defaults)
+                    .map_err(AgentError::Invalid)?;
+                let mut settings = self.store.app_settings().await?;
+                settings.capabilities.set(capability, level);
+                self.store.save_app_settings(settings).await?;
+            }
+        }
+        tracing::info!(
+            capability = capability.as_str(),
+            level = level.map_or("cleared", |l| l.as_str()),
+            chat = conversation_id.is_some(),
+            project = project_id.is_some(),
+            "capability changed"
+        );
+        Ok(())
+    }
+
     /// Tool Checks (Phase 35): every tool the chat used, grouped by connector, with how each
     /// is handled now and what is allowed where.
     pub async fn tool_checks(
@@ -621,7 +693,12 @@ impl ChatService {
         let chat_tools = self.store.chat_tools(conversation_id).await?;
         let entries = self
             .tools
-            .tool_set(&chat_tools, &ctx.settings, crate::grants::LISTING_KIND)
+            .tool_set(
+                &chat_tools,
+                &ctx.settings,
+                crate::grants::LISTING_KIND,
+                true,
+            )
             .await
             .entries;
         Ok(crate::grants::tool_checks(&ctx, &usage, &entries))
@@ -774,13 +851,21 @@ impl ChatService {
             && (p.request.tool == oxide_core::SAVE_SKILL
                 || p.request.tool == oxide_core::REPORT_ISSUE))
             || p.request.once_only)
-            && decision == ApprovalDecision::AllowChat
-        {
+            && matches!(
+                decision,
+                ApprovalDecision::AllowChat | ApprovalDecision::AllowProject
+            ) {
             ApprovalDecision::AllowOnce
         } else {
             decision
         };
-        if decision == ApprovalDecision::AllowChat {
+        // A request card (Phase 49) is about one capability: no other card shares its answer.
+        if p.request.capability.is_none()
+            && matches!(
+                decision,
+                ApprovalDecision::AllowChat | ApprovalDecision::AllowProject
+            )
+        {
             // "Allow always" also answers the same tool's other waiting cards in this chat.
             let same: Vec<String> = map
                 .iter()
@@ -1384,6 +1469,7 @@ impl ChatService {
             (None, _) => ModelCapabilities::default(),
         };
         let settings = self.store.app_settings().await?;
+        let capabilities_version = self.store.capabilities_version();
         let mut chat_tools = self.store.chat_tools(&conversation.id).await?;
         // A benchmark run (Phase 37) offers only its own tools: the switches of everything else
         // are off, so nothing else is even set up.
@@ -1391,9 +1477,25 @@ impl ChatService {
         if let Some(only) = &limits.only_tools {
             restrict_chat_tools(&mut chat_tools, only);
         }
+        // What the chat may use (Phase 49): its own levels, its project's, the defaults. A
+        // benchmark run's own tools decide alone.
+        let capabilities = oxide_core::CapabilitySet {
+            defaults: settings.capabilities,
+            project: match (&conversation.project_id, &limits.only_tools) {
+                (Some(p), None) => self.store.project_capabilities(p).await?,
+                _ => Default::default(),
+            },
+            chat: chat_tools.capability_map(),
+        };
+        let cap_on = |c: oxide_core::Capability| capabilities.is_on(c);
         let mut tool_set = if caps.tools {
             self.tools
-                .tool_set(&chat_tools, &settings, config.kind)
+                .tool_set(
+                    &chat_tools,
+                    &settings,
+                    config.kind,
+                    cap_on(oxide_core::Capability::Web),
+                )
                 .await
         } else {
             ToolSet::default()
@@ -1439,6 +1541,7 @@ impl ChatService {
         let mut computer_native = None;
         let mut computer_display = None;
         let mut computer_prompt = None;
+        let mut requestable: Vec<oxide_core::Capability> = Vec::new();
         if caps.tools && app_builder.is_none() {
             let at = tool_set
                 .entries
@@ -1460,7 +1563,7 @@ impl ChatService {
                     own.push(crate::preview::preview_entry());
                 }
             }
-            if settings.shell.enabled
+            if cap_on(oxide_core::Capability::Shell)
                 && !sandbox.is_empty()
                 && chat_tools.allows_builtin(RUN_COMMAND)
             {
@@ -1470,7 +1573,7 @@ impl ChatService {
                 own.push(shell_entry(&sh));
                 shell = Some(sh);
             }
-            if settings.python.enabled
+            if cap_on(oxide_core::Capability::Python)
                 && self.tools.python().is_some()
                 && chat_tools.allows_builtin(RUN_PYTHON)
             {
@@ -1493,7 +1596,7 @@ impl ChatService {
             }
             // The Docker sandbox. `sandbox_exec` is offered even while Docker is down, so a
             // request to use it ends in Docker's own message instead of a missing tool.
-            if settings.sandbox.enabled
+            if cap_on(oxide_core::Capability::Sandbox)
                 && chat_tools.allows_builtin(SANDBOX_SWITCH)
                 && let Some(sb) = self.tools.sandboxes()
             {
@@ -1522,7 +1625,7 @@ impl ChatService {
                 });
             }
             // The browser agent: its tools, and the model its `browser_task` uses.
-            if settings.browser.enabled
+            if cap_on(oxide_core::Capability::Browser)
                 && chat_tools.allows_builtin(BROWSER_SWITCH)
                 && let Some(b) = self.tools.browser()
             {
@@ -1538,7 +1641,7 @@ impl ChatService {
             }
             // The user's Chrome: only while a paired Chrome is connected. Its recordings
             // (Phase 46g) can be looked at without it, once the chat has one.
-            if settings.chrome.enabled && chat_tools.allows_builtin(CHROME_SWITCH) {
+            if cap_on(oxide_core::Capability::Chrome) && chat_tools.allows_builtin(CHROME_SWITCH) {
                 let connected = self
                     .tools
                     .chrome()
@@ -1554,7 +1657,7 @@ impl ChatService {
                 }
             }
             // The user's screen, mouse and keyboard: only for models that see images.
-            if settings.computer.enabled
+            if cap_on(oxide_core::Capability::Computer)
                 && caps.images
                 && chat_tools.allows_builtin(COMPUTER_SWITCH)
                 && let Some(cu) = self.tools.computer()
@@ -1582,6 +1685,28 @@ impl ChatService {
                     }
                     Err(e) => tracing::info!("computer use not offered: {e}"),
                 }
+            }
+            // What is off and would work if turned on: the model may ask for it (Phase 49).
+            requestable = capabilities
+                .off()
+                .into_iter()
+                .filter(|c| match c {
+                    oxide_core::Capability::Web => true,
+                    oxide_core::Capability::Browser => self.tools.browser().is_some(),
+                    oxide_core::Capability::Chrome => self.tools.chrome().is_some(),
+                    oxide_core::Capability::Computer => {
+                        caps.images && self.tools.computer().is_some()
+                    }
+                    oxide_core::Capability::Sandbox => self.tools.sandboxes().is_some(),
+                    oxide_core::Capability::Shell => !sandbox.is_empty(),
+                    oxide_core::Capability::Python => self.tools.python().is_some(),
+                })
+                .collect();
+            if !requestable.is_empty()
+                && limits.only_tools.is_none()
+                && !self.is_unattended(&conversation.id)
+            {
+                own.push(crate::capabilities::request_entry(&requestable));
             }
             tool_set.entries.splice(at..at, own);
         }
@@ -1635,7 +1760,7 @@ impl ChatService {
         let unattended = lock(&self.unattended).get(&conversation.id).cloned();
         // Chrome may join or leave while the reply runs (Phase 43).
         let chrome_allowed = caps.tools
-            && settings.chrome.enabled
+            && cap_on(oxide_core::Capability::Chrome)
             && chat_tools.allows_builtin(CHROME_SWITCH)
             && self.tools.chrome().is_some()
             && limits.only_tools.is_none();
@@ -1692,6 +1817,13 @@ impl ChatService {
             scheduled_task: unattended.as_ref().map(|u| u.task_name.as_str()),
             // Notes are read between tool steps; without tools they come as the next message.
             user_notes: !tool_set.is_empty(),
+            capabilities_off: crate::capabilities::off_line(
+                &requestable,
+                tool_set
+                    .entries
+                    .iter()
+                    .any(|e| e.kind == ToolKind::Builtin(Builtin::RequestCapability)),
+            ),
         };
         let system = system_prompt(&prompt_context);
         let alt_system = chrome_allowed.then(|| {
@@ -1764,7 +1896,51 @@ impl ChatService {
             chrome_allowed,
             chrome_on,
             alt_system,
+            capabilities,
+            capabilities_version,
+            declined: Vec::new(),
         })
+    }
+
+    /// Takes the tools and prompt of a fresh setup when a capability changed during the reply
+    /// (Phase 49: a request card answered, or the permissions menu): the next step offers or
+    /// takes away tools. The thread, checks, limits and mode stay.
+    async fn follow_capabilities(
+        &self,
+        conversation: &Conversation,
+        provider_label: &mut String,
+        setup: &mut Setup,
+    ) {
+        if self.store.capabilities_version() == setup.capabilities_version {
+            return;
+        }
+        match self.setup(conversation, provider_label).await {
+            Ok(fresh) => {
+                let before = setup.capabilities.off();
+                setup.tool_set = fresh.tool_set;
+                setup.system = fresh.system;
+                setup.alt_system = fresh.alt_system;
+                setup.shell = fresh.shell;
+                setup.sandbox = fresh.sandbox;
+                setup.browser_llm = fresh.browser_llm;
+                setup.computer_native = fresh.computer_native;
+                setup.computer_display = fresh.computer_display;
+                setup.chrome_allowed = fresh.chrome_allowed;
+                setup.chrome_on = fresh.chrome_on;
+                setup.capabilities = fresh.capabilities;
+                setup.capabilities_version = fresh.capabilities_version;
+                tracing::info!(
+                    conversation = %conversation.id,
+                    "capabilities changed during a reply (off before: {:?}, now: {:?})",
+                    before,
+                    setup.capabilities.off()
+                );
+            }
+            Err(e) => {
+                setup.capabilities_version = self.store.capabilities_version();
+                tracing::warn!("couldn't follow a capability change: {e}");
+            }
+        }
     }
 
     /// Adds or removes Chrome's tools and its prompt paragraph when Chrome joined or left since
@@ -1929,6 +2105,8 @@ impl ChatService {
         let mut last_step: Option<(Instant, u32, u32, Vec<String>)> = None;
         loop {
             let preparing = Instant::now();
+            self.follow_capabilities(conversation, provider_label, &mut setup)
+                .await;
             self.follow_chrome(cid, &mut setup);
             let mut request = ChatRequest::new(setup.model.clone(), Vec::new());
             request.system = Some(setup.system.clone());
@@ -2900,10 +3078,13 @@ impl ChatService {
 
     fn needs_approval(entry: &ToolEntry, input: &Value, setup: &Setup) -> bool {
         // Saving a skill and filing a public report always ask, whatever was allowed before
-        // (also in scheduled runs set to run without asking).
+        // (also in scheduled runs set to run without asking); so does asking to turn
+        // something on (Phase 49).
         if matches!(
             entry.kind,
-            ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue)
+            ToolKind::Builtin(
+                Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability
+            )
         ) {
             return true;
         }
@@ -2915,6 +3096,38 @@ impl ChatService {
         // A scheduled task the user set to run without asking.
         if setup.auto_approve {
             return false;
+        }
+        // The user's Always ask list (Settings → Permissions → Advanced).
+        if always_ask_matches(
+            &setup.settings.tools.always_ask,
+            entry.server(),
+            entry.tool(),
+        ) {
+            return true;
+        }
+        // Shell commands and Python on Full run inside the shared folders (Phase 49).
+        match &entry.kind {
+            ToolKind::Builtin(Builtin::RunCommand)
+                if setup.capabilities.level(oxide_core::Capability::Shell)
+                    == oxide_core::CapabilityLevel::Full =>
+            {
+                if let Ok(c) = command_of(input)
+                    && crate::full_access::command_stop(&c, &setup.sandbox).is_none()
+                    && !crate::permissions::runs_downloaded_code(&c)
+                {
+                    return false;
+                }
+            }
+            ToolKind::Builtin(Builtin::RunPython)
+                if setup.capabilities.level(oxide_core::Capability::Python)
+                    == oxide_core::CapabilityLevel::Full =>
+            {
+                let code = input.get("code").and_then(Value::as_str).unwrap_or("");
+                if crate::full_access::python_stop(code, &setup.sandbox).is_none() {
+                    return false;
+                }
+            }
+            _ => {}
         }
         if setup.grants.allows(
             entry,
@@ -2935,7 +3148,9 @@ impl ChatService {
             ToolKind::Builtin(Builtin::LoadSkill) => false,
             // A read-only preview of a folder the user shared, on this computer only.
             ToolKind::Builtin(Builtin::Preview) => false,
-            ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue) => true,
+            ToolKind::Builtin(
+                Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability,
+            ) => true,
             // The user granted the folder: looking is fine, changing asks.
             ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
             // Python code runs as the user, unsandboxed: each run asks until "Allow always".
@@ -2947,21 +3162,18 @@ impl ChatService {
                 // Runs (and fails with a message) without bothering the user.
                 Err(_) => false,
             },
-            // Inside the sandbox nothing reaches this computer: commands and file changes ask
-            // only when Settings → Capabilities → Sandbox says so. Copies cross into it, so they always ask.
-            ToolKind::Builtin(Builtin::SandboxExec) => setup.settings.sandbox.ask,
-            ToolKind::Builtin(Builtin::SandboxCopyIn | Builtin::SandboxCopyOut) => true,
-            ToolKind::SandboxFile { .. } => !entry.read_only && setup.settings.sandbox.ask,
-            // Browsing acts on websites as the user: opening, clicking, typing and tasks ask
-            // unless Settings → Capabilities → Browser says not to. Reading and screenshots never ask.
-            ToolKind::Browser { tool } => {
-                !browser_tool_reads_only(tool) && setup.settings.browser.ask
-            }
-            // Acting in the user's own Chrome asks unless Settings → Capabilities → Chrome says not to (the
-            // extension also asks per site). Looking never asks here.
-            ToolKind::Chrome { tool } => !chrome_tool_reads_only(tool) && setup.settings.chrome.ask,
+            // Manual asks before what changes things (Phase 49: the old per-capability "Ask
+            // before …" switches are gone; Allow always on a card still works).
+            ToolKind::Builtin(
+                Builtin::SandboxExec | Builtin::SandboxCopyIn | Builtin::SandboxCopyOut,
+            ) => true,
+            ToolKind::SandboxFile { .. } => !entry.read_only,
+            // Reading pages and screenshots never ask.
+            ToolKind::Browser { tool } => !browser_tool_reads_only(tool),
+            ToolKind::Chrome { tool } => !chrome_tool_reads_only(tool),
             ToolKind::Computer => true,
-            ToolKind::Builtin(_) => setup.settings.tools.ask_before_web,
+            // Web search and fetch only read.
+            ToolKind::Builtin(_) => false,
             ToolKind::Mcp { .. } => !(entry.read_only && setup.settings.tools.auto_allow_read_only),
         }
     }
@@ -3117,6 +3329,7 @@ impl ChatService {
         skill: Option<&crate::skills::SavePlan>,
         report: Option<&oxide_core::ReportCard>,
         computer: Option<ComputerApproval>,
+        capability: Option<oxide_core::CapabilityRequest>,
         auto_reason: Option<String>,
         once_only: bool,
         cancelled: &mut watch::Receiver<bool>,
@@ -3135,6 +3348,7 @@ impl ChatService {
             skill: skill.map(|p| p.preview.clone()),
             report: report.map(|c| Box::new(c.clone())),
             computer: computer.map(Box::new),
+            capability,
             auto_reason,
             once_only,
             requested_at: now_ms(),
@@ -3154,6 +3368,51 @@ impl ChatService {
         };
         lock(&self.approvals).remove(&call.id);
         answer
+    }
+
+    /// The user's answer to a `request_capability` card (Phase 49): turns the capability on
+    /// for the chat (Allow once or for the chat) or its project, or remembers the no for the
+    /// rest of the reply. The new tools come at the next step
+    /// ([`ChatService::follow_capabilities`]).
+    async fn answer_capability_request(
+        &self,
+        cid: &str,
+        project_id: Option<&str>,
+        req: &oxide_core::CapabilityRequest,
+        answer: ApprovalDecision,
+        declined: &Mutex<Vec<oxide_core::Capability>>,
+    ) -> ToolOutput {
+        let saved = match (answer, project_id) {
+            (ApprovalDecision::Deny, _) => {
+                lock(declined).push(req.capability);
+                return ToolOutput::error(crate::capabilities::declined_text(req));
+            }
+            (ApprovalDecision::AllowProject, Some(pid)) => self
+                .store
+                .set_project_capability(pid, req.capability, Some(req.level))
+                .await
+                .map(|()| true),
+            _ => match self.store.chat_tools(cid).await {
+                Ok(mut t) => {
+                    t.set_capability(req.capability, Some(req.level));
+                    self.store.set_chat_tools(cid, &t).await.map(|()| false)
+                }
+                Err(e) => Err(e),
+            },
+        };
+        match saved {
+            Ok(project) => {
+                tracing::info!(
+                    conversation = %cid,
+                    capability = req.capability.as_str(),
+                    level = req.level.as_str(),
+                    project,
+                    "a request card turned a capability on"
+                );
+                ToolOutput::text(crate::capabilities::granted_text(req, project))
+            }
+            Err(e) => ToolOutput::error(format!("Oxide couldn't turn it on: {e}")),
+        }
     }
 
     /// Runs the calls of one step. Returns `false` if the user stopped the reply.
@@ -3184,6 +3443,8 @@ impl ChatService {
             computer: Option<ComputerAction>,
             /// In Auto: where the call goes (Phase 23).
             route: Option<Route>,
+            /// `request_capability`: what the card asks for (Phase 49).
+            capability: Option<oxide_core::CapabilityRequest>,
         }
         // The mode can change while a reply runs: each step follows the chat's current one.
         if !self.is_unattended(cid)
@@ -3251,6 +3512,7 @@ impl ChatService {
                         grant_key: &key,
                         settings: &setup.settings,
                         folders: &setup.sandbox,
+                        capabilities: &setup.capabilities,
                     },
                 )
             });
@@ -3296,6 +3558,25 @@ impl ChatService {
                     }
                 }
             }
+            let mut capability = None;
+            if entry.kind == ToolKind::Builtin(Builtin::RequestCapability) {
+                // Checked before asking: something already on, or turned down earlier in the
+                // reply, fails at once without a card.
+                match crate::capabilities::parse_request(
+                    &input,
+                    &setup.capabilities,
+                    &setup.declined,
+                    setup.project_id.is_some(),
+                ) {
+                    Ok(req) => capability = Some(req),
+                    Err(e) => {
+                        let out = ToolOutput::error(e);
+                        self.finish_call(cid, reply_id, &call, Some(&entry), &input, out, reply)
+                            .await;
+                        continue;
+                    }
+                }
+            }
             let mut computer = None;
             if entry.kind == ToolKind::Computer {
                 match oxide_core::computer::parse_action(&input) {
@@ -3317,6 +3598,7 @@ impl ChatService {
                 report,
                 computer,
                 route,
+                capability,
             });
         }
         // What the safety check sees of this reply: its tool calls so far.
@@ -3342,6 +3624,9 @@ impl ChatService {
         let chat_model = &chat_model;
 
         let grants = Mutex::new(std::mem::take(&mut setup.grants));
+        let declined_cell = Mutex::new(std::mem::take(&mut setup.declined));
+        let declined = &declined_cell;
+        let capabilities = &setup.capabilities;
         // Calls that may change something run one at a time.
         let turns = tokio::sync::Mutex::new(());
         let done: Mutex<Vec<(usize, ToolOutput)>> = Mutex::new(Vec::new());
@@ -3427,6 +3712,7 @@ impl ChatService {
                 let key = Self::grant_key(&r.entry, &r.input);
                 let granted = r.skill.is_none()
                     && r.report.is_none()
+                    && r.capability.is_none()
                     && lock(grants).allows(&r.entry, &key, settings, sandbox.allows_delete());
                 let route = r.route.as_ref().map(|_| {
                     let g = lock(grants);
@@ -3438,6 +3724,7 @@ impl ChatService {
                             grant_key: &key,
                             settings,
                             folders: sandbox,
+                            capabilities,
                         },
                     )
                 });
@@ -3452,8 +3739,7 @@ impl ChatService {
                         // Allow always given earlier in this step answers cards that a grant can
                         // answer at all (not deleting for good, the user's list, …).
                         let grant_answers = why.is_none()
-                            || why.as_deref() == Some(crate::permissions::REASON_GENERATE)
-                            || why.as_deref() == Some(crate::permissions::REASON_WEB);
+                            || why.as_deref() == Some(crate::permissions::REASON_GENERATE);
                         if granted && grant_answers {
                             if why.is_some() {
                                 self.mark_auto(cid, &r.call.id, AutoMark::Allowed);
@@ -3535,12 +3821,23 @@ impl ChatService {
                             r.skill.as_ref(),
                             r.report.as_ref(),
                             card,
+                            r.capability.clone(),
                             reason.clone(),
                             once_only,
                             &mut cancel,
                         )
                         .await
                     };
+                    // A request card (Phase 49): turn the capability on, or remember the no.
+                    if let (Some(req), Some(answer)) = (&r.capability, answer) {
+                        let out = self
+                            .answer_capability_request(cid, project_id, req, answer, declined)
+                            .await;
+                        self.report(cid, reply_id, &r.call, Some(&r.entry), &r.input, &out)
+                            .await;
+                        lock(done).push((i, out));
+                        return;
+                    }
                     match answer {
                         None => return,
                         Some(ApprovalDecision::Deny) => {
@@ -3574,7 +3871,38 @@ impl ChatService {
                             lock(done).push((i, out));
                             return;
                         }
-                        Some(ApprovalDecision::AllowChat)
+                        // "Allow for this project" (Phase 49): a grant every chat of the project
+                        // sees. Tools only the chat's own Allow always can answer get that.
+                        Some(ApprovalDecision::AllowProject)
+                            if r.skill.is_none()
+                                && r.report.is_none()
+                                && project_id.is_some()
+                                && key == r.entry.grant_key()
+                                && crate::grants::hard_stop(
+                                    &key,
+                                    settings,
+                                    sandbox.allows_delete(),
+                                )
+                                .is_none() =>
+                        {
+                            if let Some(pid) = project_id
+                                && let Err(e) = self
+                                    .store
+                                    .set_tool_grant(
+                                        oxide_store::GrantScope::Project(pid),
+                                        &key,
+                                        Some(oxide_core::GrantState::Allowed),
+                                    )
+                                    .await
+                            {
+                                tracing::warn!("couldn't save the approval: {e}");
+                            }
+                            lock(grants)
+                                .set
+                                .project
+                                .insert(key, oxide_core::GrantState::Allowed);
+                        }
+                        Some(ApprovalDecision::AllowChat | ApprovalDecision::AllowProject)
                             if r.skill.is_none() && r.report.is_none() =>
                         {
                             if let Err(e) = self.store.grant_chat_tool(cid, &key).await {
@@ -3582,7 +3910,11 @@ impl ChatService {
                             }
                             lock(grants).insert(key);
                         }
-                        Some(ApprovalDecision::AllowOnce | ApprovalDecision::AllowChat) => {}
+                        Some(
+                            ApprovalDecision::AllowOnce
+                            | ApprovalDecision::AllowChat
+                            | ApprovalDecision::AllowProject,
+                        ) => {}
                     }
                 }
                 let _turn = if r.entry.read_only {
@@ -3739,6 +4071,9 @@ impl ChatService {
         let finished = finished && !*cancelled.borrow();
         reply.add_approval(approval.total());
         setup.grants = grants.into_inner().unwrap_or_else(|e| e.into_inner());
+        setup.declined = declined_cell
+            .into_inner()
+            .unwrap_or_else(|e| e.into_inner());
         // Results that arrived (also before a stop) go into the reply in call order.
         let mut outs = done.into_inner().unwrap_or_else(|e| e.into_inner());
         outs.sort_by_key(|(i, _)| *i);
@@ -4123,6 +4458,7 @@ impl ChatService {
                             None,
                             Some(card),
                             None,
+                            None,
                             false,
                             cancel,
                         )
@@ -4136,7 +4472,7 @@ impl ChatService {
                                 app.name
                             ));
                         }
-                        Some(ApprovalDecision::AllowChat) => {
+                        Some(ApprovalDecision::AllowChat | ApprovalDecision::AllowProject) => {
                             let key = format!("{COMPUTER_APP_GRANT}{}", app.id);
                             if let Err(e) = self.store.grant_chat_tool(cid, &key).await {
                                 tracing::warn!("couldn't save the approval: {e}");
@@ -6153,6 +6489,12 @@ pub(crate) mod tests {
         first: &str,
     ) -> Fixture {
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let registry = Arc::new(ModelRegistry::with_connector(
             store.clone(),
@@ -7904,7 +8246,7 @@ pub(crate) mod tests {
         ])
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.shell.enabled = true;
+        settings.capabilities.shell = oxide_core::CapabilityLevel::Limited;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -7984,7 +8326,7 @@ pub(crate) mod tests {
         ])
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.shell.enabled = true;
+        settings.capabilities.shell = oxide_core::CapabilityLevel::Limited;
         settings.shell.allowlist = vec!["echo".into()];
         f.store.save_app_settings(settings).await.expect("saves");
         let root =
@@ -8033,6 +8375,183 @@ pub(crate) mod tests {
         assert!(system.contains("run_command (sh"), "{system}");
     }
 
+    // ---- Capabilities (Phase 49) -----------------------------------------------------------
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn a_request_card_turns_the_shell_on_from_the_next_step() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let f = fixture(vec![
+            turn(
+                call(
+                    "r1",
+                    "request_capability",
+                    r#"{"capability":"shell","reason":"to run ls"}"#,
+                ),
+                StopReason::ToolUse,
+            ),
+            turn(
+                call("s1", "run_command", r#"{"command":"ls"}"#),
+                StopReason::ToolUse,
+            ),
+            turn(
+                call(
+                    "r2",
+                    "request_capability",
+                    r#"{"capability":"shell","reason":"again"}"#,
+                ),
+                StopReason::ToolUse,
+            ),
+            turn(vec![text("Done.")], StopReason::EndTurn),
+            title_step(),
+        ])
+        .await;
+        let root =
+            crate::tools::files::resolve_grant(&tmp.path().to_string_lossy()).expect("grant");
+        f.store
+            .add_chat_folder(&f.chat.id, &root)
+            .await
+            .expect("adds");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        let card = wait_approval(&f, "r1").await;
+        let req = card.capability.expect("a request card");
+        assert_eq!(req.capability, oxide_core::Capability::Shell);
+        assert_eq!(req.level, oxide_core::CapabilityLevel::Limited);
+        assert!(!req.in_project);
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "r1", ApprovalDecision::AllowChat)
+        );
+        // On Limited, in Manual, the command asks.
+        wait_approval(&f, "s1").await;
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "s1", ApprovalDecision::AllowOnce)
+        );
+        f.sink.wait_finished().await;
+        let reqs = f.fake.requests();
+        let names =
+            |i: usize| -> Vec<String> { reqs[i].tools.iter().map(|t| t.name.clone()).collect() };
+        assert!(
+            !names(0).contains(&"run_command".to_owned()),
+            "{:?}",
+            names(0)
+        );
+        assert!(names(0).contains(&"request_capability".to_owned()));
+        let system = reqs[0].system.clone().unwrap_or_default();
+        assert!(system.contains("Turned off in this chat:"), "{system}");
+        assert!(system.contains("shell commands"), "{system}");
+        assert!(
+            names(1).contains(&"run_command".to_owned()),
+            "{:?}",
+            names(1)
+        );
+        // Shell is on now (and nothing else can be asked for here): the tool is gone, so a
+        // second request fails at once, without a card.
+        assert!(
+            !names(2).contains(&"request_capability".to_owned()),
+            "{:?}",
+            names(2)
+        );
+        let m = saved(&f);
+        assert!(result_of(&m, "r1").0.contains("turned on shell commands"));
+        assert!(result_of(&m, "s1").0.contains("Exit code 0"));
+        assert!(result_of(&m, "r2").1);
+        let t = f.store.chat_tools(&f.chat.id).await.expect("tools");
+        assert_eq!(
+            t.capability_map().get(&oxide_core::Capability::Shell),
+            Some(&oxide_core::CapabilityLevel::Limited)
+        );
+    }
+
+    #[tokio::test]
+    async fn a_no_on_a_request_card_isnt_asked_again_in_the_reply() {
+        let f = fixture(vec![
+            turn(
+                call(
+                    "r1",
+                    "request_capability",
+                    r#"{"capability":"web","reason":"to read the docs"}"#,
+                ),
+                StopReason::ToolUse,
+            ),
+            turn(
+                call(
+                    "r2",
+                    "request_capability",
+                    r#"{"capability":"web","reason":"please"}"#,
+                ),
+                StopReason::ToolUse,
+            ),
+            turn(vec![text("OK.")], StopReason::EndTurn),
+            title_step(),
+        ])
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.capabilities.web = oxide_core::CapabilityLevel::Off;
+        f.store.save_app_settings(settings).await.expect("saves");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        wait_approval(&f, "r1").await;
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "r1", ApprovalDecision::Deny)
+        );
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        assert!(result_of(&m, "r1").1);
+        assert!(result_of(&m, "r1").0.contains("said no"));
+        assert!(result_of(&m, "r2").0.contains("already said no"));
+        assert_eq!(f.service.pending_approvals().len(), 0);
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    async fn full_runs_commands_in_the_folder_without_a_card_in_manual() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        std::fs::write(tmp.path().join("old.txt"), "x").expect("file");
+        let mut first = call("s1", "run_command", r#"{"command":"echo hi"}"#);
+        first.extend(call("s2", "run_command", r#"{"command":"rm old.txt"}"#));
+        let f = fixture(vec![
+            turn(first, StopReason::ToolUse),
+            turn(vec![text("Done.")], StopReason::EndTurn),
+            title_step(),
+        ])
+        .await;
+        let root =
+            crate::tools::files::resolve_grant(&tmp.path().to_string_lossy()).expect("grant");
+        f.store
+            .add_chat_folder(&f.chat.id, &root)
+            .await
+            .expect("adds");
+        let mut t = oxide_core::ChatTools::default();
+        t.set_capability(
+            oxide_core::Capability::Shell,
+            Some(oxide_core::CapabilityLevel::Full),
+        );
+        f.store.set_chat_tools(&f.chat.id, &t).await.expect("full");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        // Deleting still asks on Full; `echo` doesn't.
+        wait_approval(&f, "s2").await;
+        assert_eq!(f.service.pending_approvals().len(), 1);
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "s2", ApprovalDecision::Deny)
+        );
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        assert!(result_of(&m, "s1").0.contains("hi"));
+        assert!(tmp.path().join("old.txt").exists());
+    }
+
     // ---- Docker sandbox ---------------------------------------------------------------------
 
     /// Like `fixture`, with the sandbox's tools (Docker as `docker`; `None` searches PATH).
@@ -8042,6 +8561,12 @@ pub(crate) mod tests {
         docker: Option<std::path::PathBuf>,
     ) -> (Fixture, oxide_sandbox::Sandboxes) {
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let fake = FakeProvider::new(scripts);
         let registry = Arc::new(ModelRegistry::with_connector(
@@ -8097,7 +8622,7 @@ pub(crate) mod tests {
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.sandbox.enabled = true;
+        settings.capabilities.sandbox = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -8148,6 +8673,12 @@ pub(crate) mod tests {
         installed: Vec<oxide_core::InstalledBrowser>,
     ) -> (Fixture, oxide_pyenv::BrowserAgents) {
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let fake = FakeProvider::new(scripts);
         let registry = Arc::new(ModelRegistry::with_connector(
@@ -8228,7 +8759,7 @@ pub(crate) mod tests {
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.browser.enabled = true;
+        settings.capabilities.browser = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -8324,7 +8855,7 @@ pub(crate) mod tests {
         );
         // On in Settings, off in this chat ("+" menu): still not offered.
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.browser.enabled = true;
+        settings.capabilities.browser = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         let mut tools = f.store.chat_tools(&f.chat.id).await.expect("tools");
         tools.disabled_builtins.push(BROWSER_SWITCH.into());
@@ -8375,6 +8906,12 @@ pub(crate) mod tests {
         use crate::computer::testing::{FakeComputer, SinkLog};
         let fake = FakeProvider::new(scripts).vision();
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         store
             .set_provider_key(
@@ -8413,7 +8950,7 @@ pub(crate) mod tests {
             .await
             .expect("chat");
         let mut settings = store.app_settings().await.expect("settings");
-        settings.computer.enabled = true;
+        settings.capabilities.computer = oxide_core::CapabilityLevel::On;
         store.save_app_settings(settings).await.expect("saves");
         (
             Fixture {
@@ -8755,7 +9292,11 @@ pub(crate) mod tests {
             )
             .await;
             let mut settings = f.store.app_settings().await.expect("settings");
-            settings.computer.enabled = enabled;
+            settings.capabilities.computer = if enabled {
+                oxide_core::CapabilityLevel::On
+            } else {
+                oxide_core::CapabilityLevel::Off
+            };
             f.store.save_app_settings(settings).await.expect("saves");
             if !vision {
                 // A model that can't see: the same chat on a fresh, blind fake.
@@ -8827,6 +9368,12 @@ pub(crate) mod tests {
     ) {
         let tmp = tempfile::tempdir().expect("tmp");
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let fake = FakeProvider::new(scripts);
         let registry = Arc::new(ModelRegistry::with_connector(
@@ -8847,9 +9394,7 @@ pub(crate) mod tests {
         };
         bridge
             .configure(&oxide_core::ChromeSettings {
-                enabled: true,
                 port,
-                ask: true,
                 close_tabs: true,
                 ..Default::default()
             })
@@ -8922,8 +9467,7 @@ pub(crate) mod tests {
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
-        settings.chrome.ask = true;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -8996,7 +9540,11 @@ pub(crate) mod tests {
             )
             .await;
             let mut settings = f.store.app_settings().await.expect("settings");
-            settings.chrome.enabled = enabled;
+            settings.capabilities.chrome = if enabled {
+                oxide_core::CapabilityLevel::On
+            } else {
+                oxide_core::CapabilityLevel::Off
+            };
             f.store.save_app_settings(settings).await.expect("saves");
             if chat_off {
                 let mut tools = f.store.chat_tools(&f.chat.id).await.expect("tools");
@@ -9093,12 +9641,16 @@ pub(crate) mod tests {
             .add_chat_folder(&f.chat.id, &root)
             .await
             .expect("folder");
-        for t in ["builtin/write_file", "builtin/edit_file"] {
+        // Playing doesn't ask (before Phase 49: Chrome's "ask" setting off; now Allow always).
+        for t in [
+            "builtin/write_file",
+            "builtin/edit_file",
+            "builtin/chrome__play",
+        ] {
             f.store.grant_chat_tool(&f.chat.id, t).await.expect("grant");
         }
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
-        settings.chrome.ask = false;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         settings.models.claim_reviewer = review.map(|_| "lmstudio/fake-model".to_owned());
         f.store.save_app_settings(settings).await.expect("saves");
         let seen: Arc<Mutex<Vec<Value>>> = Arc::default();
@@ -9272,9 +9824,17 @@ pub(crate) mod tests {
             false,
         )
         .await;
+        // Chrome acts without a card (before Phase 49: its "ask" setting off).
+        f.store
+            .set_tool_grant(
+                oxide_store::GrantScope::Chat(&f.chat.id),
+                "*",
+                Some(oxide_core::GrantState::Allowed),
+            )
+            .await
+            .expect("all tools");
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
-        settings.chrome.ask = false;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store
             .save_app_settings(settings.clone())
             .await
@@ -9346,10 +9906,10 @@ pub(crate) mod tests {
         assert!(r.contains("frame 3 at 0.10 s · box.x = 120"), "{r}");
 
         // Chrome goes away: the frames tool stays, the extension's tools go.
-        settings.chrome.enabled = false;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::Off;
         bridge.configure(&settings.chrome).await;
         assert!(bridge.wait_disconnected().await);
-        settings.chrome.enabled = true;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         let setup = f
             .service
@@ -9386,7 +9946,7 @@ pub(crate) mod tests {
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store
             .save_app_settings(settings.clone())
             .await
@@ -9398,7 +9958,7 @@ pub(crate) mod tests {
             .await
             .expect("setup");
         assert!(setup.tool_set.find("chrome__read_page").is_some());
-        settings.chrome.enabled = false;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::Off;
         bridge.configure(&settings.chrome).await;
         assert!(bridge.wait_disconnected().await);
         let out = f
@@ -9437,9 +9997,17 @@ pub(crate) mod tests {
             false,
         )
         .await;
+        // Chrome acts without a card (before Phase 49: its "ask" setting off).
+        f.store
+            .set_tool_grant(
+                oxide_store::GrantScope::Chat(&f.chat.id),
+                "*",
+                Some(oxide_core::GrantState::Allowed),
+            )
+            .await
+            .expect("all tools");
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
-        settings.chrome.ask = false;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         // The extension refuses each one the way the real one does.
         oxide_bridge::testing::fake_extension(&bridge, |_, tool, args| {
@@ -9510,7 +10078,7 @@ pub(crate) mod tests {
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -9555,7 +10123,7 @@ pub(crate) mod tests {
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.chrome.enabled = true;
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store
             .save_app_settings(settings.clone())
             .await
@@ -9566,8 +10134,13 @@ pub(crate) mod tests {
             .expect("starts");
         wait_requests(&f, 1).await;
         // The extension goes away (here: the bridge stops) during the first step.
+        // (Since Phase 49 the bridge always listens: moving it to another port drops the
+        // connection the same way.)
         let mut off = settings.chrome.clone();
-        off.enabled = false;
+        off.port = {
+            let l = std::net::TcpListener::bind(("127.0.0.1", 0)).expect("binds");
+            l.local_addr().expect("addr").port()
+        };
         bridge.configure(&off).await;
         assert!(bridge.wait_disconnected().await);
         f.fake.open_gate();
@@ -9601,7 +10174,11 @@ pub(crate) mod tests {
             )
             .await;
             let mut settings = f.store.app_settings().await.expect("settings");
-            settings.chrome.enabled = enabled;
+            settings.capabilities.chrome = if enabled {
+                oxide_core::CapabilityLevel::On
+            } else {
+                oxide_core::CapabilityLevel::Off
+            };
             f.store.save_app_settings(settings).await.expect("saves");
             f.service
                 .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -9696,8 +10273,7 @@ class Agent:
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.browser.enabled = true;
-        settings.browser.ask = false;
+        settings.capabilities.browser = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -9752,7 +10328,10 @@ class Agent:
         let reqs = f.fake.requests();
         assert!(reqs[0].tools.iter().all(|t| !t.name.starts_with("sandbox")));
         let system = reqs[0].system.clone().unwrap_or_default();
-        assert!(!system.contains("sandbox"), "{system}");
+        assert!(!system.contains("sandbox_exec"), "{system}");
+        // Phase 49: the model is told it's off, and may ask for it.
+        assert!(system.contains("Turned off in this chat:"), "{system}");
+        assert!(reqs[0].tools.iter().any(|t| t.name == "request_capability"));
     }
 
     /// The exit check through the chat service: a project in the sandbox, its test failing,
@@ -9791,7 +10370,7 @@ class Agent:
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.sandbox.enabled = true;
+        settings.capabilities.sandbox = oxide_core::CapabilityLevel::On;
         if let Ok(i) = std::env::var("OXIDE_SANDBOX_IMAGE") {
             settings.sandbox.image = i;
         }
@@ -9862,6 +10441,12 @@ class Agent:
     #[cfg(unix)]
     async fn fixture_python(scripts: Vec<Vec<Step>>, env: oxide_pyenv::PythonEnv) -> Fixture {
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let fake = FakeProvider::new(scripts);
         let registry = Arc::new(ModelRegistry::with_connector(
@@ -10104,7 +10689,7 @@ class Agent:
         )
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.python.enabled = false;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Off;
         f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
@@ -10224,9 +10809,6 @@ class Agent:
             title_step(),
         ])
         .await;
-        let mut settings = f.store.app_settings().await.expect("settings");
-        settings.tools.ask_before_web = true; // doesn't apply to artifacts
-        f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
             .await
@@ -10311,9 +10893,6 @@ class Agent:
             Some(skills.clone()),
         )
         .await;
-        let mut settings = f.store.app_settings().await.expect("settings");
-        settings.tools.ask_before_web = true; // doesn't apply to skills
-        f.store.save_app_settings(settings).await.expect("saves");
         f.service
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
             .await
@@ -10350,6 +10929,7 @@ class Agent:
                 &oxide_core::ChatTools::default(),
                 &oxide_core::AppSettings::default(),
                 ProviderKind::LmStudio,
+                true,
             )
             .await;
         assert!(set.find("load_skill").is_none());
@@ -10408,6 +10988,7 @@ class Agent:
                 &oxide_core::ChatTools::default(),
                 &oxide_core::AppSettings::default(),
                 ProviderKind::LmStudio,
+                true,
             )
             .await;
         assert!(set.always_skills.is_empty());
@@ -10664,6 +11245,7 @@ class Agent:
                 &oxide_core::ChatTools::default(),
                 &oxide_core::AppSettings::default(),
                 ProviderKind::LmStudio,
+                true,
             )
             .await;
         assert!(on.find("save_skill").is_some());
@@ -10676,6 +11258,7 @@ class Agent:
                 },
                 &oxide_core::AppSettings::default(),
                 ProviderKind::LmStudio,
+                true,
             )
             .await;
         assert!(off.find("save_skill").is_none());
@@ -10696,7 +11279,6 @@ class Agent:
         .await;
         let mut settings = f.store.app_settings().await.expect("settings");
         settings.projects.knowledge_budget = 1_000;
-        settings.tools.ask_before_web = true; // doesn't apply to project search
         f.store.save_app_settings(settings).await.expect("saves");
         let mut big = String::new();
         for i in 0..300 {
@@ -11411,6 +11993,12 @@ class Agent:
         .await;
         let tmp = tempfile::tempdir().expect("tmp");
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let fake = FakeProvider::new(vec![
             turn(
@@ -11529,7 +12117,7 @@ class Agent:
     async fn fixture_auto(scripts: Vec<Vec<Step>>, first: &str, dir: &std::path::Path) -> Fixture {
         let f = fixture_fake(FakeProvider::new(scripts), None, None, first).await;
         let mut settings = f.store.app_settings().await.expect("settings");
-        settings.shell.enabled = true;
+        settings.capabilities.shell = oxide_core::CapabilityLevel::Limited;
         f.store.save_app_settings(settings).await.expect("saves");
         let root = crate::tools::files::resolve_grant(&dir.to_string_lossy()).expect("grant");
         f.store
@@ -11729,12 +12317,12 @@ class Agent:
             .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
             .await
             .expect("starts");
-        // The first write is stopped; while its card waits, the user allows the connector
-        // everywhere from Tool Checks.
+        // The first write is stopped; while its card waits, the user allows the connector for
+        // the chat from Tool Checks.
         wait_approval(&f, "w1").await;
         f.service
             .set_tool_grant(
-                oxide_store::GrantScope::Everywhere,
+                oxide_store::GrantScope::Chat(&f.chat.id),
                 "fs/*",
                 Some(oxide_core::GrantState::Allowed),
             )
@@ -11764,7 +12352,7 @@ class Agent:
         assert_eq!(row.status, oxide_core::ToolCheckStatus::Allowed);
         let resolved = row.grant.resolved.expect("resolved");
         assert!(resolved.connector);
-        assert_eq!(resolved.level, oxide_core::GrantLevel::Everywhere);
+        assert_eq!(resolved.level, oxide_core::GrantLevel::Chat);
     }
 
     #[tokio::test]
@@ -11881,7 +12469,7 @@ class Agent:
         let err = f
             .service
             .set_tool_grant(
-                oxide_store::GrantScope::Everywhere,
+                oxide_store::GrantScope::Chat(&outside.id),
                 "builtin/run_python",
                 Some(oxide_core::GrantState::Allowed),
             )
@@ -12081,6 +12669,11 @@ class Agent:
 
     #[tokio::test]
     async fn the_mode_is_kept_per_chat_with_a_default_from_settings() {
+        // A fresh install starts chats in Auto (Phase 49).
+        assert_eq!(
+            AppSettings::default().tools.default_mode,
+            PermissionMode::Auto
+        );
         let f = fixture(vec![]).await;
         assert_eq!(
             f.service.permission_mode(&f.chat.id).await.expect("mode"),
@@ -12194,6 +12787,12 @@ class Agent:
         let dir = tempfile::tempdir().expect("tmp");
         let fake = FakeProvider::new(scripts);
         let store = Store::open_in_memory().await.expect("store");
+        // The tests were written for the defaults of before Phase 49: Manual, and Python on.
+        // Tests of the new defaults set them themselves.
+        let mut settings = store.app_settings().await.expect("settings");
+        settings.tools.default_mode = PermissionMode::Manual;
+        settings.capabilities.python = oxide_core::CapabilityLevel::Limited;
+        store.save_app_settings(settings).await.expect("saves");
         let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
         let registry = Arc::new(ModelRegistry::with_connector(
             store.clone(),

@@ -28,6 +28,7 @@ export const EMPTY_TOOLS: Required<ChatTools> = {
   disabledServers: [],
   disabledTools: [],
   disabledBuiltins: [],
+  capabilities: [],
 };
 
 export const useMcpUi = create<McpUiState>((set) => ({

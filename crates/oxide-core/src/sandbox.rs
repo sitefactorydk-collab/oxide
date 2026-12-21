@@ -66,8 +66,6 @@ pub enum SandboxStorage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct SandboxSettings {
-    /// Models get the sandbox's tools (when Docker runs).
-    pub enabled: bool,
     /// The image commands run in.
     pub image: String,
     /// The filesystem MCP server's image.
@@ -84,15 +82,11 @@ pub struct SandboxSettings {
     pub idle_minutes: u32,
     /// Time limit of one command, in seconds.
     pub timeout_secs: u32,
-    /// Commands and file changes inside the sandbox ask first (like connector tools).
-    /// Copies in and out of the sandbox always ask.
-    pub ask: bool,
 }
 
 impl Default for SandboxSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             image: DEFAULT_SANDBOX_IMAGE.into(),
             files_image: DEFAULT_FILES_IMAGE.into(),
             cpus: DEFAULT_SANDBOX_CPUS,
@@ -102,7 +96,6 @@ impl Default for SandboxSettings {
             folder: String::new(),
             idle_minutes: DEFAULT_SANDBOX_IDLE_MINUTES,
             timeout_secs: DEFAULT_SANDBOX_TIMEOUT_SECS,
-            ask: true,
         }
     }
 }
@@ -347,9 +340,7 @@ mod tests {
     #[test]
     fn settings_default_off_without_network_and_are_clamped() {
         let s = SandboxSettings::default();
-        assert!(!s.enabled);
         assert!(!s.network, "the network is off by default");
-        assert!(s.ask);
         assert_eq!(s.image, DEFAULT_SANDBOX_IMAGE);
         let s = SandboxSettings {
             image: "  bad image!  ".into(),
@@ -413,7 +404,6 @@ mod tests {
         let a = SandboxSettings::default();
         let mut b = a.clone();
         b.timeout_secs = 5;
-        b.ask = false;
         assert_eq!(a.container_key(), b.container_key());
         b.network = true;
         assert_ne!(a.container_key(), b.container_key());

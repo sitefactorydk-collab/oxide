@@ -49,9 +49,7 @@ async fn fixture() -> Fixture {
     let port = free_port().await;
     bridge
         .configure(&ChromeSettings {
-            enabled: true,
             port,
-            ask: true,
             close_tabs: true,
             ..Default::default()
         })
@@ -483,9 +481,7 @@ async fn release_stop_and_errors_reach_both_sides() {
         if off_in_settings {
             f.bridge
                 .configure(&ChromeSettings {
-                    enabled: true,
                     port: f.bridge.port().expect("listening"),
-                    ask: true,
                     close_tabs: false,
                     ..Default::default()
                 })
@@ -544,9 +540,7 @@ async fn settings_start_move_and_stop_the_listener() {
     let port2 = free_port().await;
     f.bridge
         .configure(&ChromeSettings {
-            enabled: true,
             port: port2,
-            ask: true,
             close_tabs: true,
             ..Default::default()
         })
@@ -554,26 +548,22 @@ async fn settings_start_move_and_stop_the_listener() {
     assert_eq!(f.bridge.port(), Some(port2));
     assert_eq!(c.recv().await, Err(close::GOING_AWAY));
     assert!(TestClient::connect(port2, Some(TEST_ORIGIN)).await.is_ok());
-    // Off.
+    // The same port again: still listening (Phase 49: there's no off any more).
     f.bridge
         .configure(&ChromeSettings {
-            enabled: false,
             port: port2,
-            ask: true,
             close_tabs: true,
             ..Default::default()
         })
         .await;
-    assert_eq!(f.bridge.port(), None);
-    assert!(!f.bridge.status().listening);
+    assert_eq!(f.bridge.port(), Some(port2));
+    assert!(f.bridge.status().listening);
     // A port that is taken.
     let taken = TcpListener::bind(("127.0.0.1", 0)).await.expect("binds");
     let port3 = taken.local_addr().expect("addr").port();
     f.bridge
         .configure(&ChromeSettings {
-            enabled: true,
             port: port3,
-            ask: true,
             close_tabs: true,
             ..Default::default()
         })

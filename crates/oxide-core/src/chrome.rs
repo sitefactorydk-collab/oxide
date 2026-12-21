@@ -94,13 +94,8 @@ pub fn chrome_tool_reads_only(tool: &str) -> bool {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ChromeSettings {
-    /// Listen for the extension and give models its tools while a paired Chrome is connected.
-    pub enabled: bool,
     /// Port on 127.0.0.1.
     pub port: u16,
-    /// Acting in Chrome (opening, clicking, typing, closing tabs) asks first. Off by default:
-    /// pairing is the permission (the extension can still ask per site, from its popup).
-    pub ask: bool,
     /// When a reply ends, the tabs Oxide opened for the chat close (the user's own tabs never
     /// do). Not after Stop, so the user can see where the model was. On by default.
     pub close_tabs: bool,
@@ -137,9 +132,7 @@ pub const PLAYTEST_VIEWPORT_HEIGHT: (u32, u32) = (240, 2160);
 impl Default for ChromeSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             port: DEFAULT_CHROME_PORT,
-            ask: false,
             close_tabs: true,
             playtest_viewport: PlaytestViewport::default(),
         }
@@ -228,7 +221,7 @@ mod tests {
     #[test]
     fn settings_default_off_and_are_normalized() {
         let s = ChromeSettings::default();
-        assert!(!s.enabled && !s.ask);
+        assert!(s.close_tabs);
         assert_eq!(s.port, DEFAULT_CHROME_PORT);
         let s = ChromeSettings {
             port: 80,
@@ -237,7 +230,7 @@ mod tests {
         .normalized();
         assert_eq!(s.port, DEFAULT_CHROME_PORT);
         let back: ChromeSettings = serde_json::from_value(json!({"enabled": true})).expect("json");
-        assert!(back.enabled && !back.ask && back.port == DEFAULT_CHROME_PORT);
+        assert_eq!(back.port, DEFAULT_CHROME_PORT);
         // Phase 47: the playtest viewport is off, 1280×800, and kept within its sizes.
         assert_eq!(back.playtest_viewport, PlaytestViewport::default());
         assert!(!back.playtest_viewport.enabled);

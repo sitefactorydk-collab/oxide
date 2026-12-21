@@ -159,6 +159,8 @@
     "allow-tool-checks",
     "allow-tool-grant-state",
     "allow-set-tool-grant",
+    "allow-capabilities",
+    "allow-set-capability",
     "allow-list-tool-grants",
     "allow-set-client-clock",
     "allow-web-search-keys",

@@ -362,20 +362,16 @@ impl Bridge {
         lock(&self.inner.state).extension_dir = dir;
     }
 
-    /// Applies Settings → Capabilities → Chrome: starts, moves or stops the listener.
+    /// Applies Settings → Capabilities → Chrome: starts or moves the listener. Since Phase 49
+    /// it always listens on 127.0.0.1 (whether a chat gets Chrome's tools is its Chrome
+    /// capability; pairing is what lets a browser in).
     pub async fn configure(&self, settings: &ChromeSettings) {
         let settings = settings.clone().normalized();
         let (old, start) = {
             let mut st = lock(&self.inner.state);
             st.settings = settings.clone();
             let same = st.listening.as_ref().map(|l| l.port) == Some(settings.port);
-            if !settings.enabled {
-                st.error = None;
-                st.sessions.clear();
-                st.stopped.clear();
-                st.pairing = None;
-                (st.listening.take(), false)
-            } else if same {
+            if same {
                 (None, false)
             } else {
                 (st.listening.take(), true)
@@ -616,7 +612,7 @@ impl Inner {
         let st = lock(&self.state);
         let active = st.conns.last();
         ChromeStatus {
-            enabled: st.settings.enabled,
+            enabled: true,
             listening: st.listening.is_some(),
             port: st.settings.port,
             error: st.error.clone(),

@@ -252,6 +252,7 @@ describe("composer + menu", () => {
         disabledServers: ["docs"],
         disabledTools: [],
         disabledBuiltins: [],
+        capabilities: [],
       }),
     );
   });

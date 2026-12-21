@@ -218,6 +218,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             tools::tool_grant_state,
             tools::set_tool_grant,
             tools::list_tool_grants,
+            tools::capabilities,
+            tools::set_capability,
             tools::set_client_clock,
             tools::web_search_keys,
             tools::set_web_search_key,
@@ -581,10 +583,9 @@ pub fn run() -> anyhow::Result<()> {
 
             let handle = app.handle().clone();
             desktop::apply_settings(&handle, &settings.desktop);
-            desktop::apply_computer(
-                &handle,
-                settings.computer.enabled && oxide_computer::Desktop::supported(),
-            );
+            // Computer use can be on for any chat or project (Phase 49): the panic shortcut
+            // is there whenever it can run.
+            desktop::apply_computer(&handle, oxide_computer::Desktop::supported());
             desktop::tray::build(&handle)?;
             desktop::quick::create(&handle)?;
             if oxide_computer::Desktop::supported() {

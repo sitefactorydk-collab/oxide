@@ -296,7 +296,7 @@ fn built_in_tools_follow_their_settings() {
     assert!(!ws.can_toggle);
 
     // Chrome: not paired → set up; paired → waiting; connected → ready; port taken → failed.
-    f.settings.chrome.enabled = true;
+    f.settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
     assert_eq!(
         find(&f.build(), "builtIn:chrome").status,
         PluginStatus::NeedsSetup
@@ -322,7 +322,7 @@ fn built_in_tools_follow_their_settings() {
         PluginStatus::Failed
     );
 
-    f.settings.computer.enabled = true;
+    f.settings.capabilities.computer = oxide_core::CapabilityLevel::On;
     f.computer_supported = false;
     assert_eq!(
         find(&f.build(), "builtIn:computer").status,
@@ -385,9 +385,10 @@ fn set_enabled_reaches_each_kind() {
     set_built_in(&mut s, BuiltIn::Chrome, true).expect("chrome");
     set_built_in(&mut s, BuiltIn::Browser, true).expect("browser");
     set_built_in(&mut s, BuiltIn::Computer, true).expect("computer");
-    assert!(s.chrome.enabled && s.browser.enabled && s.computer.enabled);
+    let c = &s.capabilities;
+    assert!(c.chrome.is_on() && c.browser.is_on() && c.computer.is_on());
     set_built_in(&mut s, BuiltIn::Browser, false).expect("browser off");
-    assert!(!s.browser.enabled && s.chrome.enabled);
+    assert!(!s.capabilities.browser.is_on() && s.capabilities.chrome.is_on());
     // Web search is set up in Settings, and nothing changes.
     let before = s.clone();
     assert!(set_built_in(&mut s, BuiltIn::WebSearch, false).is_err());

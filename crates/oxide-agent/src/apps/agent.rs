@@ -407,7 +407,7 @@ impl AppRuntime {
                 }
                 AgentTool::WebFetch => entries.push(crate::tools::builtin_entry(Builtin::WebFetch)),
                 AgentTool::Browser => match self.tools().browser() {
-                    Some(b) if settings.browser.enabled => {
+                    Some(b) => {
                         b.configure(&settings.browser);
                         entries.extend(crate::tools::browser::browser_entries());
                         let m = settings
@@ -417,22 +417,17 @@ impl AppRuntime {
                             .unwrap_or_else(|| model_id.clone());
                         llm = self.browser_llm(&m).await;
                     }
-                    _ => unavailable.push(
-                        "the browser agent (switched off in Settings → Capabilities → Browser)",
-                    ),
+                    None => unavailable.push("the browser agent (not in this build)"),
                 },
                 AgentTool::Chrome => {
-                    if settings.chrome.enabled
-                        && self
-                            .tools()
-                            .chrome()
-                            .is_some_and(oxide_bridge::Bridge::connected)
+                    if self
+                        .tools()
+                        .chrome()
+                        .is_some_and(oxide_bridge::Bridge::connected)
                     {
                         entries.extend(crate::tools::chrome::chrome_entries());
                     } else {
-                        unavailable.push(
-                            "Chrome (off in Settings → Capabilities → Chrome, or no paired Chrome is connected)",
-                        );
+                        unavailable.push("Chrome (no paired Chrome is connected)");
                     }
                 }
             }

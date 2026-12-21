@@ -107,18 +107,23 @@ describe("Settings → Advanced", () => {
 });
 
 describe("Settings → Permissions → Python", () => {
-  it("switches the tool off and saves the time limit", async () => {
+  it("is off for new chats by default and saves the time limit under Advanced", async () => {
     renderApp("/settings/permissions");
-    const timeout = await screen.findByRole("spinbutton", { name: /Time limit per script/ });
+    const python = await screen.findByRole("radiogroup", { name: "Python for new chats" });
+    expect(within(python).getByRole("radio", { name: "Off" })).toHaveAttribute(
+      "aria-checked",
+      "true",
+    );
+    // Full is never a default (Phase 49).
+    expect(within(python).queryByRole("radio", { name: "Full" })).not.toBeInTheDocument();
+    fireEvent.click(within(python).getByRole("radio", { name: "Limited" }));
+    await waitFor(() => expect(fakeState().settings.capabilities.python).toBe("limited"));
+
+    fireEvent.click(screen.getByRole("button", { name: "Show" }));
+    const timeout = await screen.findByRole("spinbutton", { name: /Time limit per Python script/ });
     fireEvent.change(timeout, { target: { value: "9999" } });
     fireEvent.blur(timeout);
     await waitFor(() => expect(fakeState().settings.python.timeoutSecs).toBe(3600));
-
-    fireEvent.click(screen.getByRole("switch", { name: "Let models run Python code" }));
-    await waitFor(() => expect(fakeState().settings.python.enabled).toBe(false));
-    expect(
-      screen.queryByRole("spinbutton", { name: /Time limit per script/ }),
-    ).not.toBeInTheDocument();
   });
 });
 
@@ -163,7 +168,7 @@ describe("run_python in a reply", () => {
     const card = await screen.findByRole("group", { name: "Approve Run Python" });
     expect(within(card).getByLabelText("Code")).toHaveTextContent("print(pd.__version__)");
     expect(card).toHaveTextContent("not in a sandbox");
-    fireEvent.click(within(card).getByRole("button", { name: "Allow always for this chat" }));
+    fireEvent.click(within(card).getByRole("button", { name: "Allow for this chat" }));
     await waitFor(() => expect(fakeState().answers.at(-1)?.decision).toBe("allowChat"));
 
     // The first run installs Python: the badge says so while the environment is installing.

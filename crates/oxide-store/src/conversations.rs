@@ -133,8 +133,10 @@ impl Store {
             crate::workspace::insert_folder(&mut tx, &convo.id, folder).await?;
         }
         if let Some(tools) = &input.tools {
+            let mut tools = tools.clone();
+            oxide_core::normalize_chat_tools(&mut tools);
             let json =
-                serde_json::to_string(tools).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+                serde_json::to_string(&tools).map_err(|e| StoreError::Corrupt(e.to_string()))?;
             sqlx::query("INSERT INTO chat_tools (conversation_id, settings) VALUES (?, ?)")
                 .bind(&convo.id)
                 .bind(json)

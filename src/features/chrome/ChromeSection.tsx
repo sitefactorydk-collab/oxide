@@ -20,6 +20,7 @@ import {
   useOpenExtensionFolder,
   useStartPairing,
 } from "./queries";
+import { CapabilityNote } from "@/features/permissions/CapabilityNote";
 
 /** Settings → Capabilities → Chrome: the extension, pairing, and how models may use the user's Chrome. */
 export function ChromeSection() {
@@ -40,13 +41,7 @@ export function ChromeSection() {
         <SettingBlock>
           <ConnectionCard status={status} settings={chrome} />
         </SettingBlock>
-        <Toggle
-          label="Let models use Chrome"
-          hint="Chats get the Chrome tools while a paired Chrome is connected."
-          more="Oxide listens for its extension on this computer only (127.0.0.1). Switch it off per chat in the + menu."
-          checked={chrome.enabled}
-          onChange={(enabled) => set({ enabled })}
-        />
+        <CapabilityNote capability="chrome" />
       </SettingsGroup>
       <Install status={status} />
       <Paired status={status} />
@@ -59,15 +54,6 @@ export function ChromeSection() {
           min={1024}
           max={65535}
           onChange={(port) => set({ port })}
-        />
-      </SettingsGroup>
-      <SettingsGroup title="Approvals">
-        <Toggle
-          label="Ask before opening pages, clicking and typing in Chrome"
-          hint="Off: a paired Chrome is all the permission Oxide needs."
-          more="On: each action asks, with Allow always for this chat (reading, finding, scrolling and screenshots never ask). The extension's popup has its own switch to ask once per site, and a list of sites never to use."
-          checked={chrome.ask}
-          onChange={(ask) => set({ ask })}
         />
       </SettingsGroup>
       <SettingsGroup title="Tabs">
@@ -139,25 +125,23 @@ function ConnectionCard({
   settings: ChromeSettings;
 }) {
   if (!status) return <p className="text-base text-fg-muted">Checking Chrome…</p>;
-  const failed = settings.enabled && status.error !== null;
-  const title = !settings.enabled
-    ? "Off"
-    : failed
-      ? "Oxide can't listen for Chrome"
-      : status.connected
-        ? `Connected: ${status.connected}`
-        : status.paired.length > 0
-          ? "Waiting for Chrome"
-          : "Not paired yet";
-  const hint = !settings.enabled
-    ? "Switch on “Let models use Chrome” to pair the extension."
-    : failed
-      ? status.error
-      : status.connected
-        ? `Chats can use Chrome now${status.sessions.length > 0 ? ` (${status.sessions.length} working in it)` : ""}.`
-        : status.paired.length > 0
-          ? "Open Chrome with the Oxide extension: it connects by itself within half a minute."
-          : "Install the extension (below), then pair it.";
+  // Since Phase 49 Oxide always listens for the extension (whether a chat gets Chrome's tools
+  // is its Chrome permission).
+  const failed = status.error !== null;
+  const title = failed
+    ? "Oxide can't listen for Chrome"
+    : status.connected
+      ? `Connected: ${status.connected}`
+      : status.paired.length > 0
+        ? "Waiting for Chrome"
+        : "Not paired yet";
+  const hint = failed
+    ? status.error
+    : status.connected
+      ? `Chats that may use Chrome can use it now${status.sessions.length > 0 ? ` (${status.sessions.length} working in it)` : ""}.`
+      : status.paired.length > 0
+        ? "Open Chrome with the Oxide extension: it connects by itself within half a minute."
+        : `Install the extension (below), then pair it. Listening on port ${settings.port}.`;
   return (
     <section
       aria-label="Chrome connection"
@@ -171,13 +155,13 @@ function ConnectionCard({
           <X className="size-4 text-danger" />
         ) : status.connected ? (
           <Check className="size-4 text-success" />
-        ) : settings.enabled ? (
+        ) : (
           <Plug className="size-4 text-fg-subtle" />
-        ) : null}
+        )}
         {title}
       </div>
       <p className="text-sm text-fg-muted">{hint}</p>
-      {settings.enabled && status.listening && (
+      {status.listening && (
         <dl className="grid grid-cols-[auto_1fr] gap-x-3 gap-y-1 text-sm">
           <dt className="text-fg-subtle">Listening on</dt>
           <dd className="font-mono text-fg">127.0.0.1:{status.port}</dd>
@@ -189,7 +173,7 @@ function ConnectionCard({
           )}
         </dl>
       )}
-      {settings.enabled && status.listening && <Pairing pairing={status.pairing} />}
+      {status.listening && <Pairing pairing={status.pairing} />}
     </section>
   );
 }

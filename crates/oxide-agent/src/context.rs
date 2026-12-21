@@ -247,6 +247,8 @@ pub struct PromptContext<'a> {
     pub scheduled_task: Option<&'a str>,
     /// The user can add notes while the reply runs (Phase 30).
     pub user_notes: bool,
+    /// What is turned off in the chat (Phase 49), as one line for the model.
+    pub capabilities_off: Option<String>,
 }
 
 /// What models are told about computer use.
@@ -691,6 +693,10 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              thinking is not kept between steps, and results may be gone later. Never fill gaps \
              from memory; look things up again instead.",
         );
+    }
+    if let Some(line) = &ctx.capabilities_off {
+        s.push_str("\n\n");
+        s.push_str(line);
     }
     if ctx.user_notes {
         s.push_str(&format!(

@@ -229,10 +229,11 @@ pub const MAX_MAX_STEPS: u32 = 5000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ToolSettings {
-    /// Run MCP tools that say they only read (`readOnlyHint`) without asking.
+    /// Run MCP tools that say they only read (`readOnlyHint`) without asking (Plugins).
     pub auto_allow_read_only: bool,
-    /// Ask before Oxide's own web search and web fetch run.
-    pub ask_before_web: bool,
+    /// Connectors whose tools run without asking in every chat (Plugins → Runs without
+    /// asking; Phase 49, in place of "allowed everywhere").
+    pub trusted_connectors: Vec<String>,
     /// Most model → tools → model rounds in one reply.
     pub max_steps: u32,
     /// The permission mode new chats start in (Phase 23).
@@ -247,9 +248,9 @@ impl Default for ToolSettings {
     fn default() -> Self {
         Self {
             auto_allow_read_only: false,
-            ask_before_web: false,
+            trusted_connectors: Vec::new(),
             max_steps: DEFAULT_MAX_STEPS,
-            default_mode: crate::PermissionMode::Manual,
+            default_mode: crate::PermissionMode::Auto,
             safety_model: None,
             always_ask: Vec::new(),
         }
@@ -359,12 +360,11 @@ pub const DEFAULT_SHELL_TIMEOUT_SECS: u32 = 120;
 /// Longest time limit Settings accepts for one shell command, in seconds.
 pub const MAX_SHELL_TIMEOUT_SECS: u32 = 3_600;
 
-/// The shell tool (Settings → Permissions). Off by default.
+/// The shell tool (Settings → Permissions → Advanced). Whether a chat has it is its Shell
+/// capability (Phase 49).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ShellSettings {
-    /// Models may run commands in a chat's granted folders (`run_command`).
-    pub enabled: bool,
     /// Commands that run without asking: a command whose start matches an entry word by
     /// word (`git status` allows `git status -s`, not `git push`). Everything else asks.
     pub allowlist: Vec<String>,
@@ -375,7 +375,6 @@ pub struct ShellSettings {
 impl Default for ShellSettings {
     fn default() -> Self {
         Self {
-            enabled: false,
             allowlist: Vec::new(),
             timeout_secs: DEFAULT_SHELL_TIMEOUT_SECS,
         }
@@ -387,6 +386,8 @@ impl Default for ShellSettings {
 pub struct AppSettings {
     pub profile: ProfileSettings,
     pub appearance: AppearanceSettings,
+    /// What new chats may use (Settings → Permissions; Phase 49).
+    pub capabilities: crate::capability::CapabilityDefaults,
     pub models: ModelSettings,
     pub tools: ToolSettings,
     pub web_search: WebSearchSettings,
@@ -476,6 +477,16 @@ impl AppSettings {
         }
         always.truncate(crate::MAX_ALWAYS_ASK);
         self.tools.always_ask = always;
+        let mut trusted: Vec<String> = Vec::new();
+        for c in &self.tools.trusted_connectors {
+            let c: String = c.trim().chars().take(200).collect();
+            if !c.is_empty() && !c.contains('/') && !trusted.contains(&c) {
+                trusted.push(c);
+            }
+        }
+        trusted.truncate(500);
+        self.tools.trusted_connectors = trusted;
+        self.capabilities = self.capabilities.normalized();
         self.web_search.max_results = self.web_search.max_results.clamp(1, 10);
         self.projects.knowledge_budget = self
             .projects
@@ -533,9 +544,8 @@ mod tests {
     }
 
     #[test]
-    fn python_settings_default_on_and_are_clamped() {
+    fn python_settings_are_clamped() {
         let mut s = AppSettings::default();
-        assert!(s.python.enabled);
         assert_eq!(s.python.timeout_secs, 120);
         s.python.timeout_secs = 0;
         assert_eq!(s.clone().normalized().python.timeout_secs, 1);
@@ -546,7 +556,7 @@ mod tests {
     #[test]
     fn sandbox_settings_default_off_and_are_normalized() {
         let s: AppSettings = serde_json::from_str("{}").expect("parses");
-        assert!(!s.sandbox.enabled);
+        assert!(!s.capabilities.sandbox.is_on());
         let mut s = AppSettings::default();
         s.sandbox.cpus = 0;
         assert_eq!(s.normalized().sandbox.cpus, 1);
@@ -555,7 +565,9 @@ mod tests {
     #[test]
     fn shell_settings_are_cleaned() {
         let mut s = AppSettings::default();
-        assert!(!s.shell.enabled);
+        assert!(!s.capabilities.shell.is_on());
+        assert!(!s.capabilities.python.is_on());
+        assert_eq!(s.tools.default_mode, crate::PermissionMode::Auto);
         s.shell.timeout_secs = 0;
         s.shell.allowlist = vec!["  git   status ".into(), "".into(), "git status".into()];
         let s = s.normalized();

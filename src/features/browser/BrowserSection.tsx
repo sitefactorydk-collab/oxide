@@ -20,6 +20,7 @@ import {
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useBrowserSetup, useBrowserStatus, useRemoveChromium } from "./queries";
+import { CapabilityNote } from "@/features/permissions/CapabilityNote";
 
 /** Settings → Capabilities → Browser: what is installed, which browser chats use, and how they may use it. */
 export function BrowserSection() {
@@ -39,13 +40,7 @@ export function BrowserSection() {
         <SettingBlock>
           <SetupCard status={status} settings={browser} />
         </SettingBlock>
-        <Toggle
-          label="Let models use a browser"
-          hint="Adds the browser's tools to chats (switch it off per chat in the + menu)."
-          more="The first use installs the browser packages, and Chromium if needed."
-          checked={browser.enabled}
-          onChange={(enabled) => set({ enabled })}
-        />
+        <CapabilityNote capability="browser" />
         <Toggle
           label="Show the browser window"
           hint="Off: the browser runs out of sight and the chat shows screenshots."
@@ -80,15 +75,6 @@ export function BrowserSection() {
           min={1}
           max={1440}
           onChange={(idleMinutes) => set({ idleMinutes })}
-        />
-      </SettingsGroup>
-      <SettingsGroup title="Approvals">
-        <Toggle
-          label="Ask before opening pages, clicking, typing and browsing tasks"
-          hint="Each one asks, with Allow always for this chat."
-          more="Reading the page and screenshots never ask. Models are told never to type passwords or payment details, and not to buy, post or send anything you didn't ask for."
-          checked={browser.ask}
-          onChange={(ask) => set({ ask })}
         />
       </SettingsGroup>
     </>

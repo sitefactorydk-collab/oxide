@@ -1,12 +1,7 @@
 import { useQueries } from "@tanstack/react-query";
 import {
-  Box,
-  Compass,
-  MonitorSmartphone,
-  PanelTop,
   FileText,
   FolderPlus,
-  Globe,
   MessageSquareText,
   Paperclip,
   Plug,
@@ -52,7 +47,8 @@ import { unwrap } from "@/lib/api";
 
 /**
  * Composer "+" menu: attach files; share a folder; switch connectors and single tools on or off for this
- * chat; attach an MCP prompt or resource as context; web search (and web fetch) on or off.
+ * chat; attach an MCP prompt or resource as context. What the AI may use (web, the browser,
+ * Chrome, the computer, the sandbox, commands, Python) is in the permissions menu (Phase 49).
  */
 export function PlusMenu({
   onPickFiles,
@@ -60,7 +56,6 @@ export function PlusMenu({
   limits,
   conversationId,
   onAttach,
-  modelSeesImages = true,
 }: {
   onPickFiles: () => void;
   /** Shares a folder with the chat (its file tools work there). */
@@ -70,22 +65,16 @@ export function PlusMenu({
   conversationId?: string;
   /** Adds attachments the backend prepares (prompts, resources). */
   onAttach: (name: string, run: () => Promise<Attachment[]>) => void;
-  /** The chat's model sees images (computer use needs that). */
-  modelSeesImages?: boolean;
 }) {
   const openSettings = useOpenSettings();
   const [promptToFill, setPromptToFill] = useState<McpPrompt | null>(null);
   const { data: servers } = useMcpServers();
   const switches = useToolSwitches(conversationId);
   const settings = useSettings().data ?? DEFAULT_SETTINGS;
-  const sandboxEnabled = settings.sandbox.enabled;
-  const browserEnabled = settings.browser.enabled;
   const g = settings.generation;
   const generationReady = (["image", "video", "music"] as const).some(
     (k) => g[k].model !== "" && (g[k].providerId !== null || g[k].baseUrl !== ""),
   );
-  const chromeEnabled = settings.chrome.enabled;
-  const computerEnabled = settings.computer.enabled;
   const running = servers.filter((s) => s.status === "running");
   const lists = useQueries({
     queries: running.map((s) => ({
@@ -184,14 +173,6 @@ export function PlusMenu({
           )}
           <MenuSeparator />
           <MenuCheckboxItem
-            checked={switches.webOn}
-            onCheckedChange={(v) => switches.toggleWeb(v === true)}
-            onSelect={(e) => e.preventDefault()}
-          >
-            <Globe />
-            Web search
-          </MenuCheckboxItem>
-          <MenuCheckboxItem
             checked={switches.artifactsOn}
             onCheckedChange={(v) => switches.toggleArtifacts(v === true)}
             onSelect={(e) => e.preventDefault()}
@@ -238,53 +219,6 @@ export function PlusMenu({
                   Images, video and music from Settings → Models → Media generation; each asks you
                   first
                 </span>
-              </span>
-            </MenuCheckboxItem>
-          )}
-          {sandboxEnabled && (
-            <MenuCheckboxItem
-              checked={switches.sandboxOn}
-              onCheckedChange={(v) => switches.toggleSandbox(v === true)}
-              onSelect={(e) => e.preventDefault()}
-            >
-              <Box />
-              Sandbox
-            </MenuCheckboxItem>
-          )}
-          {browserEnabled && (
-            <MenuCheckboxItem
-              checked={switches.browserOn}
-              onCheckedChange={(v) => switches.toggleBrowser(v === true)}
-              onSelect={(e) => e.preventDefault()}
-            >
-              <Compass />
-              Browser
-            </MenuCheckboxItem>
-          )}
-          {chromeEnabled && (
-            <MenuCheckboxItem
-              checked={switches.chromeOn}
-              onCheckedChange={(v) => switches.toggleChrome(v === true)}
-              onSelect={(e) => e.preventDefault()}
-            >
-              <PanelTop />
-              Chrome
-            </MenuCheckboxItem>
-          )}
-          {computerEnabled && (
-            <MenuCheckboxItem
-              checked={switches.computerOn}
-              onCheckedChange={(v) => switches.toggleComputer(v === true)}
-              onSelect={(e) => e.preventDefault()}
-            >
-              <MonitorSmartphone />
-              <span className="flex min-w-0 flex-col">
-                Use the computer
-                {!modelSeesImages && (
-                  <span className="text-xs text-fg-subtle">
-                    This model can&apos;t see images. Mark it in Settings → Models if it can.
-                  </span>
-                )}
               </span>
             </MenuCheckboxItem>
           )}

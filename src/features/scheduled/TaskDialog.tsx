@@ -1,12 +1,18 @@
 import { FolderPlus, X } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
-import type { ChatTools, ScheduledTask, TaskInput } from "@/bindings";
+import type { Capability, CapabilityLevel, ChatTools, ScheduledTask, TaskInput } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { isUsable, modelNameFromId } from "@/features/models/models";
 import { useModels, useNewChatModel } from "@/features/models/queries";
 import { useProjects } from "@/features/projects/queries";
-import { useSettings } from "@/features/settings/queries";
+import {
+  CAPABILITIES,
+  CAPABILITY_LABELS,
+  LEVEL_LABELS,
+  levelsFor,
+} from "@/features/permissions/capabilities";
+import { DEFAULT_SETTINGS, useSettings } from "@/features/settings/queries";
 import { pickFolder } from "@/features/workspace/queries";
 import { errorMessage } from "@/lib/api";
 import { useDebounced } from "@/lib/useDebounced";
@@ -22,22 +28,9 @@ import {
 } from "./schedule";
 
 /** Built-in tool switches a task can turn off, as in the composer's "+" menu. */
-const TOOL_SWITCHES: Array<{
-  label: string;
-  builtins: string[];
-  setting?: "browser" | "chrome" | "sandbox" | "computer";
-}> = [
-  { label: "Web search and fetch", builtins: ["web_search", "web_fetch"] },
+const TOOL_SWITCHES: Array<{ label: string; builtins: string[] }> = [
   { label: "Files in the shared folders", builtins: ["files"] },
   { label: "Artifacts", builtins: ["artifact"] },
-  { label: "Browser", builtins: ["browser"], setting: "browser" },
-  { label: "Chrome", builtins: ["chrome"], setting: "chrome" },
-  { label: "Sandbox", builtins: ["sandbox"], setting: "sandbox" },
-  {
-    label: "Use the computer (always waits for your approval)",
-    builtins: ["computer"],
-    setting: "computer",
-  },
   { label: "Save skills (always waits for your approval)", builtins: ["save_skill"] },
   {
     label: "Report bugs to GitHub (always waits for your approval)",
@@ -131,6 +124,7 @@ function TaskForm({
       disabledServers: [],
       disabledTools: [],
       disabledBuiltins: ["save_skill", "report_issue"],
+      capabilities: [],
     },
   );
   const [thinking, setThinking] = useState(task?.thinking ?? false);
@@ -155,6 +149,15 @@ function TaskForm({
       disabledBuiltins: on
         ? t.disabledBuiltins.filter((b) => !names.includes(b))
         : [...new Set([...t.disabledBuiltins, ...names])],
+    }));
+
+  const setCapability = (capability: Capability, level: CapabilityLevel | null) =>
+    setTools((t) => ({
+      ...t,
+      capabilities: [
+        ...(t.capabilities ?? []).filter((x) => x.capability !== capability),
+        ...(level === null ? [] : [{ capability, level }]),
+      ],
     }));
 
   const submit = () => {
@@ -394,7 +397,7 @@ function TaskForm({
 
         <fieldset className="flex flex-col gap-1.5">
           <legend className="mb-1.5 text-sm font-medium text-fg-muted">Tools</legend>
-          {TOOL_SWITCHES.filter((t) => !t.setting || settings?.[t.setting].enabled).map((t) => (
+          {TOOL_SWITCHES.map((t) => (
             <label key={t.label} className="flex items-center gap-2 text-base text-fg">
               <input
                 type="checkbox"
@@ -412,6 +415,36 @@ function TaskForm({
             />
             Extended thinking (models that support it)
           </label>
+        </fieldset>
+
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="mb-1.5 text-sm font-medium text-fg-muted">Allowed in each run</legend>
+          {CAPABILITIES.map((c) => {
+            const own = tools.capabilities?.find((x) => x.capability === c)?.level ?? "";
+            return (
+              <label key={c} className="flex items-center justify-between gap-3 text-base text-fg">
+                <span>{CAPABILITY_LABELS[c]}</span>
+                <select
+                  aria-label={`${CAPABILITY_LABELS[c]} in each run`}
+                  value={own}
+                  onChange={(e) =>
+                    setCapability(c, (e.target.value || null) as CapabilityLevel | null)
+                  }
+                  className="h-8 rounded-lg border border-line bg-raised px-2 text-sm"
+                >
+                  <option value="">
+                    {projectId ? "Project’s or default" : "Default"} (
+                    {LEVEL_LABELS[(settings ?? DEFAULT_SETTINGS).capabilities[c]]})
+                  </option>
+                  {levelsFor(c, "chat").map((l) => (
+                    <option key={l} value={l}>
+                      {LEVEL_LABELS[l]}
+                    </option>
+                  ))}
+                </select>
+              </label>
+            );
+          })}
         </fieldset>
 
         <fieldset className="flex flex-col gap-1.5">

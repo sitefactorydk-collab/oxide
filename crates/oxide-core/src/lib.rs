@@ -10,6 +10,7 @@ pub mod attachment;
 pub mod benchmark;
 pub mod browser;
 pub mod bundle;
+pub mod capability;
 pub mod chat;
 pub mod chrome;
 pub mod computer;
@@ -64,6 +65,11 @@ pub use browser::{
 pub use bundle::{
     BundleField, BundleFieldKind, BundleInstall, BundlePreview, BundleServer, InstalledBundle,
     Marketplace, MarketplacePlugin,
+};
+pub use capability::{
+    Capability, CapabilityDefaults, CapabilityLevel, CapabilityRequest, CapabilityRow,
+    CapabilityScope, CapabilitySet, CapabilitySetting, CapabilitySource, REQUEST_CAPABILITY,
+    ResolvedCapability, capability_rows, check_level, normalize_chat_tools,
 };
 pub use chat::{
     ChatStreamEvent, ConversationChanged, GenerateOptions, NoteRemoval, PendingNote, StopReason,

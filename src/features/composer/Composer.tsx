@@ -286,7 +286,6 @@ export function Composer({
         limits={files.limits}
         conversationId={conversationId}
         onAttach={files.addPrepared}
-        modelSeesImages={model?.capabilities.images ?? true}
       />
     </>
   );
@@ -317,7 +316,11 @@ export function Composer({
             <div className="mt-2 flex items-center gap-1">
               {tools}
               <div className="flex-1" />
-              <PermissionModeMenu conversationId={conversationId} />
+              <PermissionModeMenu
+                conversationId={conversationId}
+                projectId={projectId}
+                modelSeesImages={model?.capabilities.images ?? true}
+              />
               <ModelPicker value={modelId} onChange={onModelChange} />
               {mic}
               {sendButton}
@@ -346,7 +349,11 @@ export function Composer({
               streaming={streaming}
             />
           )}
-          <PermissionModeMenu conversationId={conversationId} />
+          <PermissionModeMenu
+            conversationId={conversationId}
+            projectId={projectId}
+            modelSeesImages={model?.capabilities.images ?? true}
+          />
           <ModelPicker value={modelId} onChange={onModelChange} />
         </div>
       )}

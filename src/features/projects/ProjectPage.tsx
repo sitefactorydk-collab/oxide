@@ -15,7 +15,13 @@ import {
 } from "lucide-react";
 import { useRef, useState, type ChangeEvent, type ReactNode } from "react";
 import { Link, useNavigate, useParams } from "react-router";
-import { commands, type Conversation, type KnowledgeFile, type Project } from "@/bindings";
+import {
+  commands,
+  type CapabilityLevel,
+  type Conversation,
+  type KnowledgeFile,
+  type Project,
+} from "@/bindings";
 import { InlineRename } from "@/components/InlineRename";
 import { IconButton } from "@/components/ui/IconButton";
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/Menu";
@@ -31,6 +37,14 @@ import {
 import { Composer } from "@/features/composer/Composer";
 import { useGenerateOptions } from "@/features/composer/options";
 import { useNewChatModel } from "@/features/models/queries";
+import {
+  CAPABILITY_HINTS,
+  CAPABILITY_LABELS,
+  LEVEL_LABELS,
+  levelsFor,
+  useCapabilityRows,
+  useSetProjectCapability,
+} from "@/features/permissions/capabilities";
 import { pickFolder } from "@/features/workspace/queries";
 import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -148,21 +162,62 @@ export function ProjectPage() {
           <InstructionsCard project={project} />
           <KnowledgeCard projectId={project.id} />
           <FoldersCard projectId={project.id} />
-          <Card title="Tool checks">
-            <p className="mb-2 text-sm text-fg-subtle">
-              Tools and connectors every chat in this project may run without asking (or must ask
-              for), set with the gear in a chat’s Tool Checks.
-            </p>
+          <Card title="Permissions">
+            <ProjectCapabilities projectId={project.id} />
+            <h3 className="mb-1 mt-4 text-sm font-medium text-fg-muted">Allowed in this project</h3>
             <LevelGrantList
               level="project"
               id={project.id}
               label="Allowed in this project"
-              empty="Nothing set for this project yet."
+              empty="Nothing yet. Choose “Allow for this project” on an approval card in one of its chats."
             />
           </Card>
         </aside>
       </div>
     </div>
+  );
+}
+
+/**
+ * What every chat in the project may use (Phase 49): each capability's level for the project,
+ * or the default for new chats. A chat can still set its own in its permissions menu.
+ */
+function ProjectCapabilities({ projectId }: { projectId: string }) {
+  const { data } = useCapabilityRows(undefined, projectId);
+  const set = useSetProjectCapability(projectId);
+  return (
+    <ul aria-label="What chats in this project may use" className="flex flex-col gap-1">
+      {(data ?? []).map((r) => (
+        <li key={r.capability} className="flex items-center justify-between gap-2">
+          <Tooltip label={CAPABILITY_HINTS[r.capability]}>
+            <span className="min-w-0 truncate text-base text-fg">
+              {CAPABILITY_LABELS[r.capability]}
+            </span>
+          </Tooltip>
+          <select
+            aria-label={`${CAPABILITY_LABELS[r.capability]} in this project`}
+            value={r.projectLevel ?? ""}
+            onChange={(e) =>
+              set.mutate(
+                {
+                  capability: r.capability,
+                  level: (e.target.value || null) as CapabilityLevel | null,
+                },
+                { onError: (err) => toast(errorMessage(err), "error") },
+              )
+            }
+            className="h-8 rounded-lg border border-line bg-raised px-2 text-sm"
+          >
+            <option value="">Default ({LEVEL_LABELS[r.defaultLevel]})</option>
+            {levelsFor(r.capability, "project").map((l) => (
+              <option key={l} value={l}>
+                {LEVEL_LABELS[l]}
+              </option>
+            ))}
+          </select>
+        </li>
+      ))}
+    </ul>
   );
 }
 

@@ -94,7 +94,7 @@ export const SETTINGS_PAGES: SettingsPage[] = [
     id: "permissions",
     icon: ShieldCheck,
     group: "ai",
-    blurb: "When Oxide asks before a tool runs, and how many tool steps a reply may take.",
+    blurb: "What new chats may use and how much Oxide asks, with the safety check and limits.",
     parts: parts("permissions"),
   },
   {

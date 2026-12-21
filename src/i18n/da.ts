@@ -115,7 +115,8 @@ export const da: Catalog = {
   "settings.keywords.chrome": "udvidelse, parring, faner, bannere",
   "settings.keywords.computer": "computerbrug, skærm, mus, tastatur, kalibrering",
   "settings.keywords.sandbox": "sandkasse, kode, kommandoer, netværk",
-  "settings.keywords.permissions": "tilladelser, godkendelse, spørg, tillad, sikkerhedstjek",
+  "settings.keywords.permissions":
+    "tilladelser, godkendelse, spørg, tillad, sikkerhedstjek, kommandoer, PowerShell, Python, standarder, nye chats",
   "settings.keywords.memory": "hukommelse, husk, projektviden",
   "settings.keywords.desktop":
     "bakke, genvej, tastaturgenvej, hurtig indtastning, start ved login, notifikationer",

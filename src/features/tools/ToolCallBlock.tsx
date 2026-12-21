@@ -27,7 +27,19 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { useParams } from "react-router";
-import type { ApprovalDecision, ContentBlock, ToolApprovalRequest } from "@/bindings";
+import type {
+  ApprovalDecision,
+  CapabilityRequest,
+  ContentBlock,
+  ToolApprovalRequest,
+} from "@/bindings";
+import { useConversation } from "@/features/chats/queries";
+import {
+  CAPABILITY_HINTS,
+  CAPABILITY_LABELS,
+  LEVEL_HINTS,
+  LEVEL_LABELS,
+} from "@/features/permissions/capabilities";
 import { ArtifactCard } from "@/features/artifacts/ArtifactCard";
 import { ComputerApprovalCard } from "@/features/computer/ComputerApprovalCard";
 import { FiledReportLink, ReportApprovalCard } from "@/features/reports/ReportApprovalCard";
@@ -242,6 +254,9 @@ function ArtifactLink({ id, title, version }: { id: string; title: string; versi
 /** The approval card for a call: computer use has its own. */
 export function ApprovalCard({ request }: { request: ToolApprovalRequest }) {
   if (request.report) return <ReportApprovalCard request={request} card={request.report} />;
+  if (request.capability) {
+    return <CapabilityRequestCard request={request} capability={request.capability} />;
+  }
   return request.computer ? (
     <ComputerApprovalCard request={request} computer={request.computer} />
   ) : (
@@ -249,15 +264,99 @@ export function ApprovalCard({ request }: { request: ToolApprovalRequest }) {
   );
 }
 
-/** "Allow Oxide to use …?" with the arguments and three answers. */
+/**
+ * `request_capability` (Phase 49): the model asks to turn on something that is off in the
+ * chat, with its reason. Turning it on sets Limited (shell commands, Python) or On, for the
+ * chat or its project; Full is only ever set by hand.
+ */
+function CapabilityRequestCard({
+  request,
+  capability,
+}: {
+  request: ToolApprovalRequest;
+  capability: CapabilityRequest;
+}) {
+  const answer = useAnswerApproval();
+  const send = (decision: ApprovalDecision) => {
+    useStreams
+      .getState()
+      .markAnswered(request.conversationId, request.toolUseId, decision !== "deny");
+    answer.mutate({
+      conversationId: request.conversationId,
+      toolUseId: request.toolUseId,
+      decision,
+    });
+  };
+  const label = CAPABILITY_LABELS[capability.capability];
+  const level = LEVEL_LABELS[capability.level];
+  return (
+    <div
+      role="group"
+      aria-label={`Turn on ${label}`}
+      className="flex flex-col gap-3 border-t border-line px-3 pb-3 pt-3"
+    >
+      <div className="flex items-start gap-2.5">
+        <ShieldCheck aria-hidden className="mt-0.5 size-4 shrink-0 text-accent" />
+        <div className="min-w-0 text-md">
+          <p className="text-fg">
+            This chat wants <strong className="font-semibold">{label}</strong>
+            {capability.level === "limited" ? <> ({level})</> : null}
+          </p>
+          <p className="mt-1 text-sm text-fg-muted">“{capability.reason}”</p>
+          <p className="mt-1 text-sm text-fg-subtle">
+            {CAPABILITY_HINTS[capability.capability]}
+            {capability.level === "limited" ? ` ${LEVEL_HINTS.limited ?? ""}` : ""}
+          </p>
+        </div>
+      </div>
+      <div className="flex flex-wrap justify-end gap-2">
+        <button
+          type="button"
+          disabled={answer.isPending}
+          onClick={() => send("deny")}
+          className="h-8 rounded-lg px-3 text-sm text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
+        >
+          No
+        </button>
+        {capability.inProject && (
+          <button
+            type="button"
+            disabled={answer.isPending}
+            onClick={() => send("allowProject")}
+            className="h-8 rounded-lg border border-line-strong px-3 text-sm text-fg hover:bg-hover disabled:opacity-50"
+          >
+            Turn on for this project
+          </button>
+        )}
+        <button
+          type="button"
+          autoFocus
+          disabled={answer.isPending}
+          onClick={() => send("allowChat")}
+          className="h-8 rounded-lg bg-fg px-3 text-sm font-medium text-app disabled:opacity-50"
+        >
+          Turn on for this chat
+        </button>
+      </div>
+      {answer.error && (
+        <p role="alert" className="text-sm text-danger">
+          {errorMessage(answer.error)}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** "Allow Oxide to use …?" with the arguments and its answers. */
 function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
   const answer = useAnswerApproval();
   const name = request.title ?? request.tool;
+  const inProject = !!useConversation(request.conversationId).conversation?.projectId;
   const send = (decision: ApprovalDecision) => {
     // Close the card at once; the call starts when the backend hears the answer.
     const streams = useStreams.getState();
     streams.markAnswered(request.conversationId, request.toolUseId, decision !== "deny");
-    if (decision === "allowChat") {
+    if (decision === "allowChat" || decision === "allowProject") {
       streams.markToolAllowed(
         request.conversationId,
         request.server,
@@ -277,6 +376,12 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
   const isSkill = request.server === null && request.tool === "save_skill";
   // Saving a skill, and what Auto asks for every time, offer no Allow always.
   const once = isSkill || !!request.onceOnly;
+  // Commands and Python are allowed per chat, one command at a time (or by their level), so
+  // only plain tools get "for this project" (Phase 49).
+  const projectOption =
+    inProject &&
+    !once &&
+    !(request.server === null && (request.tool === "run_command" || request.tool === "run_python"));
   // A file change with edit blocks shows as a diff (Phase 26).
   const requestEdits = fileEditsOf(request);
   return (
@@ -412,7 +517,17 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
           >
             {request.server === null && request.tool === "run_command"
               ? "Always allow this command"
-              : "Allow always for this chat"}
+              : "Allow for this chat"}
+          </button>
+        )}
+        {projectOption && (
+          <button
+            type="button"
+            disabled={answer.isPending}
+            onClick={() => send("allowProject")}
+            className="h-8 rounded-lg border border-line-strong px-3 text-sm text-fg hover:bg-hover disabled:opacity-50"
+          >
+            Allow for this project
           </button>
         )}
         <button
