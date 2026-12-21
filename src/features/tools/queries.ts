@@ -121,9 +121,11 @@ export function useAnswerApproval() {
       unwrap(commands.answerToolApproval(v.conversationId, v.toolUseId, v.decision)),
     onSettled: (_r, _e, v) => {
       void qc.invalidateQueries({ queryKey: toolKeys.pending });
-      if (v.decision === "allowChat") {
+      if (v.decision === "allowChat" || v.decision === "allowProject") {
         void qc.invalidateQueries({ queryKey: toolKeys.grants(v.conversationId) });
         void qc.invalidateQueries({ queryKey: toolKeys.checks(v.conversationId) });
+        // "Allow for this project" (Phase 49): the project's list.
+        void qc.invalidateQueries({ queryKey: toolKeys.allLevelGrants });
       }
     },
   });

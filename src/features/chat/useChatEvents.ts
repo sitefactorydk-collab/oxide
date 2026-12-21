@@ -15,6 +15,8 @@ import { toast } from "@/lib/toast";
 import { useUi } from "@/stores/ui";
 import { addMessageToCache, chatKeys, replaceConversation } from "@/features/chats/queries";
 import { useStreams } from "./streams";
+import { mcpKeys } from "@/features/mcp/queries";
+import { capabilityKeys } from "@/features/permissions/capabilities";
 
 /**
  * Listens to reply events for every chat, app-wide, so a reply keeps streaming into the
@@ -64,6 +66,15 @@ export function useChatEvents(): void {
         if (e.type === "toolResult") {
           void qc.invalidateQueries({ queryKey: toolKeys.usage(cid) });
           void qc.invalidateQueries({ queryKey: toolKeys.checks(cid) });
+          // A request card turned something on for the chat or its project (Phase 49): the
+          // permissions menu and the session panel read the saved levels again.
+          const asked = useStreams
+            .getState()
+            .live[cid]?.blocks.find((b) => b.kind === "tool" && b.call.id === e.id);
+          if (asked?.kind === "tool" && asked.call.name === "request_capability") {
+            void qc.invalidateQueries({ queryKey: mcpKeys.chatTools(cid) });
+            void qc.invalidateQueries({ queryKey: capabilityKeys.all });
+          }
           // A skill a model saved shows in Plugins → Skills (and the next reply gets it).
           const block = useStreams
             .getState()

@@ -1,7 +1,7 @@
-import { fireEvent, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import { fakeMcpState } from "@/test/fakeMcp";
-import { fakeState } from "@/test/fakeBackend";
+import { askApproval, emitStream, fakeState, heldReplyId } from "@/test/fakeBackend";
 import { renderApp } from "@/test/renderApp";
 
 /** Phase 49: what a chat may use, how much it asks, and what it allowed. */
@@ -105,6 +105,85 @@ describe("The chat's permissions menu", () => {
       expect(c && fakeMcpState().chatTools.get(c.id)?.capabilities).toEqual([
         { capability: "python", level: "limited" },
       ]);
+    });
+  });
+});
+
+describe("A request card", () => {
+  it("asks to turn the shell on, and the menu shows it once it's on", async () => {
+    renderApp("/chat/c2", { backend: { replies: "hold" } });
+    await screen.findByText(/warm neutral palette/);
+    const box = screen.getByRole("textbox", { name: "Message" });
+    fireEvent.change(box, { target: { value: "Run node --check src\\main.js" } });
+    fireEvent.keyDown(box, { key: "Enter" });
+    await screen.findByLabelText("Reply in progress");
+    const rid = heldReplyId("c2");
+    const input = '{"capability":"shell","reason":"to run node --check"}';
+    act(() => {
+      emitStream("c2", { type: "toolUse", id: "r1", name: "request_capability" });
+      emitStream("c2", {
+        type: "toolCall",
+        id: "r1",
+        name: "request_capability",
+        server: null,
+        tool: "request_capability",
+        title: "Ask to turn something on",
+        inputJson: input,
+      });
+      askApproval({
+        conversationId: "c2",
+        messageId: rid,
+        toolUseId: "r1",
+        server: null,
+        tool: "request_capability",
+        title: "Ask to turn something on",
+        description: "",
+        inputJson: input,
+        readOnly: true,
+        destructive: false,
+        skill: null,
+        capability: {
+          capability: "shell",
+          reason: "to run node --check",
+          level: "limited",
+          inProject: true,
+        },
+        requestedAt: Date.now(),
+      });
+    });
+    const card = await screen.findByRole("group", { name: "Turn on Shell commands" });
+    expect(card).toHaveTextContent("to run node --check");
+    expect(
+      within(card).getByRole("button", { name: "Turn on for this project" }),
+    ).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Turn on for this chat" }));
+    await waitFor(() =>
+      expect(fakeState().answers).toEqual([
+        { conversationId: "c2", toolUseId: "r1", decision: "allowChat" },
+      ]),
+    );
+    // The backend saves the level, then the tool's result arrives.
+    const t = fakeMcpState().chatTools.get("c2");
+    fakeMcpState().chatTools.set("c2", {
+      disabledServers: t?.disabledServers ?? [],
+      disabledTools: t?.disabledTools ?? [],
+      disabledBuiltins: t?.disabledBuiltins ?? [],
+      capabilities: [{ capability: "shell", level: "limited" }],
+    });
+    act(() =>
+      emitStream("c2", {
+        type: "toolResult",
+        id: "r1",
+        content: [{ type: "text", text: "The user turned on shell commands (limited)." }],
+        isError: false,
+        durationMs: 0,
+      }),
+    );
+    await waitFor(async () => {
+      const menu = await openMenu();
+      expect(
+        within(menu).getByRole("menuitem", { name: "Shell commands: Limited" }),
+      ).toBeInTheDocument();
     });
   });
 });
