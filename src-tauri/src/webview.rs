@@ -12,8 +12,9 @@
 /// (`frame-src` in `tauri.conf.json`).
 ///
 /// WebView2 refuses to open windows of one app with different switches, so every window uses
-/// this: the main one through `additionalBrowserArgs` in `tauri.conf.json` (a test keeps the
-/// two the same), the others when they are built.
+/// this: the main one through `additionalBrowserArgs` in `tauri.conf.json` and
+/// `tauri.windows.conf.json` (whose window list replaces the first file's on Windows; a test
+/// keeps them the same), the others when they are built.
 pub const BROWSER_ARGS: &str = "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,LocalNetworkAccessChecks --autoplay-policy=no-user-gesture-required";
 
 /// The origins Oxide's main window can have: the game bridge talks to no other. Windows uses
@@ -40,9 +41,16 @@ mod tests {
 
     #[test]
     fn every_window_uses_the_same_browser_switches() {
-        let config = config();
-        for w in config["app"]["windows"].as_array().expect("windows") {
-            assert_eq!(w["additionalBrowserArgs"], BROWSER_ARGS);
+        // On Windows, `tauri.windows.conf.json`'s list of windows replaces the main file's, so
+        // the switches must be in both.
+        let on_windows: serde_json::Value =
+            serde_json::from_str(include_str!("../tauri.windows.conf.json")).expect("valid JSON");
+        for config in [config(), on_windows] {
+            let windows = config["app"]["windows"].as_array().expect("windows");
+            assert!(!windows.is_empty());
+            for w in windows {
+                assert_eq!(w["additionalBrowserArgs"], BROWSER_ARGS);
+            }
         }
         // Windows built in code.
         for source in [

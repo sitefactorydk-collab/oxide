@@ -12,7 +12,8 @@
         "center": true,
         "visible": false,
         "decorations": false,
-        "shadow": true
+        "shadow": true,
+        "additionalBrowserArgs": "--disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,LocalNetworkAccessChecks --autoplay-policy=no-user-gesture-required"
       }
     ]
   },
