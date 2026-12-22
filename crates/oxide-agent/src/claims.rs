@@ -8,8 +8,9 @@
 //!
 //! - **The claim hint.** An `edit_file`/`write_file` on a Markdown file that adds a ticked box
 //!   (`- [x]`) or a line with "proven", "proof", "verified" or "passes", in a reply that ran at
-//!   least one `chrome__play`, gets [`CLAIM_HINT`] in its result.
-//! - **The claim reviewer** (optional, Settings → Models → Claim reviewer). When such a reply
+//!   least one `chrome__play`, gets [`CLAIM_HINT`] in its result. Only while a claim reviewer
+//!   is set: checking claims is off by default.
+//! - **The claim reviewer** (off by default, Settings → Models → Claim reviewer). When such a reply
 //!   ends, another model gets the user's message, the text the reply added to those files and
 //!   the reply's playtests (compacted, at most [`REVIEW_MAX_CHARS`]), and answers with a short
 //!   JSON list of claims it can't find support for, and user steps no call carried out. The

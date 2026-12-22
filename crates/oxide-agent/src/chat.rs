@@ -247,6 +247,8 @@ pub struct ChatService {
     markdown_added: Mutex<HashMap<(String, String), String>>,
     /// The running replies of games' chats, by chat id (Phase 51).
     game_turns: Mutex<HashMap<String, Arc<GameTurn>>>,
+    /// Chats whose last page in Chrome was one Oxide serves (`open_preview`, a game).
+    on_own_page: Mutex<std::collections::HashSet<String>>,
 }
 
 /// A chat's last request: its prompt overhead (system prompt, tools), how the provider's own
@@ -537,6 +539,7 @@ impl ChatService {
             pending_notes: Mutex::new(HashMap::new()),
             markdown_added: Mutex::new(HashMap::new()),
             game_turns: Mutex::new(HashMap::new()),
+            on_own_page: Mutex::new(std::collections::HashSet::new()),
         })
     }
 
@@ -3237,6 +3240,42 @@ impl ChatService {
         }
     }
 
+    /// Notes whether the page a chat opened in Chrome is one Oxide serves itself.
+    fn note_chrome_page(&self, cid: &str, tool: &str, input: &Value, out: &ToolOutput) {
+        use oxide_core::chrome as c;
+        let url = input.get("url").and_then(Value::as_str).unwrap_or("");
+        let own = match tool {
+            c::CHROME_NAVIGATE if url.trim().eq_ignore_ascii_case("reload") => return,
+            c::CHROME_NAVIGATE | c::CHROME_TABS_CREATE => {
+                !out.is_error && self.tools.previews().is_own_page(url)
+            }
+            // "This chat works in tab [3] now: <title> — <address>": the address comes last and
+            // can't hold a space, so a title can't pass for it.
+            c::CHROME_TABS_SELECT => {
+                let line = out
+                    .content
+                    .iter()
+                    .find_map(|b| match b {
+                        ContentBlock::Text { text } => text.lines().next(),
+                        _ => None,
+                    })
+                    .unwrap_or_default();
+                !out.is_error
+                    && line
+                        .rsplit_once(" — ")
+                        .is_some_and(|(_, at)| self.tools.previews().is_own_page(at))
+            }
+            c::CHROME_TABS_CLOSE => false,
+            _ => return,
+        };
+        let mut chats = lock(&self.on_own_page);
+        if own {
+            chats.insert(cid.to_owned());
+        } else {
+            chats.remove(cid);
+        }
+    }
+
     /// Records how Auto handled a call (logged with it) and shows the mark.
     fn mark_auto(&self, cid: &str, call_id: &str, mark: AutoMark) {
         lock(&self.auto_marks).insert(call_id.to_owned(), mark);
@@ -3556,6 +3595,8 @@ impl ChatService {
                         settings: &setup.settings,
                         folders: &setup.sandbox,
                         capabilities: &setup.capabilities,
+                        previews: self.tools.previews(),
+                        on_own_page: lock(&self.on_own_page).contains(cid),
                     },
                 )
             });
@@ -3786,6 +3827,8 @@ impl ChatService {
                             settings,
                             folders: sandbox,
                             capabilities,
+                            previews: self.tools.previews(),
+                            on_own_page: lock(&self.on_own_page).contains(cid),
                         },
                     )
                 });
@@ -4080,6 +4123,7 @@ impl ChatService {
                     let started = Instant::now();
                     let input = capped_input(&r.entry, &r.input, cap);
                     let mut out = self.run_chrome_tool(cid, tool, &input).await;
+                    self.note_chrome_page(cid, tool, &input, &out);
                     out.duration_ms =
                         u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
                     out
@@ -4177,7 +4221,7 @@ impl ChatService {
         outs.sort_by_key(|(i, _)| *i);
         for (i, mut out) in outs {
             if let Some(r) = ready.get(i) {
-                self.claim_hint(cid, &r.input, &mut out, reply);
+                self.claim_hint(cid, settings, &r.input, &mut out, reply);
                 reply.push_result(&r.call.id, out);
             }
         }
@@ -5172,7 +5216,15 @@ impl ChatService {
     /// The claim hint (Phase 47): a write or edit that added a result to a Markdown file after a
     /// playtest in this reply gets told to back each claim with a playtest line, and its added
     /// lines go to the claim reviewer.
-    fn claim_hint(&self, cid: &str, input: &Value, out: &mut ToolOutput, reply: &mut ReplyBuilder) {
+    /// Off unless a claim reviewer is set (Settings → Models).
+    fn claim_hint(
+        &self,
+        cid: &str,
+        settings: &AppSettings,
+        input: &Value,
+        out: &mut ToolOutput,
+        reply: &mut ReplyBuilder,
+    ) {
         let Some(path) = input.get("path").and_then(Value::as_str) else {
             return;
         };
@@ -5180,7 +5232,11 @@ impl ChatService {
         else {
             return;
         };
-        if out.is_error || !reply.has_played() || !crate::claims::claims_a_result(&added) {
+        if settings.models.claim_reviewer.is_none()
+            || out.is_error
+            || !reply.has_played()
+            || !crate::claims::claims_a_result(&added)
+        {
             return;
         }
         out.content
@@ -9587,6 +9643,73 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
+    async fn auto_opens_and_plays_the_chats_own_page_without_a_safety_check() {
+        let (f, _bridge, calls, tmp) = fixture_chrome(vec![], true).await;
+        let page = f
+            .service
+            .tools
+            .previews()
+            .mount(&f.chat.id, tmp.path())
+            .await
+            .expect("mounts");
+        // Opened and played in one step: the play is routed once the page is open.
+        let mut own = call(
+            "n1",
+            "chrome__navigate",
+            &serde_json::json!({ "url": page.url_of("index.html") }).to_string(),
+        );
+        own.extend(call("p1", "chrome__play", r#"{"steps":[{"wait":10}]}"#));
+        let away = call(
+            "n2",
+            "chrome__navigate",
+            r#"{"url":"https://example.com/"}"#,
+        );
+        let again = call("p2", "chrome__play", r#"{"steps":[{"wait":10}]}"#);
+        *lock(&f.fake.scripts) = vec![
+            turn(own, StopReason::ToolUse),
+            turn(away, StopReason::ToolUse),
+            turn(again, StopReason::ToolUse),
+            turn(vec![text("Played.")], StopReason::EndTurn),
+            title_step(),
+        ];
+        f.fake.safety_says(vec![
+            SafetyAnswer::Text("ALLOW"),
+            SafetyAnswer::Text("ALLOW"),
+        ]);
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
+        f.store.save_app_settings(settings).await.expect("saves");
+        f.service
+            .set_permission_mode(&f.chat.id, PermissionMode::Auto)
+            .await
+            .expect("auto");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        // The website is checked, and so is playing once the chat left its own page.
+        let checked: Vec<_> = f
+            .sink
+            .events()
+            .into_iter()
+            .filter_map(|e| match e {
+                StreamEvent::ToolChecking { id } => Some(id),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(checked, vec!["n2".to_owned(), "p2".to_owned()]);
+        let free: Vec<_> = marks(&f)
+            .into_iter()
+            .filter(|(_, m)| *m == AutoMark::InFolder)
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(free, vec!["n1".to_owned(), "p1".to_owned()]);
+        let ran: Vec<_> = lock(&calls).iter().map(|(_, t)| t.clone()).collect();
+        assert_eq!(ran, ["navigate", "play", "navigate", "play"]);
+    }
+
+    #[tokio::test]
     async fn chrome_tools_run_in_the_users_chrome_and_ask_before_acting() {
         let mut steps = call(
             "c1",
@@ -9888,7 +10011,7 @@ pub(crate) mod tests {
     }
 
     #[tokio::test]
-    async fn without_a_reviewer_the_hint_stays_and_nothing_is_reviewed() {
+    async fn without_a_reviewer_claims_arent_checked_at_all() {
         let (f, seen, _tmp, _work) = claims_fixture(
             None,
             "1280×800 screenshot pixels = 1280×800 page pixels × 1",
@@ -9900,7 +10023,7 @@ pub(crate) mod tests {
             .expect("starts");
         f.sink.wait_finished().await;
         let m = saved(&f);
-        assert!(result_of(&m, "w1").0.contains(crate::claims::CLAIM_HINT));
+        assert!(!result_of(&m, "w1").0.contains(crate::claims::CLAIM_HINT));
         assert!(
             !m.content
                 .iter()

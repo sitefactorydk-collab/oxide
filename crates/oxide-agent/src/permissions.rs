@@ -9,7 +9,8 @@
 //!    Python, which run arbitrary code. Those run here when they are on **Full** and stay
 //!    inside the shared folders ([`crate::full_access`]), or on Limited when the command is
 //!    on the allowlist or was allowed for the chat.
-//! 3. **Runs:** changes inside the shared folders, and the sandbox when it has no network.
+//! 3. **Runs:** changes inside the shared folders, opening and playing a page Oxide serves
+//!    from them in Chrome, and the sandbox when it has no network.
 //! 4. **The safety check** for everything else ([`stage1_prompt`], [`stage2_prompt`]): a
 //!    model that sees the user's messages and the assistant's tool calls, never the
 //!    assistant's own text or what tools returned, so neither the model nor injected page or
@@ -46,6 +47,29 @@ pub(crate) struct RouteContext<'a> {
     pub settings: &'a AppSettings,
     /// The chat's shared folders.
     pub folders: &'a Sandbox,
+    /// Knows the addresses Oxide serves itself (`open_preview`, open games).
+    pub previews: &'a crate::preview::Previews,
+    /// The page the chat last opened in Chrome is one of those.
+    pub on_own_page: bool,
+}
+
+/// Whether a browser call only opens or plays a page Oxide serves from a shared folder: the
+/// chat's own game or site, so there is nothing to check. `play` works on local pages only
+/// (the extension refuses others when it runs). Clicks and typing are still checked: a link
+/// may have led the tab to a website, and those tools work there too.
+fn on_own_page(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_>) -> bool {
+    use oxide_core::chrome::{CHROME_NAVIGATE, CHROME_PLAY, CHROME_TABS_CREATE};
+    let url = input.get("url").and_then(Value::as_str).unwrap_or("");
+    match &entry.kind {
+        ToolKind::Chrome { tool } => match tool.as_str() {
+            CHROME_NAVIGATE if url.trim().eq_ignore_ascii_case("reload") => ctx.on_own_page,
+            CHROME_NAVIGATE | CHROME_TABS_CREATE => ctx.previews.is_own_page(url),
+            CHROME_PLAY => ctx.on_own_page,
+            _ => false,
+        },
+        ToolKind::Browser { tool } => tool == "navigate" && ctx.previews.is_own_page(url),
+        _ => false,
+    }
 }
 
 pub(crate) const REASON_DELETE: &str =
@@ -178,6 +202,10 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
     );
     if granted && !runs_code {
         return Route::Run(Some(AutoMark::Allowed));
+    }
+    // The chat's own pages, served from its shared folders.
+    if on_own_page(entry, input, ctx) {
+        return Route::Run(Some(AutoMark::InFolder));
     }
 
     // 3. Inside the shared folders, or the sandbox without network.
@@ -637,6 +665,8 @@ mod full_tests {
                     settings,
                     folders: &folders,
                     capabilities: caps,
+                    previews: &Default::default(),
+                    on_own_page: false,
                 },
             )
         };
@@ -750,6 +780,8 @@ mod tests {
         settings: AppSettings,
         folders: Sandbox,
         capabilities: oxide_core::CapabilitySet,
+        previews: crate::preview::Previews,
+        on_own_page: bool,
     }
 
     impl Ctx {
@@ -770,6 +802,8 @@ mod tests {
                     settings: &self.settings,
                     folders: &self.folders,
                     capabilities: &self.capabilities,
+                    previews: &self.previews,
+                    on_own_page: self.on_own_page,
                 },
             )
         }
@@ -781,7 +815,71 @@ mod tests {
             settings: AppSettings::default(),
             folders: folders(dir, false),
             capabilities: oxide_core::CapabilitySet::default(),
+            previews: Default::default(),
+            on_own_page: false,
         }
+    }
+
+    #[tokio::test]
+    async fn the_chats_own_pages_open_and_play_without_a_check() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let mut c = ctx(tmp.path());
+        let chrome = |tool: &str| entry(ToolKind::Chrome { tool: tool.into() }, false);
+        let game = c.previews.mount_game("7", tmp.path()).await.expect("game");
+        let page = c.previews.mount("chat", tmp.path()).await.expect("mounts");
+        let port = c.previews.port().await.expect("port");
+        let free = Route::Run(Some(AutoMark::InFolder));
+        for url in [
+            page.url_of("index.html"),
+            page.base_url.clone(),
+            game.own_url,
+            game.shared_url,
+        ] {
+            for tool in ["navigate", "tabs_create"] {
+                assert_eq!(c.route(&chrome(tool), json!({ "url": url })), free, "{url}");
+            }
+            let agent = entry(
+                ToolKind::Browser {
+                    tool: "navigate".into(),
+                },
+                false,
+            );
+            assert_eq!(c.route(&agent, json!({ "url": url })), free);
+        }
+        // Anything that only looks like one is checked.
+        let own = page.base_url.trim_start_matches("http://").to_owned();
+        let token = own.split('/').nth(2).expect("token").to_owned();
+        for url in [
+            format!("https://evil.example/{own}"),
+            format!("https://evil.example/?u=http://{own}"),
+            format!("http://127.0.0.1:{port}@evil.example/p/{token}/"),
+            format!("http://127.0.0.1.evil.example:{port}/p/{token}/"),
+            format!("http://127.0.0.1:8080/p/{token}/"),
+            format!("http://127.0.0.1:{port}/p/unknown/"),
+            format!("http://127.0.0.1:{port}/"),
+            format!("http://g-8.localhost:{port}/"),
+            format!("javascript:fetch('http://{own}')"),
+            "https://example.com".into(),
+            "back".into(),
+            "reload".into(),
+        ] {
+            let r = c.route(&chrome("navigate"), json!({ "url": url }));
+            assert_eq!(r, Route::Check, "{url}");
+        }
+        assert_eq!(c.route(&chrome("play"), json!({})), Route::Check);
+        // On such a page: playing and reloading, but not the tools that work on any website.
+        c.on_own_page = true;
+        assert_eq!(c.route(&chrome("play"), json!({})), free);
+        assert_eq!(c.route(&chrome("navigate"), json!({"url": "reload"})), free);
+        for tool in ["click", "type", "press_key", "form_input"] {
+            assert_eq!(c.route(&chrome(tool), json!({})), Route::Check, "{tool}");
+        }
+        // The user's own list still comes first.
+        c.settings.tools.always_ask = vec!["play".into()];
+        assert!(matches!(
+            c.route(&chrome("play"), json!({})),
+            Route::Ask(Some(_))
+        ));
     }
 
     #[test]

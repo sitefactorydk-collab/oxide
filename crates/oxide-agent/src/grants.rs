@@ -202,7 +202,17 @@ pub(crate) fn check_status(
     if reads {
         return ToolCheckStatus::RunsFreely;
     }
+    let opens_pages = entry.is_some_and(|e| match &e.kind {
+        ToolKind::Chrome { tool } => {
+            tool == oxide_core::chrome::CHROME_NAVIGATE
+                || tool == oxide_core::chrome::CHROME_TABS_CREATE
+        }
+        ToolKind::Browser { tool } => tool == "navigate",
+        _ => false,
+    });
     match mode {
+        // Only Oxide's own pages open without a check; other addresses are still checked.
+        PermissionMode::Auto if opens_pages => ToolCheckStatus::Checked,
         PermissionMode::Auto => match last_mark {
             Some(AutoMark::ReadOnly | AutoMark::InFolder | AutoMark::Sandboxed) => {
                 ToolCheckStatus::RunsFreely

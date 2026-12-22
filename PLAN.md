@@ -1751,7 +1751,7 @@ Requested by the user on 2026-12-17, after six Emberfall milestone chats (M11b�
   - A setting "Playtest viewport" (off by default; width and height) applies it to every `chrome__play` that doesn't pass its own. When the user's real viewport is shorter than 640 page pixels and the setting is off, the first result of a reply adds once: "The page is only N px tall: fixed UI covers more of it, and things near the bottom edge go off screen. viewport: {width, height} gives a taller page for the playtest."
 - **A claim check before a box is ticked (`crates/oxide-agent/src/chat.rs`, a new `crates/oxide-agent/src/claims.rs`):**
   - **Trigger:** an `edit_file`/`write_file` on a Markdown file that adds a ticked box (`- [x]`) or a line with "proven", "proof", "verified" or "passes" (case-insensitive), in a reply that ran at least one `chrome__play`.
-  - **A hint in that tool's result:** "You just wrote a result. Before you finish, list each claim with the playtest line that shows it (call number and timeline line or watched value). Mark any claim without one as Not tested, and fix the file."
+  - **A hint in that tool's result** (since 2026-12-22 only when a claim reviewer is chosen, so off by default): "You just wrote a result. Before you finish, list each claim with the playtest line that shows it (call number and timeline line or watched value). Mark any claim without one as Not tested, and fix the file."
   - **A review by another model (optional; Settings → Models → "Claim reviewer", default off, any model the user has, e.g. a cloud model while the chat runs a local one):**
     - When the reply ends and the trigger fired, the reviewer gets the user's message, the text the reply added to those files, and the reply's `chrome__play` calls (their steps and their timelines, compacted the way Phase 13b compacts tool results, at most ~30K tokens).
     - It is asked for a short JSON list: each claim it can't find support for, with why. It also checks the user's own steps: when the user's message holds numbered steps or a fenced JSON block with `"steps"`, it lists any step no call carried out, or carried out in another order.
@@ -1900,7 +1900,7 @@ Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the U
 3. Break it on purpose, use **Fix with AI**, then restore the checkpoint before the break.
 4. Emberfall opens in the workspace with its existing chats.
 
-*Built 2026-12-22* (see PROGRESS.md; the Windows run and the exit check are still open). Deviations: the game is paused while Code is showing, because Chromium gives an invisible frame no animation frames, and is drawn under the code while `game_preview` looks; the folder is also kept before a reply's first change, so the user's own edits are in a checkpoint; Oxide itself refuses code before the plan, not only the prompt.
+*Done 2026-12-22* (`d230636`, every check green on Windows; the user passed every manual check; see PROGRESS.md). Deviations: the game is paused while Code is showing, because Chromium gives an invisible frame no animation frames, and is drawn under the code while `game_preview` looks; the folder is also kept before a reply's first change, so the user's own edits are in a checkpoint; Oxide itself refuses code before the plan, not only the prompt.
 
 ### Phase 51b — Scene tree, scenes as data and a Blender asset library
 **Goal:** the user can see and point at what's in the game, and assets have a home.
@@ -1984,7 +1984,7 @@ rt.start();
    - **`game_check`**: Phase 52's checks.
 2. **Where they run:** in Oxide's game frame through the bridge (request and answer with a time limit, as the builder's `preview_request`). If the workspace isn't open, in a hidden frame. The model's run is separate from the user's: it never takes over a game he is playing. It uses the test origin from Phase 52, so his saves stay as they are.
 3. **After file changes** the next call reloads the game first and says so. A result always names the run it belongs to.
-4. **Honest results:** the claim check (Phase 47) accepts `game_run` and `game_check` results as evidence, and knows the difference between a command and real input. Its texts cover "until was already true" and "commands were used, so clicking isn't tested". The playtest reminder counts these calls too.
+4. **Honest results:** the claim check (Phase 47; off unless a claim reviewer is chosen) accepts `game_run` and `game_check` results as evidence, and knows the difference between a command and real input. Its texts cover "until was already true" and "commands were used, so clicking isn't tested". The playtest reminder counts these calls too.
 5. **Permissions:** they run without a card, since they only reach the user's own game inside its frame. They can't open addresses or read files.
 6. **The transcript:** a run shows its values as small charts with the pictures; **Open this moment** takes the user to it in Play.
 7. **Wording:** the system prompt, the `playtest` skill and the templates' `ARCHITECTURE.md`: rules and numbers with `game_run`; clicks, HUD and feel with `chrome__play`. The runtime is offered for existing games as an ordinary request ("add the runtime to this game"), with a checkpoint first.

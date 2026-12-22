@@ -312,6 +312,31 @@ impl Previews {
             .await
     }
 
+    /// Whether an address is one this server serves now: a shared folder's preview or an open
+    /// game. Strict, since Auto opens such a page without a safety check: the whole address
+    /// must have that form, not just hold one somewhere.
+    pub fn is_own_page(&self, url: &str) -> bool {
+        let Some(rest) = url.trim().strip_prefix("http://") else {
+            return false;
+        };
+        let (host, path) = rest.split_once('/').unwrap_or((rest, ""));
+        let Some((name, port)) = host.rsplit_once(':') else {
+            return false;
+        };
+        let Ok(port) = port.parse::<u16>() else {
+            return false;
+        };
+        if self.0.port.get() != Some(&port) {
+            return false;
+        }
+        if name == "127.0.0.1" {
+            let mut parts = path.split(['/', '?', '#']);
+            parts.next() == Some("p") && parts.next().is_some_and(|t| self.is_live(port, t))
+        } else {
+            self.game_token(host, port).is_some()
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn serves_game(&self, host: &str, port: u16) -> bool {
         self.game_token(host, port).is_some()
