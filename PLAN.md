@@ -1872,7 +1872,7 @@ Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the U
 4. A syntax error in `src/main.js` shows in the console drawer with file and line.
 5. The hanging game: Oxide stays usable and the game can be closed.
 
-*Built 2026-12-21, manual checks open* (see PROGRESS.md). Deviations: the preview server uses the first free port of 47861–47868 instead of remembering the last one, so `frame-src` can name exact ports; WebView2's Local Network Access check is off for Oxide's windows, or the packaged app couldn't frame a game; a hanging game stays in its frame on Windows (it has a process of its own there), while macOS and Linux would need a window of its own.
+*Done 2026-12-22* (see PROGRESS.md; `ceaee66`, `6598a33`, every manual check passed in a dev build). Deviations: the preview server uses the first free port of 47861–47868 instead of remembering the last one, so `frame-src` can name exact ports; WebView2's Local Network Access check is off for Oxide's windows, or the packaged app couldn't frame a game; a hanging game stays in its frame on Windows (it has a process of its own there), while macOS and Linux would need a window of its own.
 
 ### Phase 51 — Game Creator: a chat beside the running game
 **Goal:** from "New game" to a playable first version in one place, with every step undoable.
