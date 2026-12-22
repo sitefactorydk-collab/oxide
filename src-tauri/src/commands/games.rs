@@ -1,7 +1,11 @@
 //! Creative Studio's shelf of games (Phase 50): adding a folder, playing it inside Oxide or
-//! in the browser, and the pictures on the cards. The logic is in `oxide_agent::games`.
+//! in the browser, and the pictures on the cards; and the Game Creator (Phase 51): new games,
+//! the Code view, a game's chats and checkpoints. The logic is in `oxide_agent::games`.
 
-use oxide_core::{Game, GameFolderInfo, GameSession, NewGame};
+use oxide_core::{
+    CreateGame, Game, GameCheckpoints, GameFileText, GameFiles, GameFolderInfo, GamePreviewReport,
+    GameRestorePlan, GameSession, NewGame, NewGameFolder,
+};
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
 
@@ -9,6 +13,8 @@ use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
 
 const PURPOSE: &str = "put this folder on the shelf of games and give its project's chats access";
+
+const NEW_PURPOSE: &str = "make a new game in this folder and give its project's chats access";
 
 /// The games on the shelf, last played first.
 #[tauri::command]
@@ -116,4 +122,157 @@ pub async fn save_game_picture(
 #[specta::specta]
 pub async fn game_picture(state: State<'_, AppState>, id: String) -> CmdResult<Option<String>> {
     Ok(state.games.picture(&id).await?)
+}
+
+// ----- The Game Creator -----
+
+/// Where a new game would go when the user picked `place`.
+#[tauri::command]
+#[specta::specta]
+pub async fn new_game_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    place: String,
+    title: String,
+) -> CmdResult<NewGameFolder> {
+    crate::chosen::ensure_chosen(&app, std::path::Path::new(&place), NEW_PURPOSE).await?;
+    Ok(state.games.new_folder(&place, &title).await?)
+}
+
+/// Makes a game from a template, with a project of its own.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: CreateGame,
+) -> CmdResult<Game> {
+    crate::chosen::ensure_chosen(&app, std::path::Path::new(&input.place), NEW_PURPOSE).await?;
+    Ok(state.games.create(input).await?)
+}
+
+/// The ids of a game's chats, the last used first.
+#[tauri::command]
+#[specta::specta]
+pub async fn game_chats(state: State<'_, AppState>, id: String) -> CmdResult<Vec<String>> {
+    Ok(state.store.game_chats(&id).await?)
+}
+
+/// Says which game a chat is for, in a project with several.
+#[tauri::command]
+#[specta::specta]
+pub async fn link_game_chat(
+    state: State<'_, AppState>,
+    id: String,
+    conversation_id: String,
+) -> CmdResult<()> {
+    Ok(state.store.link_game_chat(&id, &conversation_id).await?)
+}
+
+/// The files of a game, for the Code view.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_game_files(state: State<'_, AppState>, id: String) -> CmdResult<GameFiles> {
+    Ok(state.games.files(&id).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn read_game_file(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> CmdResult<GameFileText> {
+    Ok(state.games.read_file(&id, &path).await?)
+}
+
+/// Saves a file of a game. `base`: the text it was opened with (`null`: a new file); nothing
+/// is written when the file has changed since.
+#[tauri::command]
+#[specta::specta]
+pub async fn save_game_file(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    text: String,
+    base: Option<String>,
+) -> CmdResult<()> {
+    Ok(state
+        .games
+        .save_file(&id, &path, &text, base.as_deref())
+        .await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn rename_game_file(
+    state: State<'_, AppState>,
+    id: String,
+    from: String,
+    to: String,
+) -> CmdResult<()> {
+    Ok(state.games.rename_file(&id, &from, &to).await?)
+}
+
+/// Moves a file of a game into its `_to_delete` folder.
+#[tauri::command]
+#[specta::specta]
+pub async fn delete_game_file(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> CmdResult<()> {
+    Ok(state.games.delete_file(&id, &path).await?)
+}
+
+/// A game's checkpoints, newest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn game_checkpoints(
+    state: State<'_, AppState>,
+    id: String,
+) -> CmdResult<GameCheckpoints> {
+    Ok(state.games.checkpoints(&id).await?)
+}
+
+/// What restoring a checkpoint would change. Changes nothing.
+#[tauri::command]
+#[specta::specta]
+pub async fn game_restore_plan(
+    state: State<'_, AppState>,
+    id: String,
+    checkpoint_id: String,
+) -> CmdResult<GameRestorePlan> {
+    Ok(state.games.restore_plan(&id, &checkpoint_id).await?)
+}
+
+/// Puts a checkpoint's files back; `remove`: files made since that go too. Returns what
+/// couldn't be done. Not while a chat of the game is writing.
+#[tauri::command]
+#[specta::specta]
+pub async fn restore_game_checkpoint(
+    state: State<'_, AppState>,
+    id: String,
+    checkpoint_id: String,
+    remove: Vec<String>,
+) -> CmdResult<Vec<String>> {
+    let chats = state.store.game_chats(&id).await?;
+    if chats.iter().any(|c| state.chat.is_running(c)) {
+        return Err(CommandError::Invalid(
+            "A reply is still running in one of the game's chats. Stop it or wait for it first."
+                .into(),
+        ));
+    }
+    Ok(state.games.restore(&id, &checkpoint_id, remove).await?)
+}
+
+/// The Play view's answer to `events.gamePreviewRequest`. `false`: nobody waits for it.
+#[tauri::command]
+#[specta::specta]
+pub async fn answer_game_preview(
+    state: State<'_, AppState>,
+    request_id: String,
+    report: GamePreviewReport,
+) -> CmdResult<bool> {
+    Ok(state.games.answer_preview(&request_id, report))
 }

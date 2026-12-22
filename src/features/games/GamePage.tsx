@@ -1,32 +1,77 @@
 import { useQueryClient } from "@tanstack/react-query";
-import { Globe, Maximize2, RotateCw, SquareTerminal } from "lucide-react";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { Link, useParams } from "react-router";
-import { commands, type GameSession } from "@/bindings";
+import {
+  Code2,
+  Globe,
+  Maximize2,
+  MessagesSquare,
+  Play,
+  RotateCw,
+  SquareTerminal,
+} from "lucide-react";
+import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { Link, useParams, useSearchParams } from "react-router";
+import { commands, type Game, type GameSession } from "@/bindings";
+import { IconButton } from "@/components/ui/IconButton";
+import { CodePane } from "@/features/builder/CodePane";
+import { ViewTabs } from "@/features/builder/ViewTabs";
 import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { platform } from "@/lib/platform";
 import { toast } from "@/lib/toast";
-import { addLines, EMPTY_CONSOLE, errorCount } from "./consoleLines";
-import { GameConsole } from "./GameConsole";
-import { GameFrame, type GameEvents } from "./GameFrame";
-import { gameKeys, useOpenGameInBrowser } from "./queries";
+import { GAME_CHAT_DEFAULT, useUi } from "@/stores/ui";
+import { errorCount } from "./consoleLines";
+import { GameChat } from "./GameChat";
+import { useAskAboutGame, useGameChats } from "./gameChats";
+import { GameCheckpoints } from "./GameCheckpoints";
+import { useGameSource } from "./gameSource";
+import { useGameOutput, type GameOutput } from "./gameOutput";
+import { PlayPane } from "./PlayPane";
+import { gameKeys, useGames, useOpenGameInBrowser } from "./queries";
+import { useGameReload, type GameReload } from "./useGameReload";
+
+const TABS = [
+  ["play", "Play", Play],
+  ["code", "Code", Code2],
+] as const;
+type Tab = (typeof TABS)[number][0];
 
 /**
- * WebKit (macOS, Linux) forgets what a framed page of another origin stored when the app
- * closes; WebView2 (Chromium) keeps it.
+ * A game in Creative Studio (`/studio/games/:id`): its chats on the left, the running game and
+ * its code on the right (Phases 50 and 51).
  */
-const keepsSaves = platform !== "macos" && platform !== "linux";
-
-/** Plays a game inside Oxide (`/studio/games/:id`, Phase 50). */
 export function GamePage() {
   const { id = "" } = useParams();
-  // A page per game: nothing of the last one's console or frame stays.
-  return <PlayGame key={id} id={id} />;
+  // A page per game: nothing of the last one's console, frame or edits stays.
+  return <Workspace key={id} id={id} />;
+}
+
+function Gone({ text }: { text: string }) {
+  return (
+    <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
+      <p className="max-w-lg text-md text-fg">{text}</p>
+      <Link to="/studio/games" className="text-accent hover:underline">
+        Back to Games
+      </Link>
+    </div>
+  );
+}
+
+function Workspace({ id }: { id: string }) {
+  const { data: games, error, isFetching } = useGames();
+  const game = games?.find((g) => g.id === id);
+  if (error) return <Gone text={errorMessage(error)} />;
+  if (!game) {
+    // A game that was just made may not be in the list yet.
+    if (!games || isFetching) return <div className="flex-1" aria-busy="true" />;
+    return <Gone text="This game isn't on the shelf any more." />;
+  }
+  if (game.problem === "folderMissing") {
+    return <Gone text={`The game's folder is gone: ${game.folder}`} />;
+  }
+  return <Studio game={game} />;
 }
 
 /** Opens the game while the page is shown; the preview server stops serving it afterwards. */
-function useGameSession(id: string) {
+function useGameSession(id: string, attempt: number) {
   const qc = useQueryClient();
   const [session, setSession] = useState<GameSession | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -38,6 +83,7 @@ function useGameSession(id: string) {
       .then((s) => {
         if (left) return stop(s);
         open = s;
+        setError(null);
         setSession(s);
         void qc.invalidateQueries({ queryKey: gameKeys.list() });
       })
@@ -46,66 +92,54 @@ function useGameSession(id: string) {
       });
     return () => {
       left = true;
+      setSession(null);
       if (open) stop(open);
     };
-  }, [id, qc]);
+  }, [id, attempt, qc]);
   return { session, error };
 }
 
-function PlayGame({ id }: { id: string }) {
-  const { session, error } = useGameSession(id);
-  const qc = useQueryClient();
-  const browser = useOpenGameInBrowser();
-  const [reloadKey, setReloadKey] = useState(0);
-  const [output, setOutput] = useState(EMPTY_CONSOLE);
-  const [showConsole, setShowConsole] = useState(false);
-  const frame = useRef<HTMLIFrameElement>(null);
+function Studio({ game }: { game: Game }) {
+  const play = useGameReload(game.id);
+  // A game that couldn't be opened is tried again when its files changed.
+  const [attempt, setAttempt] = useState(0);
+  const { session, error } = useGameSession(game.id, attempt);
+  const failed = error !== null && session === null;
+  const tried = useRef(play.key);
+  useEffect(() => {
+    if (tried.current === play.key) return;
+    tried.current = play.key;
+    if (failed) setAttempt((n) => n + 1);
+  }, [play.key, failed]);
+
+  const output = useGameOutput();
+  const [tab, setTab] = useState<Tab>("play");
+  const [looking, setLooking] = useState(false);
+  const [params, setParams] = useSearchParams();
+  const { chats, chat, isPending } = useGameChats(game, params.get("chat"));
+  const pick = (chatId: string) => setParams({ chat: chatId }, { replace: true });
+  const chatOpen = useUi((s) => s.gameChatOpen);
+  const toggleChat = useUi((s) => s.toggleGameChat);
+  const width = useUi((s) => s.gameChatWidth);
+  const ask = useAskAboutGame(game, chat, (c) => pick(c.id));
+  const fix = (message: string) => {
+    if (!chatOpen) toggleChat();
+    ask(message);
+  };
   const stage = useRef<HTMLDivElement>(null);
-  const drawn = useRef(false);
-  const errors = errorCount(output);
+  const frame = useRef<HTMLIFrameElement>(null);
 
-  const clear = useCallback(() => setOutput(EMPTY_CONSOLE), []);
-  const events = useMemo<GameEvents>(
-    () => ({
-      onStart: () => {
-        drawn.current = false;
-        clear();
-      },
-      onLog: (entries, dropped) => {
-        setOutput((s) => addLines(s, entries, dropped));
-        // A game that never got to draw shows why; a running one isn't covered.
-        if (!drawn.current && entries.some((e) => e.level === "error")) setShowConsole(true);
-      },
-      onDrawn: () => {
-        drawn.current = true;
-      },
-      onPicture: (data) => {
-        void unwrap(commands.saveGamePicture(id, data))
-          .then(() => qc.invalidateQueries({ queryKey: gameKeys.list() }))
-          .catch(() => {});
-      },
-    }),
-    [clear, id, qc],
-  );
-
-  if (error) {
-    return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="max-w-lg text-md text-fg">{error}</p>
-        <Link to="/studio/games" className="text-accent hover:underline">
-          Back to Games
-        </Link>
-      </div>
-    );
-  }
-  if (!session) return <div className="flex-1" aria-busy="true" />;
-
-  const { game } = session;
-  const button =
-    "inline-flex h-8 items-center gap-1.5 rounded-lg border border-line px-2.5 text-sm text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4";
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <header className="flex items-center gap-3 border-b border-line px-4 py-2">
+      <header className="flex items-center gap-3 border-b border-line px-3 py-2">
+        <IconButton
+          label={chatOpen ? "Hide the chat" : "Show the chat"}
+          active={chatOpen}
+          aria-pressed={chatOpen}
+          onClick={toggleChat}
+        >
+          <MessagesSquare className="size-4" />
+        </IconButton>
         <div className="min-w-0 flex-1">
           <h1 className="truncate text-md font-medium text-fg">{game.title}</h1>
           <p className="truncate text-sm text-fg-subtle">
@@ -116,72 +150,218 @@ function PlayGame({ id }: { id: string }) {
             <span title={game.folder}>{game.folder}</span>
           </p>
         </div>
-        <div role="toolbar" aria-label="Game actions" className="flex items-center gap-2">
-          <button
-            type="button"
-            className={button}
-            title="Load the game again, with its files as they are now"
-            onClick={() => setReloadKey((k) => k + 1)}
-          >
-            <RotateCw /> Reload
-          </button>
-          <button
-            type="button"
-            className={button}
-            title="Esc leaves full screen"
-            onClick={() => {
-              const el = stage.current;
-              if (!el?.requestFullscreen) {
-                toast("This system can't show the game in full screen here.", "error");
-                return;
-              }
-              el.requestFullscreen()
-                .then(() => frame.current?.focus())
-                .catch(() => toast("Full screen didn't start.", "error"));
-            }}
-          >
-            <Maximize2 /> Full screen
-          </button>
-          <button
-            type="button"
-            className={button}
-            disabled={browser.isPending}
-            title="Opens the game in your browser, which keeps saves of its own. The address works while Oxide runs."
-            onClick={() => browser.mutate(id, { onError: (e) => toast(errorMessage(e), "error") })}
-          >
-            <Globe /> Open in browser
-          </button>
-          <button
-            type="button"
-            className={cn(button, showConsole && "bg-active")}
-            aria-pressed={showConsole}
-            onClick={() => setShowConsole((v) => !v)}
-          >
-            <SquareTerminal /> Console
-            {errors > 0 && (
-              <span
-                aria-label={errors === 1 ? "1 error" : `${errors} errors`}
-                className="rounded-full bg-danger px-1.5 text-xs font-medium text-app"
-              >
-                {errors}
-              </span>
-            )}
-          </button>
-        </div>
+        <GameCheckpoints gameId={game.id} onRestored={play.changed} />
       </header>
-      {(!keepsSaves || !session.ownOrigin) && (
-        <p className="border-b border-line bg-sunken px-4 py-1.5 text-sm text-fg-muted">
-          {!keepsSaves &&
-            "On this system, what a game saves in here is gone when Oxide closes. Open it in your browser to keep it. "}
-          {!session.ownOrigin && "Your games share one place for saves and options."}
-        </p>
-      )}
-      <div ref={stage} className="flex min-h-0 flex-1 flex-col bg-sunken">
-        <GameFrame session={session} reloadKey={reloadKey} frameRef={frame} events={events} />
+      <div className="flex min-h-0 flex-1">
+        {chatOpen && (
+          <section
+            aria-label="Game chat"
+            style={{ width }}
+            className="relative flex min-w-[320px] max-w-[60%] shrink-0 flex-col border-r border-line"
+          >
+            {isPending ? (
+              <div className="flex-1" aria-busy="true" />
+            ) : (
+              <GameChat
+                game={game}
+                chats={chats}
+                chat={chat}
+                takesFocus={params.has("chat")}
+                onPick={pick}
+              />
+            )}
+            <ResizeHandle />
+          </section>
+        )}
+        <section aria-label="Game" className="flex min-w-0 flex-1 flex-col">
+          <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+            <ViewTabs tabs={TABS} value={tab} onChange={setTab} />
+            <span className="flex-1" />
+            {tab === "play" && session && (
+              <PlayActions
+                id={game.id}
+                play={play}
+                output={output}
+                onFullScreen={() => fullScreen(stage.current, frame.current)}
+              />
+            )}
+          </div>
+          <div className="relative flex min-h-0 flex-1">
+            {/* The game stays mounted behind Code. Invisible, it gets no frames in Chromium, which
+                pauses it; while the AI looks at it, it is drawn under the code instead. */}
+            <div
+              role="tabpanel"
+              aria-label="Play"
+              aria-hidden={tab !== "play"}
+              inert={tab !== "play"}
+              className={cn(
+                "absolute inset-0 flex flex-col",
+                tab !== "play" && !looking && "invisible",
+              )}
+            >
+              {session ? (
+                <PlayPane
+                  key={session.session}
+                  session={session}
+                  play={play}
+                  output={output}
+                  inView={tab === "play"}
+                  onLooking={setLooking}
+                  stageRef={stage}
+                  frameRef={frame}
+                  onFix={fix}
+                />
+              ) : (
+                error && (
+                  <div
+                    role="alert"
+                    className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center"
+                  >
+                    <p className="max-w-lg text-md text-fg">{error}</p>
+                    <button
+                      type="button"
+                      className="text-accent hover:underline"
+                      onClick={() => setAttempt((n) => n + 1)}
+                    >
+                      Try again
+                    </button>
+                  </div>
+                )
+              )}
+            </div>
+            {/* Edits that aren't saved survive a look at the game. */}
+            <div
+              role="tabpanel"
+              aria-label="Code"
+              className={cn("absolute inset-0 flex bg-app", tab !== "code" && "hidden")}
+            >
+              <GameCode game={game} play={play} shown={tab === "code"} />
+            </div>
+          </div>
+        </section>
       </div>
-      {showConsole && (
-        <GameConsole state={output} onClear={clear} onClose={() => setShowConsole(false)} />
-      )}
     </div>
+  );
+}
+
+/** The Code view, made when it is first opened. */
+function GameCode({ game, play, shown }: { game: Game; play: GameReload; shown: boolean }) {
+  const [opened, setOpened] = useState(shown);
+  useEffect(() => {
+    if (shown) setOpened(true);
+  }, [shown]);
+  return opened ? <GameFiles game={game} play={play} /> : null;
+}
+
+function GameFiles({ game, play }: { game: Game; play: GameReload }) {
+  const { source, error } = useGameSource(game, play.changed);
+  if (error) {
+    return (
+      <p role="alert" className="p-6 text-danger">
+        {errorMessage(error)}
+      </p>
+    );
+  }
+  return source ? <CodePane source={source} /> : <div className="flex-1" aria-busy="true" />;
+}
+
+function fullScreen(stage: HTMLElement | null, frame: HTMLIFrameElement | null) {
+  if (!stage?.requestFullscreen) {
+    toast("This system can't show the game in full screen here.", "error");
+    return;
+  }
+  stage
+    .requestFullscreen()
+    .then(() => frame?.focus())
+    .catch(() => toast("Full screen didn't start.", "error"));
+}
+
+function PlayActions({
+  id,
+  play,
+  output,
+  onFullScreen,
+}: {
+  id: string;
+  play: GameReload;
+  output: GameOutput;
+  onFullScreen: () => void;
+}) {
+  const browser = useOpenGameInBrowser();
+  const errors = errorCount(output.output);
+  return (
+    <div role="toolbar" aria-label="Game actions" className="flex items-center gap-1">
+      <IconButton size="sm" label="Reload" onClick={play.reload}>
+        <RotateCw className="size-4" />
+      </IconButton>
+      <IconButton size="sm" label="Full screen" onClick={onFullScreen}>
+        <Maximize2 className="size-4" />
+      </IconButton>
+      <IconButton
+        size="sm"
+        label="Open in browser"
+        disabled={browser.isPending}
+        onClick={() => browser.mutate(id, { onError: (e) => toast(errorMessage(e), "error") })}
+      >
+        <Globe className="size-4" />
+      </IconButton>
+      <button
+        type="button"
+        aria-pressed={output.open}
+        onClick={() => output.setOpen(!output.open)}
+        className={cn(
+          "inline-flex h-7 items-center gap-1.5 rounded-md px-2 text-sm text-fg-muted hover:bg-hover hover:text-fg [&_svg]:size-4",
+          output.open && "bg-active text-fg",
+        )}
+      >
+        <SquareTerminal /> Console
+        {errors > 0 && (
+          <span
+            aria-label={errors === 1 ? "1 error" : `${errors} errors`}
+            className="rounded-full bg-danger px-1.5 text-xs font-medium text-app"
+          >
+            {errors}
+          </span>
+        )}
+      </button>
+    </div>
+  );
+}
+
+/** Drag the chat's right edge to resize it; double-click resets. */
+function ResizeHandle() {
+  const setWidth = useUi((s) => s.setGameChatWidth);
+  const [dragging, setDragging] = useState(false);
+  const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
+    e.preventDefault();
+    const target = e.currentTarget;
+    const startX = e.clientX;
+    const startW = target.parentElement?.offsetWidth ?? GAME_CHAT_DEFAULT;
+    // Captured, so the drag goes on over the game's frame.
+    target.setPointerCapture(e.pointerId);
+    setDragging(true);
+    const onMove = (ev: PointerEvent) => setWidth(startW + ev.clientX - startX);
+    const onUp = () => {
+      setDragging(false);
+      target.removeEventListener("pointermove", onMove);
+      target.removeEventListener("pointerup", onUp);
+      target.removeEventListener("pointercancel", onUp);
+    };
+    target.addEventListener("pointermove", onMove);
+    target.addEventListener("pointerup", onUp);
+    target.addEventListener("pointercancel", onUp);
+  };
+  return (
+    <div
+      role="separator"
+      aria-orientation="vertical"
+      aria-label="Resize the chat"
+      onPointerDown={onPointerDown}
+      onDoubleClick={() => setWidth(GAME_CHAT_DEFAULT)}
+      className={cn(
+        "absolute -right-[3px] top-0 z-10 h-full w-[6px] cursor-col-resize transition-colors",
+        dragging ? "bg-accent/40" : "hover:bg-line-strong",
+      )}
+    />
   );
 }

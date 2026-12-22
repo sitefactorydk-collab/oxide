@@ -356,6 +356,7 @@ async fn the_context_has_the_system_and_a_clean_log_tail_but_no_keys() {
             attachments: Vec::new(),
             folders: vec![],
             tools: None,
+            game_id: None,
         })
         .await
         .expect("chat");
@@ -654,6 +655,7 @@ async fn a_card_holds_the_issue_and_rejects_bad_arguments() {
             attachments: Vec::new(),
             folders: vec![],
             tools: None,
+            game_id: None,
         })
         .await
         .expect("chat");

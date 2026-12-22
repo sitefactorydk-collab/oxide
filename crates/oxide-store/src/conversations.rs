@@ -128,6 +128,14 @@ impl Store {
         .execute(&mut *tx)
         .await
         .map_err(|e| map_fk(e, "project"))?;
+        if let Some(game) = &input.game_id {
+            sqlx::query("INSERT INTO game_chats (conversation_id, game_id) VALUES (?, ?)")
+                .bind(&convo.id)
+                .bind(game)
+                .execute(&mut *tx)
+                .await
+                .map_err(|e| map_fk(e, "game"))?;
+        }
         insert_message(&mut tx, &message).await?;
         for folder in &input.folders {
             crate::workspace::insert_folder(&mut tx, &convo.id, folder).await?;
@@ -261,6 +269,7 @@ mod tests {
             attachments: Vec::new(),
             folders: vec![],
             tools: None,
+            game_id: None,
         }
     }
 

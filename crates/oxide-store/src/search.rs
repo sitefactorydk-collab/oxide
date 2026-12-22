@@ -133,6 +133,7 @@ mod tests {
             attachments: Vec::new(),
             folders: vec![],
             tools: None,
+            game_id: None,
         })
         .await
         .expect("creates")

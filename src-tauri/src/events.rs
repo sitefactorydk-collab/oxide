@@ -337,3 +337,59 @@ impl oxide_agent::BuilderSink for TauriBuilderSink {
         }
     }
 }
+
+/// Files in a game's folder changed during a reply (`events.gameFilesChanged`).
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct GameFilesChanged {
+    pub game_id: String,
+    pub conversation_id: String,
+    /// The reply is over and its checkpoint is made.
+    pub ended: bool,
+}
+
+/// A model asks for `game_preview` (`events.gamePreviewRequest`); the open game answers with
+/// `answer_game_preview`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct GamePreviewRequest {
+    pub request_id: String,
+    pub game_id: String,
+    /// How long to let the game run before the picture.
+    pub wait_ms: u32,
+}
+
+/// Forwards games' file changes and preview requests to every window.
+pub struct TauriGameSink {
+    app: AppHandle,
+}
+
+impl TauriGameSink {
+    pub fn new(app: AppHandle) -> Self {
+        Self { app }
+    }
+}
+
+impl oxide_agent::games::chat::GameSink for TauriGameSink {
+    fn files_changed(&self, game_id: &str, conversation_id: &str, ended: bool) {
+        let e = GameFilesChanged {
+            game_id: game_id.to_owned(),
+            conversation_id: conversation_id.to_owned(),
+            ended,
+        };
+        if let Err(e) = e.emit(&self.app) {
+            tracing::warn!("couldn't send a game's file change: {e}");
+        }
+    }
+
+    fn preview_request(&self, request_id: &str, game_id: &str, wait_ms: u32) {
+        let e = GamePreviewRequest {
+            request_id: request_id.to_owned(),
+            game_id: game_id.to_owned(),
+            wait_ms,
+        };
+        if let Err(e) = e.emit(&self.app) {
+            tracing::warn!("couldn't ask the game: {e}");
+        }
+    }
+}

@@ -61,7 +61,9 @@ fn specta_builder() -> Builder<tauri::Wry> {
             events::DesktopRequest,
             events::AppCallEvent,
             events::AppDraftChanged,
-            events::AppPreviewRequest
+            events::AppPreviewRequest,
+            events::GameFilesChanged,
+            events::GamePreviewRequest
         ])
         .commands(collect_commands![
             commands::ping,
@@ -343,6 +345,19 @@ fn specta_builder() -> Builder<tauri::Wry> {
             games::open_game_folder,
             games::save_game_picture,
             games::game_picture,
+            games::new_game_folder,
+            games::create_game,
+            games::game_chats,
+            games::link_game_chat,
+            games::list_game_files,
+            games::read_game_file,
+            games::save_game_file,
+            games::rename_game_file,
+            games::delete_game_file,
+            games::game_checkpoints,
+            games::game_restore_plan,
+            games::restore_game_checkpoint,
+            games::answer_game_preview,
             builder::open_app_builder,
             builder::app_draft,
             builder::list_app_drafts,
@@ -558,6 +573,9 @@ pub fn run() -> anyhow::Result<()> {
                 .set_sink(Arc::new(events::TauriBuilderSink::new(
                     app.handle().clone(),
                 )));
+            state
+                .games
+                .set_sink(Arc::new(events::TauriGameSink::new(app.handle().clone())));
             let mcp = state.mcp.clone();
             let extensions = state.extensions.clone();
             let sandboxes = state.sandboxes.clone();

@@ -26,6 +26,12 @@ export interface GameEvents {
   onPicture: (dataUrl: string) => void;
 }
 
+/** Asks the running game for a picture of its canvas, or why there is none. */
+export type CapturePicture = (maxSide: number) => Promise<{ data: string | null; why?: string }>;
+
+/** How long the game may take to answer a picture asked for. */
+const CAPTURE_MS = 5_000;
+
 /**
  * Runs a game in a frame with an origin of its own and talks to the bridge the preview
  * server puts in its page (`src/gameframe/bridge.ts`).
@@ -35,34 +41,68 @@ export function GameFrame({
   reloadKey,
   frameRef,
   events,
+  mayFocus,
+  captureRef,
 }: {
   session: GameSession;
   reloadKey: number;
   frameRef: RefObject<HTMLIFrameElement | null>;
   events: GameEvents;
+  /** Whether a game that starts may have the keyboard. */
+  mayFocus: () => boolean;
+  /** Filled in while the frame is there. */
+  captureRef?: RefObject<CapturePicture | null>;
 }) {
   const [silent, setSilent] = useState(false);
   const handlers = useRef(events);
   useEffect(() => {
     handlers.current = events;
   }, [events]);
+  const canFocus = useRef(mayFocus);
+  useEffect(() => {
+    canFocus.current = mayFocus;
+  }, [mayFocus]);
 
   useEffect(() => {
     const origin = new URL(session.url).origin;
     let nonce: string | null = null;
     let asked = 0;
+    /** The last picture asked for the game's card. */
+    let card = 0;
     let drawn = false;
     let lastPicture = 0;
     let first: number | undefined;
     const quiet = window.setTimeout(() => setSilent(true), SILENT_MS);
 
+    // Pictures asked for through `captureRef`, by id.
+    const wanted = new Map<number, (r: { data: string | null; why?: string }) => void>();
     const send = (m: HostToGame) => frameRef.current?.contentWindow?.postMessage(m, origin);
     const capture = () => {
       if (!nonce || !drawn) return;
       asked += 1;
+      card = asked;
       lastPicture = Date.now();
-      send({ source: "oxide-host", type: "capture", nonce, id: asked, maxSide: PICTURE_SIDE });
+      send({ source: "oxide-host", type: "capture", nonce, id: card, maxSide: PICTURE_SIDE });
     };
+
+    const onDemand: CapturePicture = (maxSide) =>
+      new Promise((resolve) => {
+        if (!nonce) return resolve({ data: null, why: "The game isn't running." });
+        asked += 1;
+        const id = asked;
+        const done = (r: { data: string | null; why?: string }) => {
+          wanted.delete(id);
+          window.clearTimeout(late);
+          resolve(r);
+        };
+        const late = window.setTimeout(
+          () => done({ data: null, why: "The game didn't answer when asked for a picture." }),
+          CAPTURE_MS,
+        );
+        wanted.set(id, done);
+        send({ source: "oxide-host", type: "capture", nonce, id, maxSide });
+      });
+    if (captureRef) captureRef.current = onDemand;
 
     const onMessage = (e: MessageEvent<unknown>) => {
       if (e.origin !== origin || !e.source || e.source !== frameRef.current?.contentWindow) return;
@@ -78,7 +118,10 @@ export function GameFrame({
         handlers.current.onStart();
         send({ source: "oxide-host", type: "connect", nonce });
         // The keyboard goes to the game at once, unless the user is busy elsewhere.
-        if (!document.activeElement?.closest("input, textarea, select, [role*=dialog]")) {
+        if (
+          canFocus.current() &&
+          !document.activeElement?.closest("input, textarea, select, [role*=dialog]")
+        ) {
           frameRef.current?.focus();
         }
         return;
@@ -94,9 +137,12 @@ export function GameFrame({
           handlers.current.onDrawn();
           first = window.setTimeout(capture, FIRST_PICTURE_MS);
           break;
-        case "picture":
-          if (m.data && m.id === asked) handlers.current.onPicture(m.data);
+        case "picture": {
+          const waiting = wanted.get(m.id);
+          if (waiting) waiting({ data: m.data, why: m.problem });
+          else if (m.data && m.id === card) handlers.current.onPicture(m.data);
           break;
+        }
       }
     };
     // The window gets the focus back when the player clicks outside the game, often on the
@@ -108,6 +154,8 @@ export function GameFrame({
     window.addEventListener("message", onMessage);
     window.addEventListener("focus", onFocus);
     return () => {
+      if (captureRef?.current === onDemand) captureRef.current = null;
+      for (const done of [...wanted.values()]) done({ data: null, why: "The game was reloaded." });
       window.clearTimeout(quiet);
       window.clearTimeout(first);
       window.clearInterval(regular);
@@ -115,7 +163,7 @@ export function GameFrame({
       window.removeEventListener("focus", onFocus);
       setSilent(false);
     };
-  }, [session.url, reloadKey, frameRef]);
+  }, [session.url, reloadKey, frameRef, captureRef]);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

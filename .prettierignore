@@ -9,5 +9,6 @@ package-lock.json
 *.md
 docs/samples
 benchmark
+Claude outputs
 crates/oxide-agent/tests/data
 crates/oxide-agent/src/games/bridge.js

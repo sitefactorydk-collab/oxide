@@ -1,15 +1,21 @@
-import { FileCode, FilePlus, Folder, Pencil, Save, Trash2, TriangleAlert } from "lucide-react";
+import {
+  ChevronRight,
+  FileCode,
+  FilePlus,
+  Folder,
+  Pencil,
+  Save,
+  Trash2,
+  TriangleAlert,
+} from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
-import type { AppDraft } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { CodeEditor } from "./CodeEditor";
+import type { CodeSource } from "./codeSource";
 import { fileTree } from "./fileTree";
-import { useDeleteDraftFile, useRenameDraftFile, useSaveDraftFile } from "./queries";
-
-const MANIFEST = "oxide-app.json";
 
 /** A file being edited: what the user typed, and the saved text it started from. */
 interface Buffer {
@@ -17,42 +23,54 @@ interface Buffer {
   base: string;
 }
 
-/** Code: the draft's files in a tree and an editor; saving makes a checkpoint. */
-export function CodePane({ draft }: { draft: AppDraft }) {
-  const id = draft.app.manifest.id;
-  const entry = draft.app.manifest.entry ?? "App.tsx";
-  const save = useSaveDraftFile(id);
-  const remove = useDeleteDraftFile(id);
-  const rename = useRenameDraftFile(id);
+const failed = (e: unknown) => toast(errorMessage(e), "error");
+
+/** Code: the files in a tree and an editor. */
+export function CodePane({ source }: { source: CodeSource }) {
+  const { entry, onShow, startsClosed } = source;
   const [selected, setSelected] = useState(entry);
   const [buffers, setBuffers] = useState<Record<string, Buffer>>({});
   const [naming, setNaming] = useState<null | { mode: "new" | "rename"; value: string }>(null);
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** Folders opened or closed by hand; the others follow the source. */
+  const [toggled, setToggled] = useState<Record<string, boolean>>({});
 
-  const saved = useMemo(
-    () => new Map(draft.files.map((f) => [f.path, f.content] as const)),
-    [draft.files],
-  );
   // Files only in a buffer are new files that aren't saved yet.
   const paths = useMemo(
-    () => [...new Set([...saved.keys(), ...Object.keys(buffers)])],
-    [saved, buffers],
+    () => [...new Set([...source.paths, ...Object.keys(buffers)])],
+    [source.paths, buffers],
   );
-  const rows = useMemo(() => fileTree(paths), [paths]);
+  const isClosed = (folder: string) =>
+    toggled[folder] === undefined
+      ? Boolean(startsClosed?.(folder)) && !selected.startsWith(folder)
+      : !toggled[folder];
+  const allRows = useMemo(() => fileTree(paths), [paths]);
+  const closed = allRows.filter((r) => r.folder && isClosed(r.path)).map((r) => r.path);
+  const rows = allRows.filter((r) => !closed.some((c) => r.path !== c && r.path.startsWith(c)));
 
-  // The selected file went away (the builder deleted or renamed it): show the entry.
+  // The selected file went away (the AI deleted or renamed it): show the entry.
   useEffect(() => {
     if (!paths.includes(selected)) setSelected(paths.includes(entry) ? entry : (paths[0] ?? ""));
   }, [paths, selected, entry]);
+  useEffect(() => {
+    if (selected) onShow?.(selected);
+  }, [selected, onShow]);
 
+  const textOf = (p: string) => {
+    const f = source.read(p);
+    return typeof f === "object" && "text" in f ? f.text : undefined;
+  };
+  const file = source.read(selected);
+  const isSaved = source.paths.includes(selected);
   const buffer = buffers[selected];
-  const savedText = saved.get(selected);
+  const savedText = textOf(selected);
   const value = buffer?.content ?? savedText ?? "";
   const dirty = (p: string) => {
     const b = buffers[p];
-    return b !== undefined && b.content !== saved.get(p);
+    return b !== undefined && b.content !== textOf(p);
   };
-  // The builder changed a file while it had unsaved edits here.
+  // The AI changed a file while it had unsaved edits here.
   const conflict = buffer !== undefined && savedText !== undefined && buffer.base !== savedText;
 
   const edit = (content: string) =>
@@ -71,16 +89,15 @@ export function CodePane({ draft }: { draft: AppDraft }) {
   const saveCurrent = () => {
     if (!dirty(selected)) return;
     const path = selected;
-    save.mutate(
-      { path, content: value },
-      {
-        onSuccess: () => {
-          drop(path);
-          toast(`Saved ${path}.`);
-        },
-        onError: (e) => toast(errorMessage(e), "error"),
-      },
-    );
+    setSaving(true);
+    source
+      .save(path, value, isSaved ? (buffer?.base ?? savedText ?? "") : null)
+      .then(() => {
+        drop(path);
+        toast(`Saved ${path}.`);
+      })
+      .catch(failed)
+      .finally(() => setSaving(false));
   };
 
   const finishNaming = () => {
@@ -97,7 +114,7 @@ export function CodePane({ draft }: { draft: AppDraft }) {
       setSelected(name);
       return;
     }
-    if (!saved.has(selected)) {
+    if (!isSaved) {
       // A new file that isn't saved yet: just rename its buffer.
       setBuffers((all) => {
         const next = { ...all, [name]: all[selected] ?? { content: "", base: "" } };
@@ -108,21 +125,18 @@ export function CodePane({ draft }: { draft: AppDraft }) {
       return;
     }
     const from = selected;
-    rename.mutate(
-      { from, to: name },
-      {
-        onSuccess: () => {
-          setBuffers((all) => {
-            if (!all[from]) return all;
-            const next = { ...all, [name]: all[from] };
-            delete next[from];
-            return next;
-          });
-          setSelected(name);
-        },
-        onError: (e) => toast(errorMessage(e), "error"),
-      },
-    );
+    source
+      .rename(from, name)
+      .then(() => {
+        setBuffers((all) => {
+          if (!all[from]) return all;
+          const next = { ...all, [name]: all[from] };
+          delete next[from];
+          return next;
+        });
+        setSelected(name);
+      })
+      .catch(failed);
   };
 
   const deleteCurrent = () => {
@@ -132,17 +146,17 @@ export function CodePane({ draft }: { draft: AppDraft }) {
     }
     setConfirmDelete(false);
     const path = selected;
-    if (!saved.has(path)) {
+    if (!isSaved) {
       drop(path);
       return;
     }
-    remove.mutate(path, {
-      onSuccess: () => drop(path),
-      onError: (e) => toast(errorMessage(e), "error"),
-    });
+    source
+      .remove(path)
+      .then(() => drop(path))
+      .catch(failed);
   };
 
-  const fixed = selected === MANIFEST || selected === entry;
+  const fixed = source.isFixed(selected);
   const unsavedCount = paths.filter(dirty).length;
 
   return (
@@ -156,7 +170,7 @@ export function CodePane({ draft }: { draft: AppDraft }) {
           <IconButton
             size="sm"
             label="New file"
-            onClick={() => setNaming({ mode: "new", value: "components/" })}
+            onClick={() => setNaming({ mode: "new", value: source.newFile })}
           >
             <FilePlus className="size-4" />
           </IconButton>
@@ -184,13 +198,21 @@ export function CodePane({ draft }: { draft: AppDraft }) {
           {rows.map((r) => (
             <li key={r.path}>
               {r.folder ? (
-                <div
-                  className="flex h-7 items-center gap-1.5 text-fg-muted"
+                <button
+                  type="button"
+                  aria-expanded={!closed.includes(r.path)}
+                  onClick={() =>
+                    setToggled((all) => ({ ...all, [r.path]: closed.includes(r.path) }))
+                  }
+                  className="flex h-7 w-full items-center gap-1.5 pr-2 text-left text-fg-muted hover:bg-hover"
                   style={{ paddingLeft: 8 + r.depth * 12 }}
                 >
                   <Folder className="size-3.5 shrink-0" />
-                  <span className="truncate">{r.name}</span>
-                </div>
+                  <span className="min-w-0 flex-1 truncate">{r.name}</span>
+                  {closed.includes(r.path) && (
+                    <ChevronRight className="size-3.5 shrink-0 text-fg-subtle" />
+                  )}
+                </button>
               ) : (
                 <button
                   type="button"
@@ -218,6 +240,9 @@ export function CodePane({ draft }: { draft: AppDraft }) {
             </li>
           ))}
         </ul>
+        {source.note && (
+          <p className="border-t border-line px-3 py-2 text-xs text-fg-subtle">{source.note}</p>
+        )}
       </nav>
       <div className="flex min-w-0 flex-1 flex-col">
         <div className="flex h-9 shrink-0 items-center gap-1 border-b border-line px-3">
@@ -247,7 +272,7 @@ export function CodePane({ draft }: { draft: AppDraft }) {
           <button
             type="button"
             onClick={saveCurrent}
-            disabled={!dirty(selected) || save.isPending}
+            disabled={!dirty(selected) || saving}
             title="Save (Ctrl+S)"
             className="ml-1 inline-flex h-7 items-center gap-1.5 rounded-md bg-fg px-2.5 text-xs font-medium text-app hover:opacity-90 disabled:opacity-30"
           >
@@ -258,17 +283,21 @@ export function CodePane({ draft }: { draft: AppDraft }) {
         {conflict && (
           <div className="flex items-center gap-2 border-b border-line bg-sunken px-3 py-1.5 text-xs text-fg-muted">
             <TriangleAlert className="size-3.5 shrink-0 text-danger" />
-            <span className="flex-1">The builder changed this file while you were editing it.</span>
+            <span className="flex-1">The file changed while you were editing it.</span>
             <button
               type="button"
               className="text-accent hover:underline"
               onClick={() => drop(selected)}
             >
-              Use the builder's version
+              Use the changed file
             </button>
           </div>
         )}
-        {selected ? (
+        {typeof file === "object" && "problem" in file && !buffer ? (
+          <p className="p-6 text-sm text-fg-muted">{file.problem}</p>
+        ) : file === "loading" && !buffer ? (
+          <div className="flex-1" aria-busy="true" />
+        ) : selected ? (
           <CodeEditor
             key={selected}
             path={selected}

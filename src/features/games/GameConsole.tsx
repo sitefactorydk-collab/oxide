@@ -1,17 +1,20 @@
-import { Copy, Trash2, X } from "lucide-react";
+import { Copy, Sparkles, Trash2, X } from "lucide-react";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
-import { consoleText, errorsFirst, type ConsoleState } from "./consoleLines";
+import { consoleText, errorCount, errorsFirst, type ConsoleState } from "./consoleLines";
 
 /** The console drawer under a running game: errors first. */
 export function GameConsole({
   state,
   onClear,
   onClose,
+  onFix,
 }: {
   state: ConsoleState;
   onClear: () => void;
+  /** Sends the errors to the chat beside the game. */
+  onFix: () => void;
   onClose: () => void;
 }) {
   const lines = errorsFirst(state);
@@ -22,6 +25,15 @@ export function GameConsole({
     >
       <div className="flex items-center gap-1 border-b border-line px-3 py-1">
         <h2 className="flex-1 font-medium text-fg-muted">Console</h2>
+        {errorCount(state) > 0 && (
+          <button
+            type="button"
+            onClick={onFix}
+            className="mr-1 inline-flex h-6 items-center gap-1.5 rounded-md bg-fg px-2 text-xs font-medium text-app hover:opacity-90"
+          >
+            <Sparkles className="size-3.5" /> Fix with AI
+          </button>
+        )}
         <IconButton
           size="sm"
           label="Copy the console"

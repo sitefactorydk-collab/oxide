@@ -15,6 +15,8 @@ export default tseslint.config(
       "src-tauri",
       "crates",
       "src/bindings",
+      // Hand-over files and test games, one of them broken on purpose.
+      "Claude outputs",
     ],
   },
   {

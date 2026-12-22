@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}}</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./lib/three/three.module.js",
+          "three/addons/": "./lib/three/addons/"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="hud">
+      <div class="corner">
+        <div class="bar"><i id="life"></i></div>
+        <div id="left"></div>
+      </div>
+      <div class="help">Click or WASD to move, Space to strike, R to start again</div>
+      <div id="message"></div>
+    </div>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

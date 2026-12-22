@@ -153,6 +153,7 @@ type SumKind =
   | "artifact"
   | "report"
   | "preview"
+  | "game"
   | "connector";
 
 const FILE_KINDS: Record<string, SumKind> = {
@@ -203,7 +204,7 @@ function sumKind(call: ToolCallView): SumKind {
     case "report":
       return "report";
     case "preview":
-      return "preview";
+      return call.tool === "game_preview" ? "game" : "preview";
     case "connector":
       return "connector";
   }

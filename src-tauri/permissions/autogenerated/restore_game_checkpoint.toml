@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-restore-game-checkpoint"
+description = "Enables the restore_game_checkpoint command without any pre-configured scope."
+commands.allow = ["restore_game_checkpoint"]
+
+[[permission]]
+identifier = "deny-restore-game-checkpoint"
+description = "Denies the restore_game_checkpoint command without any pre-configured scope."
+commands.deny = ["restore_game_checkpoint"]

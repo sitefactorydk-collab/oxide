@@ -30,20 +30,18 @@ import { AppIcon } from "@/features/apps/AppIcon";
 import { GitHubPanel } from "@/features/github/GitHubPanel";
 import { githubKeys, useGitHubStatus } from "@/features/github/queries";
 import { useExportApp } from "@/features/apps/queries";
-import { useBranches } from "@/features/chat/branches";
 import { ChatView } from "@/features/chat/ChatPage";
-import { useStreams } from "@/features/chat/streams";
-import { activeThread } from "@/features/chat/thread";
-import { useMessages, useSendMessage } from "@/features/chats/queries";
-import { useGenerateOptions } from "@/features/composer/options";
 import { useModels, useNewChatModel } from "@/features/models/queries";
 import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { CodePane } from "./CodePane";
+import { useDraftSource } from "./codeSource";
 import { DetailsDialog } from "./DetailsDialog";
+import { useAskChat } from "./fixWithAi";
 import { PreviewPane } from "./PreviewPane";
+import { ViewTabs } from "./ViewTabs";
 import {
   builderKeys,
   fixMessage,
@@ -55,6 +53,11 @@ import {
   usePublishDraft,
   useRestoreCheckpoint,
 } from "./queries";
+
+const TABS = [
+  ["preview", "Preview", Eye],
+  ["code", "Code", Code2],
+] as const;
 
 /** The primary action (its own colours: mixing them with `headerButton`'s clashed). */
 const primaryButton =
@@ -165,7 +168,8 @@ function Builder({ id }: { id: string }) {
     };
   }, [id, cid, qc]);
 
-  const fix = useFixWithAi(cid);
+  const ask = useAskChat(cid);
+  const fix = (error: string) => ask(fixMessage(error));
 
   if (error) {
     return (
@@ -208,29 +212,7 @@ function Builder({ id }: { id: string }) {
         </section>
         <section aria-label="App" className="flex min-w-0 flex-1 flex-col">
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-            <div role="tablist" aria-label="View" className="flex rounded-lg bg-sunken p-0.5">
-              {(
-                [
-                  ["preview", "Preview", Eye],
-                  ["code", "Code", Code2],
-                ] as const
-              ).map(([key, label, Icon]) => (
-                <button
-                  key={key}
-                  type="button"
-                  role="tab"
-                  aria-selected={tab === key}
-                  onClick={() => setTab(key)}
-                  className={cn(
-                    "inline-flex h-7 items-center gap-1.5 rounded-md px-3 text-sm",
-                    tab === key ? "bg-raised text-fg shadow-sm" : "text-fg-muted hover:text-fg",
-                  )}
-                >
-                  <Icon className="size-3.5" />
-                  {label}
-                </button>
-              ))}
-            </div>
+            <ViewTabs tabs={TABS} value={tab} onChange={setTab} />
             <span className="flex-1" />
             {tab === "preview" && (
               <IconButton
@@ -256,7 +238,7 @@ function Builder({ id }: { id: string }) {
             </div>
             {tab === "code" && (
               <div role="tabpanel" aria-label="Code" className="absolute inset-0 flex bg-app">
-                <CodePane draft={draft} />
+                <DraftCode draft={draft} />
               </div>
             )}
           </div>
@@ -275,6 +257,10 @@ function Builder({ id }: { id: string }) {
   );
 }
 
+function DraftCode({ draft }: { draft: AppDraft }) {
+  return <CodePane source={useDraftSource(draft)} />;
+}
+
 /** A counter that goes up (after a short pause) whenever the draft's files change. */
 function useFilesKey(draft: AppDraft | undefined) {
   const [value, setValue] = useState(0);
@@ -290,33 +276,6 @@ function useFilesKey(draft: AppDraft | undefined) {
     return () => clearTimeout(t);
   }, [files]);
   return useMemo(() => ({ value, bump: () => setValue((v) => v + 1) }), [value]);
-}
-
-/** Sends **Fix with AI** to the builder chat. */
-function useFixWithAi(cid: string | undefined) {
-  const { data: messages } = useMessages(cid ?? "");
-  const pickedLeaf = useBranches((s) => (cid ? s.leaf[cid] : undefined));
-  const live = useStreams((s) => (cid ? s.live[cid] !== undefined : false));
-  const send = useSendMessage();
-  const options = useGenerateOptions();
-  return (error: string) => {
-    if (!cid) return;
-    if (live) {
-      toast("The builder is still working. Try again when it's done.");
-      return;
-    }
-    const thread = activeThread(messages ?? [], pickedLeaf);
-    send.mutate(
-      {
-        conversationId: cid,
-        parentId: thread[thread.length - 1]?.id ?? null,
-        text: fixMessage(error),
-        attachments: [],
-        options,
-      },
-      { onError: (e) => toast(errorMessage(e), "error") },
-    );
-  };
 }
 
 function BuilderWelcome({ name }: { name: string }) {

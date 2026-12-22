@@ -98,7 +98,10 @@ pub use extension::{
     SkillDetail, SkillFileChange, SkillInput, SkillSavePreview,
 };
 pub use game::{
-    Game, GameFolderInfo, GameProblem, GameProject, GameSession, MAX_GAME_TITLE_CHARS, NewGame,
+    CreateGame, Game, GameChange, GameCheckpoint, GameCheckpointSummary, GameCheckpoints,
+    GameConsoleLine, GameFile, GameFileText, GameFiles, GameFolderInfo, GameLeftOut,
+    GameLeftOutReason, GamePreviewReport, GameProblem, GameProject, GameRestorePlan, GameSession,
+    GameTemplate, MAX_GAME_TITLE_CHARS, NewGame, NewGameFolder,
 };
 pub use generation::{
     GENERATE_IMAGE, GENERATE_MUSIC, GENERATE_VIDEO, GENERATION_SWITCH, GenerationEndpoint,

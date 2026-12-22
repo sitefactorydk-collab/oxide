@@ -111,12 +111,15 @@ export function ChatView({
   id,
   conversation,
   embedded = false,
+  autoFocus = true,
   onModelChange,
   placeholder,
 }: {
   id: string;
   conversation?: Conversation;
   embedded?: boolean;
+  /** The message box takes the keyboard when the chat opens. */
+  autoFocus?: boolean;
   /** Changes the model (default: the chat list's own mutation). */
   onModelChange?: (model: string) => void;
   /** Shown above the composer while the chat has no messages. */
@@ -348,7 +351,7 @@ export function ChatView({
             leafId={leaf?.id ?? null}
             value={draft}
             onChange={setDraft}
-            autoFocus
+            autoFocus={autoFocus}
             streaming={isLive}
             onStop={() => stop.mutate(id)}
             modelId={convo.model}

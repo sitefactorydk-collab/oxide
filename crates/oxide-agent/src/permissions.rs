@@ -154,7 +154,8 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
             | Builtin::WebFetch
             | Builtin::ProjectSearch
             | Builtin::LoadSkill
-            | Builtin::Preview,
+            | Builtin::Preview
+            | Builtin::GamePreview,
         ) => true,
         ToolKind::Builtin(Builtin::File(op)) => op.read_only(),
         ToolKind::Browser { tool } => browser_tool_reads_only(tool),

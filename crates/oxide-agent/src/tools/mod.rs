@@ -119,6 +119,9 @@ pub enum Builtin {
     /// Serve a shared folder's page over http for a browser (Phase 38; run by the chat
     /// service, which knows the chat's folders).
     Preview,
+    /// Reload the chat's game in Creative Studio and look at it (Phase 51; run by the chat
+    /// service, which knows the chat's game).
+    GamePreview,
     /// Ask the user to turn on a capability that is off (Phase 49; always shows a card; run
     /// by the chat service, which knows the chat's capabilities).
     RequestCapability,
@@ -144,6 +147,7 @@ impl Builtin {
             Builtin::AppBuild(op) => op.name(),
             Builtin::ReportIssue => oxide_core::REPORT_ISSUE,
             Builtin::Preview => oxide_core::workspace::OPEN_PREVIEW,
+            Builtin::GamePreview => crate::games::chat::GAME_PREVIEW,
             Builtin::RequestCapability => oxide_core::REQUEST_CAPABILITY,
         }
     }
@@ -238,7 +242,7 @@ impl ToolEntry {
             ToolKind::Builtin(Builtin::RunPython) => ToolUsageKind::Python,
             ToolKind::Builtin(Builtin::Generate(_)) => ToolUsageKind::Generation,
             ToolKind::Builtin(Builtin::ReportIssue) => ToolUsageKind::Report,
-            ToolKind::Builtin(Builtin::Preview) => ToolUsageKind::Preview,
+            ToolKind::Builtin(Builtin::Preview | Builtin::GamePreview) => ToolUsageKind::Preview,
             ToolKind::Builtin(Builtin::RequestCapability) => ToolUsageKind::Capability,
             ToolKind::Builtin(
                 Builtin::SandboxExec | Builtin::SandboxCopyIn | Builtin::SandboxCopyOut,
@@ -366,6 +370,7 @@ pub struct Tools {
     builder: Option<crate::apps::builder::AppBuilder>,
     reports: Option<crate::reports::Reports>,
     previews: crate::preview::Previews,
+    games: Option<crate::games::Games>,
 }
 
 impl Tools {
@@ -389,6 +394,7 @@ impl Tools {
             builder: None,
             reports: None,
             previews: crate::preview::Previews::default(),
+            games: None,
         }
     }
 
@@ -400,6 +406,16 @@ impl Tools {
 
     pub fn previews(&self) -> &crate::preview::Previews {
         &self.previews
+    }
+
+    /// Gives the chats of games what they need (Phase 51).
+    pub fn with_games(mut self, games: crate::games::Games) -> Self {
+        self.games = Some(games);
+        self
+    }
+
+    pub fn games(&self) -> Option<&crate::games::Games> {
+        self.games.as_ref()
     }
 
     /// Gives chats `report_issue` (Phase 31).
@@ -655,6 +671,7 @@ impl Tools {
                 | Builtin::AppBuild(_)
                 | Builtin::ReportIssue
                 | Builtin::Preview
+                | Builtin::GamePreview
                 | Builtin::RequestCapability,
             )
             | ToolKind::SandboxFile { .. }
@@ -919,6 +936,7 @@ pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
         Builtin::SaveSkill => return crate::skills::save_skill_entry(&[]),
         Builtin::ReportIssue => return crate::reports::report_entry(oxide_core::ISSUES_REPO),
         Builtin::Preview => return crate::preview::preview_entry(),
+        Builtin::GamePreview => return crate::games::chat::preview_entry(),
         Builtin::RequestCapability => {
             return crate::capabilities::request_entry(&oxide_core::Capability::ALL);
         }

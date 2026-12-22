@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { commands, type Game, type NewGame } from "@/bindings";
+import { commands, type CreateGame, type Game, type NewGame } from "@/bindings";
 import { projectKeys } from "@/features/projects/queries";
 import { workspaceKeys } from "@/features/workspace/queries";
 import { unwrap } from "@/lib/api";
@@ -7,6 +7,12 @@ import { unwrap } from "@/lib/api";
 export const gameKeys = {
   all: ["games"] as const,
   list: () => [...gameKeys.all, "list"] as const,
+  chats: (id: string) => [...gameKeys.all, "chats", id] as const,
+  checkpoints: (id: string) => [...gameKeys.all, "checkpoints", id] as const,
+  plan: (id: string, checkpoint: string) => [...gameKeys.all, "plan", id, checkpoint] as const,
+  /** The file list and every file read for the Code view. */
+  files: (id: string) => [...gameKeys.all, "files", id] as const,
+  file: (id: string, path: string) => [...gameKeys.files(id), "text", path] as const,
   picture: (id: string, at: number) => [...gameKeys.all, "picture", id, at] as const,
 };
 
@@ -38,10 +44,10 @@ export function usePickGameFolder() {
   });
 }
 
-export function useAddGame() {
+function useShelfMutation<V>(run: (input: V) => Promise<Game>) {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: NewGame) => unwrap(commands.addGame(input)),
+    mutationFn: run,
     onSuccess: () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: gameKeys.all }),
@@ -49,6 +55,31 @@ export function useAddGame() {
         qc.invalidateQueries({ queryKey: projectKeys.all }),
         qc.invalidateQueries({ queryKey: workspaceKeys.all }),
       ]),
+  });
+}
+
+export function useAddGame() {
+  return useShelfMutation((input: NewGame) => unwrap(commands.addGame(input)));
+}
+
+/** Makes a game from a template. */
+export function useCreateGame() {
+  return useShelfMutation((input: CreateGame) => unwrap(commands.createGame(input)));
+}
+
+/** The ids of the game's chats. The chat list changing (a new chat, one moved) counts too. */
+export function useGameChatIds(id: string) {
+  return useQuery({
+    queryKey: gameKeys.chats(id),
+    queryFn: () => unwrap(commands.gameChats(id)),
+    staleTime: 0,
+  });
+}
+
+export function useGameCheckpoints(id: string) {
+  return useQuery({
+    queryKey: gameKeys.checkpoints(id),
+    queryFn: () => unwrap(commands.gameCheckpoints(id)),
   });
 }
 

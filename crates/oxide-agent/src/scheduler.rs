@@ -395,6 +395,7 @@ impl Scheduler {
                 attachments: Vec::new(),
                 folders: task.folders.clone(),
                 tools: Some(task.tools.clone()),
+                game_id: None,
             })
             .await;
         let (conversation, first) = match started {

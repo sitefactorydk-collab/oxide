@@ -27,12 +27,21 @@ export const DEFAULT_RECENTS_FILTER: RecentsFilter = {
 /** How the Projects page orders its cards. */
 export type ProjectsSort = "updated" | "created" | "name";
 
+export const GAME_CHAT_MIN = 320;
+export const GAME_CHAT_MAX = 900;
+export const GAME_CHAT_DEFAULT = 440;
+
 /** Creative Studio's tabs. */
 export type StudioTab = "apps" | "games";
 
 export function clampSidebarWidth(w: number): number {
   if (!Number.isFinite(w)) return SIDEBAR_DEFAULT;
   return Math.round(Math.min(SIDEBAR_MAX, Math.max(SIDEBAR_MIN, w)));
+}
+
+export function clampGameChatWidth(w: number): number {
+  if (!Number.isFinite(w)) return GAME_CHAT_DEFAULT;
+  return Math.round(Math.min(GAME_CHAT_MAX, Math.max(GAME_CHAT_MIN, w)));
 }
 
 interface UiData {
@@ -60,6 +69,9 @@ interface UiData {
   projectsSort: ProjectsSort;
   /** Creative Studio's tab used last. */
   studioTab: StudioTab;
+  /** The chat beside a game (Phase 51). */
+  gameChatOpen: boolean;
+  gameChatWidth: number;
   /**
    * Model last picked for new chats (`<providerId>/<model>`). When it isn't available,
    * `useNewChatModel` falls back to a listed default.
@@ -88,6 +100,8 @@ interface UiActions {
   setRecentsFilter: (patch: Partial<RecentsFilter>) => void;
   setProjectsSort: (sort: ProjectsSort) => void;
   setStudioTab: (tab: StudioTab) => void;
+  toggleGameChat: () => void;
+  setGameChatWidth: (w: number) => void;
   setModelId: (id: string) => void;
   /** Sets thinking and the effort level together (the model picker's Effort menu). */
   setReasoning: (thinking: boolean, effort: Effort | null) => void;
@@ -113,6 +127,8 @@ export const defaultUiData: UiData = {
   recentsFilter: DEFAULT_RECENTS_FILTER,
   projectsSort: "updated",
   studioTab: "apps",
+  gameChatOpen: true,
+  gameChatWidth: GAME_CHAT_DEFAULT,
   modelId: "anthropic/claude-sonnet-4-5",
   thinking: false,
   effort: null,
@@ -148,6 +164,8 @@ export const useUi = create<UiState>()(
         set((s) => ({ recentsFilter: { ...s.recentsFilter, ...patch } })),
       setProjectsSort: (projectsSort) => set({ projectsSort }),
       setStudioTab: (studioTab) => set({ studioTab }),
+      toggleGameChat: () => set((s) => ({ gameChatOpen: !s.gameChatOpen })),
+      setGameChatWidth: (w) => set({ gameChatWidth: clampGameChatWidth(w) }),
       setModelId: (modelId) => set({ modelId }),
       setReasoning: (thinking, effort) => set({ thinking, effort }),
       setEffort: (effort) => set({ effort }),
@@ -174,6 +192,8 @@ export const useUi = create<UiState>()(
         recentsFilter: s.recentsFilter,
         projectsSort: s.projectsSort,
         studioTab: s.studioTab,
+        gameChatOpen: s.gameChatOpen,
+        gameChatWidth: s.gameChatWidth,
         modelId: s.modelId,
         thinking: s.thinking,
         effort: s.effort,

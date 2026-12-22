@@ -1,8 +1,16 @@
-//! Games on the shelf of Creative Studio (Phase 50).
+//! Games on the shelf of Creative Studio (Phase 50) and the Game Creator (Phase 51):
+//! [`templates`] makes new games, [`files`] is the Code view, [`checkpoints`] keeps versions of
+//! a game's folder, [`chat`] is what a game's chats get.
 //!
 //! A game is an ordinary folder of the user's with a page that starts it. Oxide keeps where
 //! it is and the project it belongs to (`oxide-store`'s `games`), and serves it while it is
-//! played ([`crate::preview::Previews::mount_game`]). Nothing here changes a game's files.
+//! played ([`crate::preview::Previews::mount_game`]). Only the Code view, a restore and a new game write in a
+//! game's folder.
+
+pub mod chat;
+pub mod checkpoints;
+pub mod files;
+pub mod templates;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -42,6 +50,16 @@ struct Inner {
     dir: PathBuf,
     /// Who has each game open; it is served while anyone has.
     sessions: Mutex<HashMap<String, Vec<String>>>,
+    sink: Mutex<Arc<dyn chat::GameSink>>,
+    /// `game_preview` calls waiting for the window, by request id.
+    previews_waiting:
+        Mutex<HashMap<String, tokio::sync::oneshot::Sender<oxide_core::GamePreviewReport>>>,
+    preview_timeout: Mutex<std::time::Duration>,
+    /// One at a time per game: making and restoring checkpoints.
+    checkpointing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
+    /// Why a game's last checkpoint couldn't be made.
+    checkpoint_problems: Mutex<HashMap<String, String>>,
+    limits: checkpoints::Limits,
 }
 
 /// The shelf. Cheap to clone.
@@ -59,13 +77,29 @@ async fn blocking<T: Send + 'static>(
 }
 
 impl Games {
-    /// `dir`: where Oxide keeps the cards' pictures (`<data dir>/games`).
+    /// `dir`: where Oxide keeps the cards' pictures and the checkpoints (`<data dir>/games`).
     pub fn new(store: Store, previews: Previews, dir: PathBuf) -> Self {
+        Self::with_limits(store, previews, dir, checkpoints::Limits::default())
+    }
+
+    /// [`Games::new`] with other sizes for the checkpoints (tests).
+    pub fn with_limits(
+        store: Store,
+        previews: Previews,
+        dir: PathBuf,
+        limits: checkpoints::Limits,
+    ) -> Self {
         Self(Arc::new(Inner {
             store,
             previews,
             dir,
             sessions: Mutex::new(HashMap::new()),
+            sink: Mutex::new(Arc::new(chat::NoGameSink)),
+            previews_waiting: Mutex::new(HashMap::new()),
+            preview_timeout: Mutex::new(chat::preview_timeout()),
+            checkpointing: Mutex::new(HashMap::new()),
+            checkpoint_problems: Mutex::new(HashMap::new()),
+            limits,
         }))
     }
 
@@ -186,7 +220,9 @@ impl Games {
             {
                 store.add_project_folder(project, &info.folder).await?;
             }
-            store.add_game(project, &info.folder, &entry, title).await
+            store
+                .add_game(project, &info.folder, &entry, title, None)
+                .await
         }
         .await;
         if added.is_err()
@@ -218,7 +254,7 @@ impl Games {
             && let Err(e) = tokio::fs::remove_dir_all(&dir).await
             && e.kind() != std::io::ErrorKind::NotFound
         {
-            tracing::warn!("couldn't remove a game's picture: {e}");
+            tracing::warn!("couldn't remove a game's picture and checkpoints: {e}");
         }
     }
 
@@ -341,31 +377,9 @@ impl Games {
     pub async fn save_picture(&self, id: &str, data_url: &str) -> Result<(), AgentError> {
         self.0.store.get_game(id).await?;
         let dir = self.dir_of(id).ok_or(AgentError::NotFound("game"))?;
-        let bad = || invalid("That isn't a picture Oxide can use.");
-        let b64 = data_url
-            .strip_prefix("data:image/jpeg;base64,")
-            .filter(|b| b.len() / 4 * 3 <= MAX_PICTURE_BYTES)
-            .ok_or_else(bad)?;
-        let bytes = STANDARD.decode(b64).map_err(|_| bad())?;
+        let url = data_url.to_owned();
         blocking(move || {
-            let mut reader =
-                image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Jpeg);
-            let mut limits = image::Limits::default();
-            limits.max_image_width = Some(4096);
-            limits.max_image_height = Some(4096);
-            reader.limits(limits);
-            let img = reader
-                .decode()
-                .map_err(|_| invalid("That isn't a picture Oxide can use."))?;
-            let img = if img.width().max(img.height()) > PICTURE_SIDE {
-                img.thumbnail(PICTURE_SIDE, PICTURE_SIDE)
-            } else {
-                img
-            };
-            let mut out = Vec::new();
-            image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
-                .encode_image(&img.to_rgb8())
-                .map_err(invalid)?;
+            let out = clean_jpeg(&url, PICTURE_SIDE)?;
             std::fs::create_dir_all(&dir).map_err(invalid)?;
             std::fs::write(dir.join(PICTURE_FILE), out).map_err(invalid)
         })
@@ -398,6 +412,32 @@ impl Games {
         }
         Ok(g.folder)
     }
+}
+
+/// A picture from a game's own page, decoded and written anew at most `side` pixels long.
+fn clean_jpeg(data_url: &str, side: u32) -> Result<Vec<u8>, AgentError> {
+    let bad = || invalid("That isn't a picture Oxide can use.");
+    let b64 = data_url
+        .strip_prefix("data:image/jpeg;base64,")
+        .filter(|b| b.len() / 4 * 3 <= MAX_PICTURE_BYTES)
+        .ok_or_else(bad)?;
+    let bytes = STANDARD.decode(b64).map_err(|_| bad())?;
+    let mut reader = image::ImageReader::with_format(Cursor::new(bytes), image::ImageFormat::Jpeg);
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(4096);
+    limits.max_image_height = Some(4096);
+    reader.limits(limits);
+    let img = reader.decode().map_err(|_| bad())?;
+    let img = if img.width().max(img.height()) > side {
+        img.thumbnail(side, side)
+    } else {
+        img
+    };
+    let mut out = Vec::new();
+    image::codecs::jpeg::JpegEncoder::new_with_quality(&mut out, 82)
+        .encode_image(&img.to_rgb8())
+        .map_err(invalid)?;
+    Ok(out)
 }
 
 fn problem_of(g: &Game) -> Option<GameProblem> {

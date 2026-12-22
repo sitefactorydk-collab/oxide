@@ -274,6 +274,7 @@ mod tests {
                 attachments: vec![],
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");

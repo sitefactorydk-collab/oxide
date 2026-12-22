@@ -168,6 +168,12 @@ and the data folder anyway.
   (`src-tauri/src/webview.rs`): with it, the packaged app can't frame a page from this
   computer. Oxide's own policies still decide what its window and the sandboxed frames reach;
   a game could reach local servers either way, since it comes from this computer itself.
+- **The Game Creator (Phase 51)** writes in a game's folder only for a new game (never over a file
+  that is there), a save in the Code view, and a restore. Paths go through the same checks as the
+  file tools, so links can't lead out of the folder. A restore writes only paths a checkpoint
+  recorded, and deletes only files the user ticked that the checkpoint made just before holds.
+- `game_preview` runs without a card: it reloads the user's own game in its own frame. What comes
+  back (console lines, a picture) is the game's word; the picture is decoded and written anew.
 
 ## Known limitations
 - `run_python` runs with the user's rights (it asks first, every time).

@@ -1872,7 +1872,7 @@ Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the U
 4. A syntax error in `src/main.js` shows in the console drawer with file and line.
 5. The hanging game: Oxide stays usable and the game can be closed.
 
-*Done 2026-12-22* (see PROGRESS.md; `ceaee66`, `6598a33`, every manual check passed in a dev build). Deviations: the preview server uses the first free port of 47861–47868 instead of remembering the last one, so `frame-src` can name exact ports; WebView2's Local Network Access check is off for Oxide's windows, or the packaged app couldn't frame a game; a hanging game stays in its frame on Windows (it has a process of its own there), while macOS and Linux would need a window of its own.
+*Done 2026-12-22* (see PROGRESS.md; `ceaee66`, `6598a33`, every manual check passed, also in the installed v1.0.25). Deviations: the preview server uses the first free port of 47861–47868 instead of remembering the last one, so `frame-src` can name exact ports; WebView2's Local Network Access check is off for Oxide's windows, or the packaged app couldn't frame a game; a hanging game stays in its frame on Windows (it has a process of its own there), while macOS and Linux would need a window of its own.
 
 ### Phase 51 — Game Creator: a chat beside the running game
 **Goal:** from "New game" to a playable first version in one place, with every step undoable.
@@ -1899,6 +1899,8 @@ Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the U
 2. Ask for a small game idea: design and milestones come first; after a yes, milestone 1 is built and shows in Play.
 3. Break it on purpose, use **Fix with AI**, then restore the checkpoint before the break.
 4. Emberfall opens in the workspace with its existing chats.
+
+*Built 2026-12-22* (see PROGRESS.md; the Windows run and the exit check are still open). Deviations: the game is paused while Code is showing, because Chromium gives an invisible frame no animation frames, and is drawn under the code while `game_preview` looks; the folder is also kept before a reply's first change, so the user's own edits are in a checkpoint; Oxide itself refuses code before the plan, not only the prompt.
 
 ### Phase 51b — Scene tree, scenes as data and a Blender asset library
 **Goal:** the user can see and point at what's in the game, and assets have a home.

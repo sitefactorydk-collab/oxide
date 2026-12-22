@@ -16,6 +16,7 @@
     "bindings": "cargo test -p oxide --lib export_bindings",
     "sdk-types": "node scripts/sdk-dts.mjs",
     "game-bridge": "node scripts/build-game-bridge.mjs",
+    "game-libs": "node scripts/build-game-libs.mjs",
     "fetch-uv": "node scripts/fetch-uv.mjs",
     "extension": "node scripts/build-extension.mjs"
   },

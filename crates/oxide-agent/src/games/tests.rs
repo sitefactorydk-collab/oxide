@@ -2,6 +2,9 @@
 
 use super::*;
 
+#[path = "creator_tests.rs"]
+mod creator;
+
 struct Fixture {
     tmp: tempfile::TempDir,
     store: Store,
@@ -10,13 +13,17 @@ struct Fixture {
 
 impl Fixture {
     async fn new() -> Self {
+        Self::with(checkpoints::Limits::default()).await
+    }
+
+    async fn with(limits: checkpoints::Limits) -> Self {
         let tmp = tempfile::tempdir().expect("tmp");
         let data = tmp.path().join("oxide");
         std::fs::create_dir_all(data.join("inside")).expect("dirs");
         std::fs::write(data.join("inside/index.html"), "x").expect("file");
         let store = Store::open_in_memory().await.expect("store");
         let previews = Previews::new(std::slice::from_ref(&data), false, Vec::new());
-        let games = Games::new(store.clone(), previews, data.join("games"));
+        let games = Games::with_limits(store.clone(), previews, data.join("games"), limits);
         Self { tmp, store, games }
     }
 

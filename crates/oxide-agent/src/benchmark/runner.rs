@@ -436,6 +436,7 @@ impl Benchmarks {
                 attachments: Vec::new(),
                 folders: Vec::new(),
                 tools: None,
+                game_id: None,
             })
             .await?;
         let cid = conversation.id.clone();

@@ -184,6 +184,8 @@ export const da: Catalog = {
   "toolsum.report.many": "indsendte {n} rapporter",
   "toolsum.preview.one": "åbnede en forhåndsvisning",
   "toolsum.preview.many": "åbnede {n} forhåndsvisninger",
+  "toolsum.game.one": "så på spillet",
+  "toolsum.game.many": "så på spillet {n} gange",
   "toolsum.connector.one": "brugte {name}",
   "toolsum.connector.many": "brugte {name} {n} gange",
   "toolsum.failed": "{n} mislykkedes",

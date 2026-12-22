@@ -53,6 +53,7 @@ use crate::compaction::{
     with_latest_request, with_notes,
 };
 use crate::context::{PromptContext, SandboxPrompt, plan_request, request_messages, system_prompt};
+use crate::games::chat::{GAME_PREVIEW, GameTurn};
 use crate::knowledge::{
     KnowledgePlan, chat_budget, plan_knowledge, project_search_entry, run_project_search,
 };
@@ -244,6 +245,8 @@ pub struct ChatService {
     /// Lines a file tool added to a Markdown file, by (chat id, path as the model gave it), for
     /// the claim check (Phase 47); taken when the call's result goes into the reply.
     markdown_added: Mutex<HashMap<(String, String), String>>,
+    /// The running replies of games' chats, by chat id (Phase 51).
+    game_turns: Mutex<HashMap<String, Arc<GameTurn>>>,
 }
 
 /// A chat's last request: its prompt overhead (system prompt, tools), how the provider's own
@@ -481,6 +484,7 @@ fn restrict_chat_tools(chat: &mut oxide_core::ChatTools, only: &[String]) {
         RUN_COMMAND,
         RUN_PYTHON,
         OPEN_PREVIEW,
+        GAME_PREVIEW,
         SANDBOX_SWITCH,
         BROWSER_SWITCH,
         CHROME_SWITCH,
@@ -532,6 +536,7 @@ impl ChatService {
             safety_timeout: Mutex::new(SAFETY_TIMEOUT),
             pending_notes: Mutex::new(HashMap::new()),
             markdown_added: Mutex::new(HashMap::new()),
+            game_turns: Mutex::new(HashMap::new()),
         })
     }
 
@@ -1213,6 +1218,13 @@ impl ChatService {
         let mut reply = ReplyBuilder::default();
         reply.start_clock();
         let mut provider_label = String::new();
+        // A chat of a game (Phase 51); a benchmark run has only its own tools.
+        if let Some(games) = self.tools.games()
+            && self.run_limits(&cid).only_tools.is_none()
+            && let Some(turn) = games.turn(&cid, self.is_unattended(&cid)).await
+        {
+            lock(&self.game_turns).insert(cid.clone(), Arc::new(turn));
+        }
 
         let outcome = match self
             .run(
@@ -1305,6 +1317,15 @@ impl ChatService {
             },
             None => None,
         };
+        // A game's reply: a checkpoint of its folder when files changed (Phase 51).
+        let game_turn = lock(&self.game_turns).remove(&cid);
+        if let Some(turn) = game_turn {
+            let request = thread
+                .last()
+                .map(|m| plain_text(&m.content))
+                .unwrap_or_default();
+            turn.finish(&request).await;
+        }
         // A reply that ends on its own has finished its plan, even when the model forgot to
         // tick off the last steps: close the list it kept in this reply.
         if stop_reason == StopReason::EndTurn
@@ -1528,6 +1549,17 @@ impl ChatService {
                 tool_set.entries.push(crate::tasks::task_list_entry());
             }
         }
+        // A game's chat also has the game skills, unless the user has skills of these names.
+        let game_turn = lock(&self.game_turns).get(&conversation.id).cloned();
+        if game_turn.is_some() && caps.tools && chat_tools.allows_builtin(oxide_core::LOAD_SKILL) {
+            let more = crate::games::chat::skills_besides(&self.skill_names().await);
+            if !more.is_empty() {
+                tool_set.skills.extend(more);
+                if tool_set.find(oxide_core::LOAD_SKILL).is_none() {
+                    tool_set.entries.push(crate::skills::load_skill_entry());
+                }
+            }
+        }
         // Agentic work: the task list, and file tools (and the shell) in granted folders.
         let workspace = self.store.chat_workspace(&conversation.id).await?;
         let sandbox = tokio::task::spawn_blocking(move || Sandbox::new(&workspace))
@@ -1562,6 +1594,9 @@ impl ChatService {
                 if chat_tools.allows_builtin(OPEN_PREVIEW) {
                     own.push(crate::preview::preview_entry());
                 }
+            }
+            if game_turn.is_some() && chat_tools.allows_builtin(GAME_PREVIEW) {
+                own.push(crate::games::chat::preview_entry());
             }
             if cap_on(oxide_core::Capability::Shell)
                 && !sandbox.is_empty()
@@ -1764,6 +1799,13 @@ impl ChatService {
             && chat_tools.allows_builtin(CHROME_SWITCH)
             && self.tools.chrome().is_some()
             && limits.only_tools.is_none();
+        let game_prompt = match &game_turn {
+            Some(t) if caps.tools => {
+                let t = Arc::clone(t);
+                tokio::task::spawn_blocking(move || t.prompt()).await.ok()
+            }
+            _ => None,
+        };
         let prompt_context = PromptContext {
             user_name: &settings.profile.name,
             now_ms: now_ms(),
@@ -1803,6 +1845,7 @@ impl ChatService {
             browser: browser_on,
             chrome: chrome_on,
             preview: tool_set.entries.iter().any(|e| e.api_name == OPEN_PREVIEW),
+            game: game_prompt.as_deref(),
             chrome_closes_tabs: settings.chrome.close_tabs,
             computer: computer_prompt,
             save_skill: tool_set
@@ -3147,7 +3190,7 @@ impl ChatService {
             // Skills are Oxide's own files, only read.
             ToolKind::Builtin(Builtin::LoadSkill) => false,
             // A read-only preview of a folder the user shared, on this computer only.
-            ToolKind::Builtin(Builtin::Preview) => false,
+            ToolKind::Builtin(Builtin::Preview | Builtin::GamePreview) => false,
             ToolKind::Builtin(
                 Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability,
             ) => true,
@@ -3637,6 +3680,8 @@ impl ChatService {
         let browser_llm = setup.browser_llm.as_ref();
         let cap = setup.result_cap;
         let app_builder = setup.app_builder.as_deref();
+        let game_turn = lock(&self.game_turns).get(cid).cloned();
+        let game_turn = game_turn.as_deref();
         let fetch_hint = fetch_failure_hint(
             setup
                 .tool_set
@@ -3673,6 +3718,14 @@ impl ChatService {
         let (computer_done, computer_turn) = watch::channel(0usize);
         let computer_done = &computer_done;
         let computer_failed = &std::sync::atomic::AtomicBool::new(false);
+        // `game_preview` looks at the game after the step's earlier changes, also when one of
+        // them waits for approval (Phase 51).
+        let (writes_done, writes_seen) = watch::channel(Vec::<usize>::new());
+        let writes_done = &writes_done;
+        let writes: Vec<usize> = (0..ready.len())
+            .filter(|i| ready.get(*i).is_some_and(|r| may_write(&r.entry)))
+            .collect();
+        let writes = &writes;
         let computer_display = setup.computer_display.as_deref();
         let model_id = setup.model_id.as_str();
         // Time while a card waits for the user (Phase 46f).
@@ -3684,7 +3737,15 @@ impl ChatService {
             let order = chrome_order.get(i).copied().flatten();
             let mut computer_turn = computer_turn.clone();
             let computer_k = computer_order.get(i).copied().flatten();
+            let mut writes_seen = writes_seen.clone();
             async move {
+                let _written = writes.contains(&i).then_some(Written(writes_done, i));
+                if r.entry.kind == ToolKind::Builtin(Builtin::GamePreview) {
+                    let earlier = |seen: &Vec<usize>| {
+                        writes.iter().filter(|w| **w < i).all(|w| seen.contains(w))
+                    };
+                    let _ = writes_seen.wait_for(earlier).await;
+                }
                 let _in_order = match order {
                     Some(k) => {
                         let _ = chrome_turn.wait_for(|n| *n >= k).await;
@@ -3928,7 +3989,36 @@ impl ChatService {
                         id: r.call.id.clone(),
                     },
                 );
-                let out = if r.entry.kind == ToolKind::Builtin(Builtin::ProjectSearch) {
+                // A game's chat (Phase 51): the folder is kept before the reply's first change,
+                // and in a new game the plan comes before code.
+                let refused = match (&r.entry.kind, game_turn) {
+                    (ToolKind::Builtin(Builtin::File(op)), Some(t)) => {
+                        t.refuse(*op, &r.input, sandbox)
+                    }
+                    _ => None,
+                };
+                let writes = game_turn.filter(|_| refused.is_none() && may_write(&r.entry));
+                if let Some(t) = writes {
+                    t.before_change().await;
+                }
+                let out = if let Some(why) = refused {
+                    ToolOutput::error(why)
+                } else if let (ToolKind::Builtin(Builtin::GamePreview), Some(t)) =
+                    (&r.entry.kind, game_turn)
+                {
+                    let started = Instant::now();
+                    let mut out = t.preview(&r.input).await;
+                    out.duration_ms =
+                        u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    out
+                } else if let Some(out) = match (&r.entry.kind, game_turn) {
+                    (ToolKind::Builtin(Builtin::LoadSkill), Some(t)) => {
+                        t.load_skill(&r.input, &self.skill_names().await)
+                    }
+                    _ => None,
+                } {
+                    out
+                } else if r.entry.kind == ToolKind::Builtin(Builtin::ProjectSearch) {
                     let started = Instant::now();
                     let mut out = run_project_search(&self.store, project_id, &r.input).await;
                     out.duration_ms =
@@ -4052,6 +4142,14 @@ impl ChatService {
                     }
                     out
                 };
+                if let Some(t) = writes {
+                    if let ToolKind::Builtin(Builtin::File(op)) = r.entry.kind
+                        && !out.is_error
+                    {
+                        t.ran(op, &r.input, sandbox);
+                    }
+                    t.after_change().await;
+                }
                 // The hints for refused browser calls (Phase 44: they used to be added only to
                 // calls that failed before running).
                 let mut out = self.with_result_hints(Some(&r.entry), &r.input, out).await;
@@ -4084,6 +4182,19 @@ impl ChatService {
             }
         }
         finished
+    }
+
+    /// The names of the user's skills, switched off or not.
+    async fn skill_names(&self) -> Vec<String> {
+        let Some(skills) = self.tools.skills().cloned() else {
+            return Vec::new();
+        };
+        tokio::task::spawn_blocking(move || {
+            let all = skills.list().into_iter();
+            all.flat_map(|s| [s.name, s.folder]).collect()
+        })
+        .await
+        .unwrap_or_default()
     }
 
     /// Runs a file tool, the task list or a shell command for a chat.
@@ -5237,6 +5348,15 @@ impl ChatService {
     }
 }
 
+/// Says that the call at this place in the step is over, however it ended.
+struct Written<'a>(&'a watch::Sender<Vec<usize>>, usize);
+
+impl Drop for Written<'_> {
+    fn drop(&mut self) {
+        self.0.send_modify(|v| v.push(self.1));
+    }
+}
+
 /// The text blocks of a message (no tool results or files), joined by blank lines.
 /// Lets the next in-order call run when this one is over (however it ends).
 struct InOrder<'a>(&'a watch::Sender<usize>);
@@ -5386,6 +5506,19 @@ fn play_records(input_json: &str) -> bool {
         .ok()
         .and_then(|v| v.get("record").cloned())
         .is_some_and(|r| !matches!(r, Value::Null | Value::Bool(false)))
+}
+
+/// Whether a call may change files in the shared folders (a game's folder is kept first).
+fn may_write(entry: &ToolEntry) -> bool {
+    match &entry.kind {
+        ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
+        ToolKind::Builtin(Builtin::RunCommand | Builtin::RunPython | Builtin::SandboxCopyOut) => {
+            true
+        }
+        // Blender's exporter, for one.
+        ToolKind::Mcp { .. } => !entry.read_only,
+        _ => false,
+    }
 }
 
 /// Whether a tool changes the shared folders' files (a successful call ends a run of
@@ -6520,6 +6653,7 @@ pub(crate) mod tests {
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -8591,6 +8725,7 @@ pub(crate) mod tests {
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -8702,6 +8837,7 @@ pub(crate) mod tests {
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -8946,6 +9082,7 @@ pub(crate) mod tests {
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -9430,6 +9567,7 @@ pub(crate) mod tests {
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -10465,6 +10603,7 @@ class Agent:
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -10765,6 +10904,244 @@ class Agent:
 
     fn title_step() -> Vec<Step> {
         vec![text("T"), ev(ChatEvent::Stop(StopReason::EndTurn))]
+    }
+
+    // ----- A game's chat (Phase 51) -----
+
+    /// What the window heard: (game, ended).
+    #[derive(Default)]
+    struct GameEvents(Mutex<Vec<bool>>);
+
+    impl crate::games::chat::GameSink for GameEvents {
+        fn files_changed(&self, _: &str, _: &str, ended: bool) {
+            lock(&self.0).push(ended);
+        }
+        fn preview_request(&self, _: &str, _: &str, _: u32) {}
+    }
+
+    struct GameFixture {
+        f: Fixture,
+        games: crate::games::Games,
+        game: oxide_core::Game,
+        events: Arc<GameEvents>,
+        _tmp: tempfile::TempDir,
+    }
+
+    impl GameFixture {
+        /// A new top-down game and a chat of it that wrote `first`; file changes don't ask.
+        async fn new(scripts: Vec<Vec<Step>>, first: &str, skill: Option<&str>) -> Self {
+            let tmp = tempfile::tempdir().expect("tmp");
+            let place = tmp.path().join("swamp");
+            std::fs::create_dir_all(&place).expect("dirs");
+            let mut f = fixture(scripts).await;
+            let games = crate::games::Games::new(
+                f.store.clone(),
+                crate::preview::Previews::default(),
+                tmp.path().join("oxide"),
+            );
+            let events = Arc::new(GameEvents::default());
+            games.set_sink(events.clone());
+            let game = games
+                .create(oxide_core::CreateGame {
+                    title: "Swamp".into(),
+                    place: place.to_string_lossy().into_owned(),
+                    template: oxide_core::GameTemplate::TopDown,
+                })
+                .await
+                .expect("creates");
+            let mut settings = f.store.app_settings().await.expect("settings");
+            settings.tools.default_mode = PermissionMode::Auto;
+            f.store.save_app_settings(settings).await.expect("saves");
+            let skills = crate::skills::Skills::new(tmp.path().join("skills"));
+            if let Some(name) = skill {
+                skills
+                    .create(&oxide_core::SkillInput {
+                        name: name.into(),
+                        description: "The user's own.".into(),
+                        body: "Mine.".into(),
+                    })
+                    .expect("creates");
+            }
+            let secrets: Arc<dyn SecretStore> = Arc::new(MemorySecrets::default());
+            let registry = Arc::new(ModelRegistry::with_connector(
+                f.store.clone(),
+                secrets.clone(),
+                fake_connector(f.fake.clone()),
+            ));
+            let tools = Tools::new(None, secrets, None)
+                .with_skills(skills)
+                .with_games(games.clone());
+            f.service = ChatService::new(f.store.clone(), registry, f.sink.clone(), tools);
+            let (chat, message) = f
+                .store
+                .start_conversation(StartConversation {
+                    text: first.into(),
+                    model: "lmstudio/fake-model".into(),
+                    project_id: Some(game.project_id.clone()),
+                    attachments: Vec::new(),
+                    folders: vec![],
+                    tools: None,
+                    game_id: Some(game.id.clone()),
+                })
+                .await
+                .expect("chat");
+            f.chat = chat;
+            f.first = message;
+            Self {
+                f,
+                games,
+                game,
+                events,
+                _tmp: tmp,
+            }
+        }
+
+        async fn run(&self) -> Message {
+            self.f
+                .service
+                .reply(
+                    &self.f.chat.id,
+                    &self.f.first.id,
+                    GenerateOptions::default(),
+                )
+                .await
+                .expect("starts");
+            self.f.sink.wait_finished().await;
+            saved(&self.f)
+        }
+
+        fn has(&self, path: &str) -> bool {
+            std::path::Path::new(&self.game.folder).join(path).exists()
+        }
+
+        async fn labels(&self) -> Vec<String> {
+            let c = self.games.checkpoints(&self.game.id).await.expect("lists");
+            c.list.into_iter().map(|c| c.label).collect()
+        }
+
+        fn events(&self) -> Vec<bool> {
+            lock(&self.events.0).clone()
+        }
+    }
+
+    fn write_call(id: &str, path: &str) -> Vec<Step> {
+        call(
+            id,
+            "write_file",
+            &json!({"path": path, "content": "text\n"}).to_string(),
+        )
+    }
+
+    #[tokio::test]
+    async fn a_new_game_is_planned_before_code() {
+        let mut plan = write_call("c1", "src/tower.js");
+        plan.extend(write_call("c2", "DESIGN.md"));
+        let g = GameFixture::new(
+            vec![
+                turn(plan, StopReason::ToolUse),
+                turn(write_call("c3", "src/tower.js"), StopReason::ToolUse),
+                turn(vec![text("Shall I start?")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "a tower defence in a swamp",
+            None,
+        )
+        .await;
+        let m = g.run().await;
+        let (why, failed) = result_of(&m, "c1");
+        assert!(
+            failed && why.contains("DESIGN.md and MILESTONES.md first"),
+            "{why}"
+        );
+        assert!(!result_of(&m, "c2").1);
+        let (why, failed) = result_of(&m, "c3");
+        assert!(failed && why.contains("End your reply now"), "{why}");
+        assert!(g.has("DESIGN.md") && !g.has("src/tower.js"));
+        assert_eq!(
+            g.labels().await,
+            ["After: a tower defence in a swamp", "The new game"]
+        );
+        assert_eq!(g.events(), [false, true]);
+
+        // What the model was told and offered.
+        let req = &g.f.fake.requests()[0];
+        let system = req.system.clone().unwrap_or_default();
+        for part in [
+            "“Swamp”",
+            "ARCHITECTURE.md",
+            "Write no code before",
+            "- playtest:",
+        ] {
+            assert!(system.contains(part), "{part} in {system}");
+        }
+        let names: Vec<_> = req.tools.iter().map(|t| t.name.as_str()).collect();
+        for t in ["game_preview", "load_skill", "write_file"] {
+            assert!(names.contains(&t), "{t} in {names:?}");
+        }
+        // Once the design is there, the next reply may write code.
+        let turn = g.games.turn(&g.f.chat.id, false).await.expect("a turn");
+        assert!(!turn.prompt().contains("Write no code"));
+        assert!(turn.prompt().contains("DESIGN.md"));
+    }
+
+    #[tokio::test]
+    async fn a_small_change_needs_no_plan_and_the_users_own_changes_are_kept_first() {
+        let again = write_call("c2", "src/config.js");
+        let mut look = call("c3", "game_preview", "{}");
+        look.extend(call("c4", "load_skill", r#"{"name":"playtest"}"#));
+        look.extend(call("c5", "load_skill", r#"{"name":"game-assets"}"#));
+        let g = GameFixture::new(
+            vec![
+                turn(write_call("c1", "src/config.js"), StopReason::ToolUse),
+                turn(again, StopReason::ToolUse),
+                turn(look, StopReason::ToolUse),
+                turn(vec![text("Done.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "make him faster",
+            Some("playtest"),
+        )
+        .await;
+        std::fs::write(
+            std::path::Path::new(&g.game.folder).join("mine.txt"),
+            "my note",
+        )
+        .expect("writes");
+        let m = g.run().await;
+        assert!(result_of(&m, "c1").1);
+        assert!(!result_of(&m, "c2").1);
+        assert_eq!(
+            g.labels().await,
+            ["After: make him faster", "Your own changes", "The new game"]
+        );
+        // Nobody has the game open.
+        assert!(result_of(&m, "c3").0.contains("isn't open"));
+        // The user's playtest skill wins; the other one is Oxide's.
+        assert!(result_of(&m, "c4").0.contains("Mine."));
+        assert!(result_of(&m, "c5").0.contains("Blender builds the asset"));
+        let system = g.f.fake.requests()[0].system.clone().unwrap_or_default();
+        assert_eq!(system.matches("- playtest:").count(), 1);
+        assert!(system.contains("- playtest: The user's own."));
+    }
+
+    #[tokio::test]
+    async fn a_reply_without_changes_makes_no_checkpoint() {
+        let g = GameFixture::new(
+            vec![
+                turn(
+                    call("c1", "read_file", r#"{"path":"src/config.js"}"#),
+                    StopReason::ToolUse,
+                ),
+                turn(vec![text("It is 5.5.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "how fast is he?",
+            None,
+        )
+        .await;
+        g.run().await;
+        assert_eq!(g.labels().await, ["The new game"]);
+        assert!(g.events().is_empty());
     }
 
     #[tokio::test]
@@ -12038,6 +12415,7 @@ class Agent:
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");
@@ -12437,6 +12815,7 @@ class Agent:
             attachments: vec![],
             folders: vec![],
             tools: None,
+            game_id: None,
         };
         let (inside, _) = f
             .store
@@ -12821,6 +13200,7 @@ class Agent:
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("chat");

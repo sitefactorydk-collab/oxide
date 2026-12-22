@@ -1,0 +1,108 @@
+"""Plays one game template in Chrome for `real_games.rs`: drive_games.py CHROME TEMPLATE URL."""
+
+import sys
+
+from playwright.sync_api import sync_playwright
+
+chrome, template, url = sys.argv[1:4]
+ARGS = ["--use-angle=swiftshader", "--enable-unsafe-swiftshader", "--ignore-gpu-blocklist"]
+problems = []
+
+
+def said(message):
+    # The software renderer's own remarks aren't the game's.
+    if message.type in ("error", "warning") and "GL Driver Message" not in message.text:
+        problems.append(f"{message.type}: {message.text}")
+
+
+def close(a, b, by):
+    return abs(a - b) <= by
+
+
+with sync_playwright() as p:
+    page = p.chromium.launch(executable_path=chrome, args=ARGS).new_page(
+        viewport={"width": 640, "height": 400}
+    )
+    page.on("console", said)
+    page.on("pageerror", lambda e: problems.append(f"uncaught: {e}"))
+    page.on("requestfailed", lambda r: problems.append(f"failed: {r.url}"))
+    page.goto(url)
+    page.wait_for_function("window.game?.debug && game.time > 0.3", timeout=60_000)
+    state = lambda: page.evaluate("JSON.parse(JSON.stringify(game.debug.state()))")
+    until = lambda js: page.wait_for_function(js, timeout=20_000)
+
+    if template == "empty":
+        before = state()["camera"]
+        page.mouse.move(300, 200)
+        page.mouse.down()
+        page.mouse.move(400, 220, steps=4)
+        page.mouse.up()
+        page.wait_for_timeout(300)
+        assert not close(state()["camera"]["x"], before["x"], 0.5), "dragging turns the camera"
+
+    if template == "top-down":
+        start = state()["player"]
+        x, y = page.evaluate("game.debug.screen(game.player.x + 3, game.player.z + 1)")
+        page.mouse.click(x, y)
+        until("!game.player.target")
+        now = state()["player"]
+        assert close(now["x"], start["x"] + 3, 0.2) and close(now["z"], start["z"] + 1, 0.2), now
+        page.keyboard.down("KeyA")
+        until(f"game.player.x < {start['x'] + 2}")
+        page.keyboard.up("KeyA")
+        # Next to an enemy: a strike hurts it, and it bites back.
+        page.evaluate(
+            """() => {
+              const e = game.enemies[0];
+              game.debug.teleport(e.x - 1.5, e.z);
+              game.player.facing = Math.PI / 2;
+            }"""
+        )
+        page.keyboard.press("Space")
+        until("game.enemies[0].life < 50")
+        until("game.player.life < 100")
+        until("game.phase === 'lost'")
+        page.keyboard.press("KeyR")
+        until("game.phase === 'playing' && game.player.life === 100")
+        page.evaluate("game.enemies.length = 0")
+        until("game.phase === 'won'")
+
+    if template == "platformer":
+        until("game.player.grounded")
+        page.keyboard.press("Space")
+        until("game.player.y > 3.5")
+        until("game.player.grounded")
+        # Every platform to the goal, with keys only.
+        page.evaluate(
+            """() => {
+              const at = [[0, 12], [10.5, 4], [17, 4], [23, 3], [29, 4], [38, 8]];
+              const key = (type, code) => dispatchEvent(new KeyboardEvent(type, { code }));
+              let next = 0;
+              const go = () => {
+                if (game.phase === "won") return;
+                requestAnimationFrame(go);
+                const p = game.player;
+                const on = at.findIndex(([x, w]) => Math.abs(p.x - x) <= w / 2 + 0.3);
+                let to = next === 5 ? 40 : at[next][0];
+                if (p.grounded && on >= 0) next = on;
+                if (p.grounded && on >= 0 && on < 5) {
+                  to = 99;
+                  if (p.x > at[on][0] + at[on][1] / 2 - 0.9) {
+                    key("keydown", "Space");
+                    key("keyup", "Space");
+                    next = on + 1;
+                  }
+                }
+                key(to > p.x + 0.2 ? "keydown" : "keyup", "KeyD");
+                key(to < p.x - 0.2 ? "keydown" : "keyup", "KeyA");
+              };
+              go();
+            }"""
+        )
+        page.wait_for_function("game.phase === 'won'", timeout=90_000)
+        page.keyboard.press("KeyR")
+        page.evaluate("game.debug.teleport(14, 5)")
+        until("game.falls === 1 && game.player.x < 0")
+
+    assert not problems, problems
+    print(f"{template}: {state()}")

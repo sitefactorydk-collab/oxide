@@ -312,6 +312,7 @@ mod tests {
                 attachments: Vec::new(),
                 folders: vec![],
                 tools: None,
+                game_id: None,
             })
             .await
             .expect("ok");
@@ -497,6 +498,7 @@ mod tests {
                     thumbnail: None,
                     note: None,
                 }],
+                game_id: None,
             })
             .await
             .expect("starts with only a file");

@@ -242,7 +242,9 @@ impl AppState {
             data_dir.join("recordings"),
         ))
         .with_generation(generation.clone())
-        .with_previews(previews);
+        .with_previews(previews)
+        // Games' chats: `game_preview`, the game skills, checkpoints (Phase 51).
+        .with_games(games.clone());
         // Utility Apps (Phase 20) and their builder (Phase 21), whose chats get its tools.
         // Apps' own folders (`oxide.folder`) never reach Oxide's data, config or logs.
         let utility_apps = UtilityApps::new(data_dir.join("apps"), store.clone(), secrets.clone())

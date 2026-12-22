@@ -18,7 +18,7 @@ export function RemoveGameDialog({ game, onClose }: { game: Game | null; onClose
           <AlertDialog.Description className="mt-3 text-base text-fg-muted">
             No files are deleted: the game stays in{" "}
             <span className="break-all">{game?.folder}</span>, and its project and chats stay too.
-            You can add it again at any time.
+            You can add it again at any time. Its checkpoints, which Oxide keeps, are deleted.
           </AlertDialog.Description>
           <div className="mt-5 flex justify-end gap-2">
             <AlertDialog.Cancel className="h-9 rounded-lg px-3.5 text-base text-fg-muted hover:bg-hover">

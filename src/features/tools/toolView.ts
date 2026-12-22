@@ -473,7 +473,9 @@ export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind 
   if (call.server === "computer" && call.tool === "computer") return "computer";
   if (isGenerationCall(call)) return "generation";
   if (call.server === null && call.tool === "report_issue") return "report";
-  if (call.server === null && call.tool === "open_preview") return "preview";
+  if (call.server === null && (call.tool === "open_preview" || call.tool === GAME_PREVIEW)) {
+    return "preview";
+  }
   return "connector";
 }
 
@@ -553,6 +555,11 @@ export function callHeadline(call: ToolCallView): { action: string; detail: stri
       return { action: n ? `Filed report #${n}` : "Report", detail };
     }
     case "preview": {
+      if (call.tool === GAME_PREVIEW) {
+        if (busy) return { action: "Looking at", detail: "the game" };
+        if (call.status === "error") return { action: "Couldn't look at", detail: "the game" };
+        return { action: "Looked at", detail: "the game" };
+      }
       const page = detail ? (detail.split(/[\\/]/).filter(Boolean).pop() ?? detail) : "";
       if (busy) return { action: "Opening a preview of", detail: page || "the shared folder" };
       if (call.status === "error") return { action: "Couldn't preview", detail: page };
@@ -752,6 +759,9 @@ export function filedUrl(call: Pick<ToolCallView, "result" | "isError">): string
   }
   return null;
 }
+
+/** Reloads the chat's game and looks at it (Phase 51). */
+const GAME_PREVIEW = "game_preview";
 
 /** The address `open_preview` returned (`null`: none yet, or it failed). */
 export function previewUrl(call: Pick<ToolCallView, "result" | "isError">): string | null {

@@ -1,7 +1,10 @@
 import type {
   CommandError,
   Game,
+  GameCheckpoint,
   GameFolderInfo,
+  GamePreviewReport,
+  GameRestorePlan,
   Result,
   commands as RealCommands,
 } from "@/bindings";
@@ -22,6 +25,17 @@ interface FakeGamesState {
   opened: string[];
   pictures: Map<string, string>;
   ownOrigin: boolean;
+  /** The files of every game, by path; `null`: not a text file. */
+  files: Map<string, string | null>;
+  /** Folders "New game" finds something in. */
+  taken: Set<string>;
+  checkpoints: GameCheckpoint[];
+  plan: Omit<GameRestorePlan, "checkpoint">;
+  restored: Array<{ checkpoint: string; remove: string[] }>;
+  /** Chats of a game, when they aren't all its project's. */
+  chats: Map<string, string[]>;
+  linked: Array<[string, string]>;
+  answers: Array<{ requestId: string; report: GamePreviewReport }>;
   next: number;
 }
 
@@ -36,6 +50,19 @@ export function resetFakeGames(): void {
     opened: [],
     pictures: new Map(),
     ownOrigin: true,
+    files: new Map([
+      ["index.html", "<canvas></canvas>"],
+      ["src/main.js", "start();\n"],
+      ["lib/three/three.module.js", "export {};"],
+      ["assets/hero.glb", null],
+    ]),
+    taken: new Set(),
+    checkpoints: [],
+    plan: { replaced: [], returned: [], newer: [] },
+    restored: [],
+    chats: new Map(),
+    linked: [],
+    answers: [],
     next: 1,
   };
 }
@@ -57,6 +84,7 @@ export function fakeGame(change: Partial<Game> = {}): Game {
     createdAt: Date.now(),
     lastPlayedAt: null,
     pictureAt: null,
+    template: null,
     problem: null,
     ...change,
   };
@@ -69,7 +97,23 @@ const ok = <T>(data: T): Promise<Result<T, CommandError>> =>
 const fail = (kind: CommandError["kind"], message: string): Promise<Result<never, CommandError>> =>
   Promise.resolve({ status: "error", error: { kind, message } });
 
-export function fakeGameCommands(all: () => Pick<C, "createProject" | "listProjects">) {
+/** A checkpoint as the list shows it. */
+export function fakeCheckpoint(
+  id: string,
+  label: string,
+  change: Partial<GameCheckpoint["summary"]> = {},
+): GameCheckpoint {
+  return {
+    id,
+    label,
+    createdAt: Date.now(),
+    summary: { files: 4, changes: [], changeCount: 0, leftOut: [], ...change },
+  };
+}
+
+export function fakeGameCommands(
+  all: () => Pick<C, "createProject" | "listProjects" | "listConversations">,
+) {
   const find = (id: string) => g.games.find((x) => x.id === id);
   const missing = () => fail("notFound", "game not found");
   return {
@@ -138,5 +182,85 @@ export function fakeGameCommands(all: () => Pick<C, "createProject" | "listProje
       return ok(null);
     },
     gamePicture: (id) => ok(g.pictures.get(id) ?? null),
+    newGameFolder: (place, title) => {
+      const folder = `${place}\\${title.toLowerCase().replace(/\W+/g, "-")}`;
+      return ok({
+        folder,
+        problem: g.taken.has(folder) ? "There is something in this folder already." : null,
+      });
+    },
+    createGame: async (input) => {
+      const made = await all().createProject({ name: input.title, description: "" });
+      if (made.status === "error") return made;
+      const game = fakeGame({
+        id: `game-${g.next++}`,
+        projectId: made.data.id,
+        projectName: made.data.name,
+        folder: `${input.place}\\${input.title.toLowerCase()}`,
+        title: input.title,
+        template: input.template,
+      });
+      g.games.unshift(game);
+      return ok(game);
+    },
+    gameChats: async (id) => {
+      const own = g.chats.get(id);
+      if (own) return ok(own);
+      const chats = await all().listConversations();
+      const project = find(id)?.projectId;
+      return ok(
+        chats.status === "ok"
+          ? chats.data.filter((c) => c.projectId === project).map((c) => c.id)
+          : [],
+      );
+    },
+    linkGameChat: (id, chat) => {
+      g.linked.push([id, chat]);
+      return ok(null);
+    },
+    listGameFiles: () =>
+      ok({
+        files: [...g.files].map(([path, text]) => ({
+          path,
+          size: text?.length ?? 1000,
+          modifiedAt: 1,
+        })),
+        more: false,
+      }),
+    readGameFile: (_id, path) => {
+      const text = g.files.get(path);
+      if (text === undefined) return fail("invalid", `${path} is gone.`);
+      return ok({ text, problem: text === null ? "This isn't a text file." : null });
+    },
+    saveGameFile: (_id, path, text, base) => {
+      const now = g.files.get(path);
+      if (now !== undefined && now !== base) {
+        return fail("invalid", `${path} changed on disk while you were editing it.`);
+      }
+      g.files.set(path, text);
+      return ok(null);
+    },
+    renameGameFile: (_id, from, to) => {
+      g.files.set(to, g.files.get(from) ?? "");
+      g.files.delete(from);
+      return ok(null);
+    },
+    deleteGameFile: (_id, path) => {
+      g.files.delete(path);
+      return ok(null);
+    },
+    gameCheckpoints: () => ok({ list: g.checkpoints, problem: null }),
+    gameRestorePlan: (_id, checkpointId) => {
+      const checkpoint = g.checkpoints.find((c) => c.id === checkpointId);
+      return checkpoint ? ok({ checkpoint, ...g.plan }) : fail("notFound", "no checkpoint");
+    },
+    restoreGameCheckpoint: (_id, checkpoint, remove) => {
+      g.restored.push({ checkpoint, remove });
+      return ok([]);
+    },
+    answerGamePreview: (requestId, report) => {
+      g.answers.push({ requestId, report });
+      return ok(true);
+    },
   } satisfies Partial<C>;
 }

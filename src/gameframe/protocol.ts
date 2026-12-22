@@ -82,6 +82,7 @@ export function isGameToHost(data: unknown): data is GameToHost {
     case "picture":
       return (
         typeof m.id === "number" &&
+        (m.problem === undefined || typeof m.problem === "string") &&
         (m.data === null ||
           (typeof m.data === "string" &&
             m.data.length <= MAX_PICTURE &&

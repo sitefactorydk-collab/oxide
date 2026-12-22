@@ -197,6 +197,8 @@ export const en = {
   "toolsum.report.many": "filed {n} reports",
   "toolsum.preview.one": "opened a preview",
   "toolsum.preview.many": "opened {n} previews",
+  "toolsum.game.one": "looked at the game",
+  "toolsum.game.many": "looked at the game {n} times",
   "toolsum.connector.one": "used {name}",
   "toolsum.connector.many": "used {name} {n} times",
   "toolsum.failed": "{n} failed",

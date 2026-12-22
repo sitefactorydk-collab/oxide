@@ -72,6 +72,12 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 
 **Creative Studio → Games** is a shelf for your web games. **Add existing game…** takes a folder with an `index.html`, suggests the project that already links it (or makes one), and changes nothing in the folder. **Play** runs the game inside Oxide with full screen, reload and a console drawer that shows errors first, with file and line. Each game has an address of its own, so its saves are kept apart. On Windows a game that hangs doesn't hang Oxide. On macOS and Linux it may, and saves made inside Oxide are gone when it closes; **Open in browser** has neither limit.
 
+**New game** makes one from a template (an empty scene, a top-down action game or a platformer) in an empty or new folder: plain web pages with three.js, and Rapier for the platformer, no build step. Then you build it with AI while you play it:
+
+- **The chat** sits beside the game; a menu lists the game's chats. In a new game the model writes `DESIGN.md` and `MILESTONES.md` first and waits for your yes.
+- **Play | Code:** the game loads again when a reply that changed files ends. The model can look at it too (`game_preview`: errors, the console and a picture), and **Fix with AI** sends it the console's errors.
+- **Checkpoints:** one after every reply that changed files. Restoring one shows first what will change, keeps files made since unless you tick them, and can be undone. They take at most 2 GB per game; files over 50 MB aren't in them. Removing a game from the shelf deletes its checkpoints, never its files.
+
 ## Local models, first-class
 
 Oxide treats a model on your own computer as an equal to a cloud model, not a fallback:

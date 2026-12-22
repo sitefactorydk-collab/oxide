@@ -562,6 +562,7 @@ const TOOL_NAMES: &[&str] = &[
     oxide_core::workspace::DELETE_FILE,
     oxide_core::workspace::TASK_LIST,
     oxide_core::RUN_PYTHON,
+    crate::games::chat::GAME_PREVIEW,
     "web_search",
     "web_fetch",
     "load_skill",

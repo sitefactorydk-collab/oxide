@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-delete-game-file"
+description = "Enables the delete_game_file command without any pre-configured scope."
+commands.allow = ["delete_game_file"]
+
+[[permission]]
+identifier = "deny-delete-game-file"
+description = "Denies the delete_game_file command without any pre-configured scope."
+commands.deny = ["delete_game_file"]

@@ -46,6 +46,9 @@ pub struct StartConversation {
     /// it so the first reply already follows them.
     #[serde(default)]
     pub tools: Option<crate::ChatTools>,
+    /// The game this chat is for (Phase 51: a chat started in the Game Creator).
+    #[serde(default)]
+    pub game_id: Option<String>,
 }
 
 /// A chat matching a search, with the best matching message excerpt if the hit was in the text.

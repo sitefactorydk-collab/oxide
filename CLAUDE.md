@@ -25,6 +25,7 @@ Never copy Anthropic code, assets, icons, fonts or UI copy. Use Oxide's own logo
 | `extension/` | MV3 Chrome extension (Phase 14). |
 | `utility-apps/` | Built-in Utility Apps (Phase 20), compiled into `oxide-agent`; the SDK they import is `src/appframe/sdk.ts`. |
 | `src/gameframe/` | The game bridge (Phase 50): `bridge.ts` is built to `crates/oxide-agent/src/games/bridge.js` with `npm run game-bridge` (run it after changing the bridge). |
+| `game-templates/` | What new games start from (Phase 51), compiled into `oxide-agent` (`games/templates.rs` lists every file). `libs.zip` holds three.js and Rapier; `npm run game-libs` rebuilds it for other versions. After a change run `cargo test -p oxide-agent --test real_games -- --ignored` (needs Chrome and Python Playwright). |
 | `.github/workflows/` | CI (checks on Windows, macOS, Linux) and the release matrix (Phase 17; see `docs/RELEASING.md`). |
 
 Library crates must not depend on `tauri`. Only `src-tauri` does.

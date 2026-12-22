@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-link-game-chat"
+description = "Enables the link_game_chat command without any pre-configured scope."
+commands.allow = ["link_game_chat"]
+
+[[permission]]
+identifier = "deny-link-game-chat"
+description = "Denies the link_game_chat command without any pre-configured scope."
+commands.deny = ["link_game_chat"]

@@ -2,6 +2,8 @@ import type {
   AppCallEvent,
   AppDraftChanged,
   AppPreviewRequest,
+  GameFilesChanged,
+  GamePreviewRequest,
   AppSettings,
   Artifact,
   ArtifactKind,
@@ -516,6 +518,8 @@ setComputerEmitter((c) => void computerChanged.emit(c));
 const updateChanged = fakeEvent<UpdateStatus>("update-changed");
 export const appCallEvent = fakeEvent<AppCallEvent>("app-call-event");
 export const appDraftChanged = fakeEvent<AppDraftChanged>("app-draft-changed");
+export const gameFilesChanged = fakeEvent<GameFilesChanged>("game-files-changed");
+export const gamePreviewRequest = fakeEvent<GamePreviewRequest>("game-preview-request");
 export const appPreviewRequest = fakeEvent<AppPreviewRequest>("app-preview-request");
 setBuilderHooks({
   createChat: (title, model) => {
@@ -562,6 +566,8 @@ export const fakeEvents = {
   appCallEvent,
   appDraftChanged,
   appPreviewRequest,
+  gameFilesChanged,
+  gamePreviewRequest,
 } as unknown as typeof RealEvents;
 
 /** A chat the chat list leaves out (a benchmark run's, Phase 37), with its messages. */

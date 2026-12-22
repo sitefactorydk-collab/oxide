@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>{{title}}</title>
+    <link rel="icon" href="data:," />
+    <link rel="stylesheet" href="style.css" />
+    <script type="importmap">
+      {
+        "imports": {
+          "three": "./lib/three/three.module.js",
+          "three/addons/": "./lib/three/addons/",
+          "@dimforge/rapier3d-compat": "./lib/rapier/rapier.mjs"
+        }
+      }
+    </script>
+  </head>
+  <body>
+    <canvas id="view" tabindex="0"></canvas>
+    <div id="hud">
+      <div class="corner" id="info"></div>
+      <div class="help">A and D or the arrows to run, Space to jump, R to start again</div>
+      <div id="message"></div>
+    </div>
+    <script type="module" src="src/main.js"></script>
+  </body>
+</html>

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-rename-game-file"
+description = "Enables the rename_game_file command without any pre-configured scope."
+commands.allow = ["rename_game_file"]
+
+[[permission]]
+identifier = "deny-rename-game-file"
+description = "Denies the rename_game_file command without any pre-configured scope."
+commands.deny = ["rename_game_file"]

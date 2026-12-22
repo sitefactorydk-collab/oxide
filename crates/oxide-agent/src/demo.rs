@@ -173,6 +173,7 @@ pub async fn create_demo_conversation(
                         attachments: Vec::new(),
                         folders: vec![],
                         tools: None,
+                        game_id: None,
                     })
                     .await?;
                 let c = store

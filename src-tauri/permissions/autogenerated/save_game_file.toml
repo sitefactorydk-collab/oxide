@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-game-file"
+description = "Enables the save_game_file command without any pre-configured scope."
+commands.allow = ["save_game_file"]
+
+[[permission]]
+identifier = "deny-save-game-file"
+description = "Denies the save_game_file command without any pre-configured scope."
+commands.deny = ["save_game_file"]

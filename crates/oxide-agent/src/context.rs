@@ -235,6 +235,8 @@ pub struct PromptContext<'a> {
     pub chrome_closes_tabs: bool,
     /// `open_preview` is offered (Phase 38).
     pub preview: bool,
+    /// The game the chat works on: a paragraph about it (Phase 51).
+    pub game: Option<&'a str>,
     /// The `computer` tool is on (Settings → Capabilities → Computer use).
     pub computer: Option<ComputerPrompt>,
     /// The `save_skill` tool is on.
@@ -697,6 +699,9 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
     if let Some(line) = &ctx.capabilities_off {
         s.push_str("\n\n");
         s.push_str(line);
+    }
+    if let Some(game) = ctx.game {
+        s.push_str(&format!("\n\n{game}"));
     }
     if ctx.user_notes {
         s.push_str(&format!(

@@ -21,6 +21,7 @@ import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { AddGameDialog } from "./AddGameDialog";
+import { NewGameDialog } from "./NewGameDialog";
 import {
   useGamePicture,
   useGames,
@@ -37,6 +38,7 @@ export function GamesPage() {
   const { data: games, error, isPending } = useGames();
   const pick = usePickGameFolder();
   const [found, setFound] = useState<GameFolderInfo | null>(null);
+  const [making, setMaking] = useState(false);
   const [removing, setRemoving] = useState<Game | null>(null);
 
   const add = () =>
@@ -54,10 +56,21 @@ export function GamesPage() {
     });
 
   const button = (
-    <PrimaryButton onClick={add} disabled={pick.isPending}>
-      <Plus />
-      Add existing game…
-    </PrimaryButton>
+    <div className="flex items-center gap-2">
+      <button
+        type="button"
+        onClick={add}
+        disabled={pick.isPending}
+        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4"
+      >
+        <FolderOpen />
+        Add existing game…
+      </button>
+      <PrimaryButton onClick={() => setMaking(true)}>
+        <Plus />
+        New game
+      </PrimaryButton>
+    </div>
   );
   return (
     <StudioShell tab="games" action={button}>
@@ -74,11 +87,12 @@ export function GamesPage() {
           <Gamepad2 className="mx-auto mb-2 size-6 text-fg-subtle" />
           <p className="text-md text-fg">No games on the shelf</p>
           <p className="mt-1 text-base text-fg-muted">
-            Add a folder with a web game (its index.html) to play it here. The folder stays where it
-            is, and Oxide changes nothing in it.
+            Make a new one and build it with AI while you play, or add a folder with a web game (its
+            index.html). The folder stays where it is, and adding it changes nothing in it.
           </p>
         </div>
       )}
+      <NewGameDialog open={making} onClose={() => setMaking(false)} />
       <AddGameDialog info={found} onClose={() => setFound(null)} />
       <RemoveGameDialog game={removing} onClose={() => setRemoving(null)} />
     </StudioShell>

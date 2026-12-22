@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-read-game-file"
+description = "Enables the read_game_file command without any pre-configured scope."
+commands.allow = ["read_game_file"]
+
+[[permission]]
+identifier = "deny-read-game-file"
+description = "Denies the read_game_file command without any pre-configured scope."
+commands.deny = ["read_game_file"]

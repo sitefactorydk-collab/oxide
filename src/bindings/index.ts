@@ -2765,6 +2765,145 @@ async gamePicture(id: string) : Promise<Result<string | null, CommandError>> {
 }
 },
 /**
+ * Where a new game would go when the user picked `place`.
+ */
+async newGameFolder(place: string, title: string) : Promise<Result<NewGameFolder, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("new_game_folder", { place, title }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Makes a game from a template, with a project of its own.
+ */
+async createGame(input: CreateGame) : Promise<Result<Game, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("create_game", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The ids of a game's chats, the last used first.
+ */
+async gameChats(id: string) : Promise<Result<string[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_chats", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Says which game a chat is for, in a project with several.
+ */
+async linkGameChat(id: string, conversationId: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("link_game_chat", { id, conversationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The files of a game, for the Code view.
+ */
+async listGameFiles(id: string) : Promise<Result<GameFiles, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_game_files", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async readGameFile(id: string, path: string) : Promise<Result<GameFileText, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("read_game_file", { id, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Saves a file of a game. `base`: the text it was opened with (`null`: a new file); nothing
+ * is written when the file has changed since.
+ */
+async saveGameFile(id: string, path: string, text: string, base: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_game_file", { id, path, text, base }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async renameGameFile(id: string, from: string, to: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rename_game_file", { id, from, to }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Moves a file of a game into its `_to_delete` folder.
+ */
+async deleteGameFile(id: string, path: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("delete_game_file", { id, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * A game's checkpoints, newest first.
+ */
+async gameCheckpoints(id: string) : Promise<Result<GameCheckpoints, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_checkpoints", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What restoring a checkpoint would change. Changes nothing.
+ */
+async gameRestorePlan(id: string, checkpointId: string) : Promise<Result<GameRestorePlan, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_restore_plan", { id, checkpointId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Puts a checkpoint's files back; `remove`: files made since that go too. Returns what
+ * couldn't be done. Not while a chat of the game is writing.
+ */
+async restoreGameCheckpoint(id: string, checkpointId: string, remove: string[]) : Promise<Result<string[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("restore_game_checkpoint", { id, checkpointId, remove }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The Play view's answer to `events.gamePreviewRequest`. `false`: nobody waits for it.
+ */
+async answerGamePreview(requestId: string, report: GamePreviewReport) : Promise<Result<boolean, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("answer_game_preview", { requestId, report }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Opens the builder on an own app (`id`) or a new app from the template (`None`). The
  * builder chat is made with `model` the first time.
  */
@@ -3232,6 +3371,8 @@ chromeChanged: ChromeChanged,
 computerChanged: ComputerChanged,
 conversationUpdated: ConversationUpdated,
 desktopRequest: DesktopRequest,
+gameFilesChanged: GameFilesChanged,
+gamePreviewRequest: GamePreviewRequest,
 mcpChanged: McpChanged,
 memoryChanged: MemoryChanged,
 pythonChanged: PythonChanged,
@@ -3251,6 +3392,8 @@ chromeChanged: "chrome-changed",
 computerChanged: "computer-changed",
 conversationUpdated: "conversation-updated",
 desktopRequest: "desktop-request",
+gameFilesChanged: "game-files-changed",
+gamePreviewRequest: "game-preview-request",
 mcpChanged: "mcp-changed",
 memoryChanged: "memory-changed",
 pythonChanged: "python-changed",
@@ -4745,6 +4888,15 @@ export type ConversationChanged = { conversation: Conversation }
  */
 export type ConversationUpdated = ConversationChanged
 /**
+ * A game to make from a template.
+ */
+export type CreateGame = { title: string; 
+/**
+ * The folder the user picked: used itself when it is empty, else the game gets a new
+ * folder in it (see [`NewGameFolder`]).
+ */
+place: string; template: GameTemplate }
+/**
  * What "Delete all data" did before Oxide restarts.
  */
 export type DataDeleted = { 
@@ -5150,7 +5302,83 @@ entry: string; title: string; createdAt: number; lastPlayedAt: number | null;
 /**
  * When the picture on its card was captured (`None`: there is none).
  */
-pictureAt: number | null; problem: GameProblem | null }
+pictureAt: number | null; 
+/**
+ * The template it was made from (`None`: an existing folder was added).
+ */
+template: GameTemplate | null; problem: GameProblem | null }
+/**
+ * One file's change between two checkpoints.
+ */
+export type GameChange = { path: string; kind: FileChangeKind }
+/**
+ * A version of a game's folder that can be restored.
+ */
+export type GameCheckpoint = { id: string; label: string; createdAt: number; summary: GameCheckpointSummary }
+/**
+ * What the list shows about a checkpoint besides its name and time.
+ */
+export type GameCheckpointSummary = { files: number; 
+/**
+ * The first changes since the checkpoint before it, and how many there were.
+ */
+changes: GameChange[]; changeCount: number; leftOut: GameLeftOut[] }
+/**
+ * A game's checkpoints, newest first.
+ */
+export type GameCheckpoints = { list: GameCheckpoint[]; 
+/**
+ * Why the last checkpoint couldn't be made.
+ */
+problem: string | null }
+/**
+ * One line of a game's console, as `game_preview` reports it.
+ */
+export type GameConsoleLine = { 
+/**
+ * `error`, `warn`, `info`, `log` or `debug`.
+ */
+level: string; text: string; 
+/**
+ * `src/main.js:12:5`.
+ */
+at: string | null; count: number }
+/**
+ * A file in a game's folder, for the Code view.
+ */
+export type GameFile = { 
+/**
+ * Relative to the game's folder, `/`-separated.
+ */
+path: string; size: number; 
+/**
+ * When it last changed, so the Code view knows to read it again.
+ */
+modifiedAt: number }
+/**
+ * A text file opened in the Code view.
+ */
+export type GameFileText = { 
+/**
+ * Its text with `\n` line endings (`None`: it can't be edited here, see `problem`).
+ */
+text: string | null; problem: string | null }
+/**
+ * The files of a game (`node_modules`, `.git` and `_to_delete` are left out).
+ */
+export type GameFiles = { files: GameFile[]; 
+/**
+ * There are more than Oxide lists.
+ */
+more: boolean }
+/**
+ * Files in a game's folder changed during a reply (`events.gameFilesChanged`).
+ */
+export type GameFilesChanged = { gameId: string; conversationId: string; 
+/**
+ * The reply is over and its checkpoint is made.
+ */
+ended: boolean }
 /**
  * What Oxide found in a folder picked with "Add existing game…".
  */
@@ -5180,6 +5408,51 @@ project: GameProject | null;
  */
 existing: string | null }
 /**
+ * A file that isn't in a checkpoint.
+ */
+export type GameLeftOut = { path: string; size: number; reason: GameLeftOutReason }
+/**
+ * Why a file isn't in a checkpoint.
+ */
+export type GameLeftOutReason = "tooLarge" | 
+/**
+ * Another program had it open, or it can't be read.
+ */
+"unreadable"
+/**
+ * The Play view's answer to `game_preview`.
+ */
+export type GamePreviewReport = { 
+/**
+ * The page answered after the reload.
+ */
+started: boolean; 
+/**
+ * The game drew something.
+ */
+drawn: boolean; 
+/**
+ * Errors first.
+ */
+console: GameConsoleLine[]; 
+/**
+ * The largest canvas as a `data:image/jpeg;base64,…` URL.
+ */
+picture: string | null; 
+/**
+ * Why there is no picture, or no answer at all.
+ */
+note: string | null }
+/**
+ * A model asks for `game_preview` (`events.gamePreviewRequest`); the open game answers with
+ * `answer_game_preview`.
+ */
+export type GamePreviewRequest = { requestId: string; gameId: string; 
+/**
+ * How long to let the game run before the picture.
+ */
+waitMs: number }
+/**
  * Why a game can't be played now.
  */
 export type GameProblem = 
@@ -5195,6 +5468,22 @@ export type GameProblem =
  * A project offered for a new game.
  */
 export type GameProject = { id: string; name: string }
+/**
+ * What restoring a checkpoint would do to the folder as it is now.
+ */
+export type GameRestorePlan = { checkpoint: GameCheckpoint; 
+/**
+ * Files whose content changes back.
+ */
+replaced: string[]; 
+/**
+ * Files that are gone now and come back.
+ */
+returned: string[]; 
+/**
+ * Files made since: they stay unless the user ticks them.
+ */
+newer: GameFile[] }
 /**
  * A game opened for playing.
  */
@@ -5212,6 +5501,22 @@ url: string;
  * `false` where this system can't open `*.localhost` addresses.
  */
 ownOrigin: boolean }
+/**
+ * What a new game starts from (`game-templates/` in the repository, Phase 51).
+ */
+export type GameTemplate = 
+/**
+ * A light, a camera and a loop.
+ */
+"empty" | 
+/**
+ * A character on a small map, with enemies that chase.
+ */
+"topDown" | 
+/**
+ * Running and jumping on Rapier's character controller.
+ */
+"platformer"
 /**
  * Per-request options chosen in the composer.
  */
@@ -6107,6 +6412,14 @@ export type NewGame = { folder: string; entry: string; title: string;
  * `None`: a new project named after the game, with the folder linked.
  */
 projectId: string | null }
+/**
+ * Where a new game would go.
+ */
+export type NewGameFolder = { folder: string; 
+/**
+ * Why it can't be used (there is something in it).
+ */
+problem: string | null }
 export type NewMemory = { projectId: string | null; text: string }
 export type NewProject = { name: string; description: string }
 /**
@@ -7335,7 +7648,11 @@ folders?: string[];
  * Tool switches chosen before the chat existed (the "+" menu of a new chat), saved with
  * it so the first reply already follows them.
  */
-tools?: ChatTools | null }
+tools?: ChatTools | null; 
+/**
+ * The game this chat is for (Phase 51: a chat started in the Game Creator).
+ */
+gameId?: string | null }
 /**
  * Why a reply ended.
  */

@@ -67,6 +67,18 @@ export function errorsFirst(s: ConsoleState): ConsoleLine[] {
   ];
 }
 
+/** What **Fix with AI** sends: the errors, the first ones in full. */
+export function fixGameMessage(s: ConsoleState): string {
+  const errors = s.lines.filter((l) => l.level === "error");
+  const shown = errors
+    .slice(0, 10)
+    .map((l) => `${l.text.slice(0, 1500)}${l.at ? ` (${l.at})` : ""}`)
+    .join("\n");
+  const more = errors.length > 10 ? `\n… and ${errors.length - 10} more` : "";
+  const what = errors.length === 1 ? "this error" : "these errors";
+  return `The game shows ${what}:\n\n\`\`\`\n${shown}${more}\n\`\`\`\n\nPlease find the cause and fix it.`;
+}
+
 /** The drawer's text for the clipboard. */
 export function consoleText(s: ConsoleState): string {
   return errorsFirst(s)
