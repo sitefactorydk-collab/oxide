@@ -199,7 +199,24 @@ mod tests {
             !csp.contains("unsafe-eval") && !csp.contains("asset:"),
             "{csp}"
         );
-        assert!(!directive("frame-src").contains('*'));
+        // The sandboxed frames, and games from the preview server's own ports (Phase 50). A
+        // wildcard port would also let a game's frame open Oxide's own window in itself.
+        let games: Vec<String> = oxide_agent::preview::GAME_PORTS
+            .flat_map(|p| {
+                [
+                    format!("http://*.localhost:{p}"),
+                    format!("http://127.0.0.1:{p}"),
+                ]
+            })
+            .collect();
+        assert_eq!(
+            directive("frame-src"),
+            format!(
+                "frame-src http://oxide-artifact.localhost oxide-artifact: \
+                 http://oxide-app.localhost oxide-app: {}",
+                games.join(" ")
+            )
+        );
         // Generated video and audio play from blob: URLs made in the window (Phase 19).
         assert_eq!(directive("media-src"), "media-src 'self' blob:");
         assert!(

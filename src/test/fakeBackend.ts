@@ -71,6 +71,7 @@ import {
 import { fakeComputerCommands, resetFakeComputer, setComputerEmitter } from "./fakeComputer";
 import { fakeDataCommands, resetFakeData, setUpdateEmitter } from "./fakeData";
 import { fakeInsightCommands, resetFakeInsights } from "./fakeInsights";
+import { fakeGameCommands, resetFakeGames } from "./fakeGames";
 import { fakeGenerationCommands, resetFakeGeneration } from "./fakeGeneration";
 import { fakeExtensionCommands, resetFakeExtensions } from "./fakeExtensions";
 import { fakeMcpCommands, fakeMcpState, resetFakeMcp, setMcpEmitter } from "./fakeMcp";
@@ -399,6 +400,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
   resetFakeData();
   resetFakeInsights();
   resetFakeGeneration();
+  resetFakeGames();
   configureFakeChrome(true, state.settings.chrome.port);
   for (const [projectId, paths] of Object.entries(seed.projectFolders ?? {})) {
     for (const p of paths) linkProjectFolder(projectId, p);
@@ -1227,6 +1229,7 @@ export const fakeCommands: typeof RealCommands = {
   ...fakeDataCommands,
   ...fakeInsightCommands,
   ...fakeGenerationCommands,
+  ...fakeGameCommands(() => fakeCommands),
   ...fakeAppCommands,
   ...fakeBuilderCommands,
   ...fakeScheduleCommands,

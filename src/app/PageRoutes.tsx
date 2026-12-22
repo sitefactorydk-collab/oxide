@@ -7,12 +7,15 @@ import { BenchmarksPage } from "@/features/benchmarks/BenchmarksPage";
 import { RunDetailsPage } from "@/features/benchmarks/RunDetailsPage";
 import { ChatPage } from "@/features/chat/ChatPage";
 import { RecentsPage } from "@/features/chats/RecentsPage";
+import { GamePage } from "@/features/games/GamePage";
+import { GamesPage } from "@/features/games/GamesPage";
 import { HomePage } from "@/features/home/HomePage";
 import { PluginsPage } from "@/features/plugins/PluginsPage";
 import { ProjectPage } from "@/features/projects/ProjectPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
 import { ScheduledPage } from "@/features/scheduled/ScheduledPage";
 import { TaskPage } from "@/features/scheduled/TaskPage";
+import { StudioHome } from "@/features/studio/StudioShell";
 
 /**
  * Page routes. `/settings/*` is not here: settings is a modal over whichever page was open,
@@ -30,7 +33,11 @@ export function PageRoutes({ location }: { location: string | Partial<Location> 
       { path: "/artifacts", element: <ArtifactsPage /> },
       { path: "/benchmarks", element: <BenchmarksPage /> },
       { path: "/benchmarks/runs/:id", element: <RunDetailsPage /> },
-      { path: "/apps", element: <AppsPage /> },
+      { path: "/studio", element: <StudioHome /> },
+      { path: "/studio/apps", element: <AppsPage /> },
+      { path: "/studio/games", element: <GamesPage /> },
+      { path: "/studio/games/:id", element: <GamePage /> },
+      { path: "/apps", element: <Navigate to="/studio/apps" replace /> },
       { path: "/apps/:id", element: <AppPage /> },
       { path: "/apps/:id/build", element: <BuilderPage /> },
       { path: "/scheduled", element: <ScheduledPage /> },

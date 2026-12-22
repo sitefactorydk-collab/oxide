@@ -12,7 +12,7 @@ import {
   Pin,
   Settings,
 } from "lucide-react";
-import { useRef, useState } from "react";
+import { Fragment, useRef, useState, type ReactNode } from "react";
 import { Link, matchPath, useNavigate } from "react-router";
 import { shortcutText } from "@/app/shortcuts";
 import { InlineRename } from "@/components/InlineRename";
@@ -29,6 +29,7 @@ import {
   useRenameConversation,
 } from "@/features/chats/queries";
 import { useApps } from "@/features/apps/queries";
+import { useGames } from "@/features/games/queries";
 import { ProjectMenuItems } from "@/features/projects/ProjectActions";
 import { useProjectActions, useProjectDialogs } from "@/features/projects/projectHooks";
 import { patchOf, useProject, useProjects, useUpdateProject } from "@/features/projects/queries";
@@ -36,6 +37,7 @@ import type { Conversation, ExportFormat, Project } from "@/bindings";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { StepPill } from "@/features/workspace/StepPill";
 import { useSessionPanel } from "@/features/workspace/store";
+import { useT } from "@/i18n";
 import { cn } from "@/lib/cn";
 import { platform } from "@/lib/platform";
 import { useUi } from "@/stores/ui";
@@ -168,7 +170,6 @@ function AppMenu() {
 const PAGE_TITLES: Array<[string, string]> = [
   ["/chats", "Recents"],
   ["/projects", "Projects"],
-  ["/apps", "Utility Apps"],
   ["/artifacts", "Artifacts"],
 ];
 
@@ -179,31 +180,45 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
   const utilityApp = matchPath("/apps/:id", pagePath);
   const building = matchPath("/apps/:id/build", pagePath);
   const { data: apps } = useApps();
+  const t = useT();
+  const studio: Crumb = ["/studio", t("nav.studio")];
+  const appsTab: Crumb = ["/studio/apps", t("nav.apps")];
+  const gamesTab: Crumb = ["/studio/games", t("studio.games")];
 
   if (chat?.params.id) return <ChatBreadcrumb id={chat.params.id} />;
 
   if (building?.params.id) {
     return (
-      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-md">
-        <Link to="/apps" className="shrink-0 text-fg-muted hover:text-fg">
-          Utility Apps
-        </Link>
-        <span className="text-fg-subtle">/</span>
+      <Crumbs links={[studio, appsTab]}>
         <span className="truncate text-fg">Builder</span>
-      </nav>
+      </Crumbs>
     );
   }
 
   if (utilityApp?.params.id) {
     const app = apps?.find((a) => a.manifest.id === utilityApp.params.id);
     return (
-      <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-md">
-        <Link to="/apps" className="shrink-0 text-fg-muted hover:text-fg">
-          Utility Apps
-        </Link>
-        <span className="text-fg-subtle">/</span>
+      <Crumbs links={[studio, appsTab]}>
         <span className="truncate text-fg">{app?.manifest.name ?? "App"}</span>
-      </nav>
+      </Crumbs>
+    );
+  }
+
+  if (pagePath.startsWith("/studio/games/")) {
+    return (
+      <Crumbs links={[studio, gamesTab]}>
+        <GameTitle id={pagePath.slice("/studio/games/".length)} />
+      </Crumbs>
+    );
+  }
+
+  if (pagePath === "/studio/apps" || pagePath === "/studio/games") {
+    return (
+      <Crumbs links={[studio]}>
+        <span className="truncate text-fg">
+          {(pagePath === "/studio/apps" ? appsTab : gamesTab)[1]}
+        </span>
+      </Crumbs>
     );
   }
 
@@ -225,6 +240,32 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
 
   const title = PAGE_TITLES.find(([path]) => pagePath === path)?.[1];
   return title ? <span className="text-md text-fg">{title}</span> : null;
+}
+
+/** An address and its label. */
+type Crumb = [string, string];
+
+function Crumbs({ links, children }: { links: Crumb[]; children: ReactNode }) {
+  return (
+    <nav aria-label="Breadcrumb" className="flex min-w-0 items-center gap-2 text-md">
+      {links.map(([to, label]) => (
+        <Fragment key={to}>
+          <Link to={to} className="shrink-0 text-fg-muted hover:text-fg">
+            {label}
+          </Link>
+          <span className="text-fg-subtle">/</span>
+        </Fragment>
+      ))}
+      {children}
+    </nav>
+  );
+}
+
+function GameTitle({ id }: { id: string }) {
+  const { data: games } = useGames();
+  return (
+    <span className="truncate text-fg">{games?.find((g) => g.id === id)?.title ?? "Game"}</span>
+  );
 }
 
 function ChatBreadcrumb({ id }: { id: string }) {

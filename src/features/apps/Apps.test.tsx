@@ -35,8 +35,10 @@ describe("Utility Apps", () => {
   beforeEach(resetFakeApps);
 
   it("lists the built-in apps with search and categories", async () => {
-    renderApp("/apps");
-    expect(await screen.findByRole("heading", { name: "Utility Apps" })).toBeInTheDocument();
+    // The gallery is a tab of Creative Studio; its old address still works.
+    const { location } = renderApp("/apps");
+    expect(await screen.findByRole("heading", { name: "Creative Studio" })).toBeInTheDocument();
+    expect(location.pathname).toBe("/studio/apps");
     await screen.findByRole("region", { name: "Built-in" });
     const builtIn = () => within(screen.getByRole("region", { name: "Built-in" }));
     expect(builtIn().getByRole("link", { name: /AI Meta Tag Generator/ })).toBeInTheDocument();
@@ -48,7 +50,8 @@ describe("Utility Apps", () => {
     fireEvent.click(screen.getByRole("button", { name: "SEO" }));
     expect(builtIn().getAllByRole("link")).toHaveLength(1);
     // The sidebar has the page after Projects.
-    expect(screen.getByRole("link", { name: "Utility Apps" })).toBeInTheDocument();
+    const sidebar = screen.getByRole("complementary", { name: "Sidebar" });
+    expect(within(sidebar).getByRole("link", { name: "Creative Studio" })).toBeInTheDocument();
   });
 
   it("runs an app: loads its files, asks once per capability, and remembers a denial", async () => {

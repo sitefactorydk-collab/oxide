@@ -7,11 +7,14 @@ export function InlineRename({
   onCommit,
   onCancel,
   className,
+  label = "Chat title",
 }: {
   value: string;
   onCommit: (next: string) => void;
   onCancel: () => void;
   className?: string;
+  /** The field's accessible name. */
+  label?: string;
 }) {
   const [text, setText] = useState(value);
   const ref = useRef<HTMLInputElement>(null);
@@ -33,7 +36,7 @@ export function InlineRename({
   return (
     <input
       ref={ref}
-      aria-label="Chat title"
+      aria-label={label}
       value={text}
       onChange={(e) => setText(e.target.value)}
       onBlur={commit}

@@ -2646,6 +2646,125 @@ async readDroppedFiles(paths: string[]) : Promise<Result<DroppedFile[], CommandE
 }
 },
 /**
+ * The games on the shelf, last played first.
+ */
+async listGames() : Promise<Result<Game[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_games") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Looks into a picked folder: its pages, a title and the project that already links it.
+ */
+async inspectGameFolder(path: string) : Promise<Result<GameFolderInfo, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("inspect_game_folder", { path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Puts a game on the shelf, in a project that links its folder. Nothing in the folder
+ * changes.
+ */
+async addGame(input: NewGame) : Promise<Result<Game, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_game", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async renameGame(id: string, title: string) : Promise<Result<Game, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("rename_game", { id, title }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Takes a game off the shelf. Its files and its project stay.
+ */
+async removeGame(id: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("remove_game", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Opens a game for the Play page: it is served until `stop_game` with the same session.
+ */
+async playGame(id: string) : Promise<Result<GameSession, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("play_game", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Ends a session of `play_game`.
+ */
+async stopGame(id: string, session: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("stop_game", { id, session }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Opens a game in the user's browser. Its address works while Oxide runs.
+ */
+async openGameInBrowser(id: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_game_in_browser", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Shows a game's folder in the file manager.
+ */
+async openGameFolder(id: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("open_game_folder", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Keeps a frame of the running game (a JPEG `data:` URL) as its card's picture.
+ */
+async saveGamePicture(id: string, dataUrl: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_game_picture", { id, dataUrl }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * A card's picture as a `data:` URL (`null`: there is none).
+ */
+async gamePicture(id: string) : Promise<Result<string | null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_picture", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Opens the builder on an own app (`id`) or a new app from the template (`None`). The
  * builder chat is made with `model` the first time.
  */
@@ -2905,7 +3024,8 @@ async reorderPins(order: PinRef[]) : Promise<Result<null, CommandError>> {
 }
 },
 /**
- * Deletes a project and its knowledge; its chats stay, outside any project.
+ * Deletes a project and its knowledge; its chats stay, outside any project, and its games
+ * leave the shelf (their files stay).
  */
 async deleteProject(id: string) : Promise<Result<null, CommandError>> {
     try {
@@ -5016,6 +5136,83 @@ export type FindingSeverity = "high" | "medium" | "low" | "info" |
  */
 "modelSays"
 /**
+ * A game on the shelf.
+ */
+export type Game = { id: string; projectId: string; projectName: string; 
+/**
+ * Full path of the game's folder.
+ */
+folder: string; 
+/**
+ * The page that starts it, relative to the folder (`/`-separated).
+ */
+entry: string; title: string; createdAt: number; lastPlayedAt: number | null; 
+/**
+ * When the picture on its card was captured (`None`: there is none).
+ */
+pictureAt: number | null; problem: GameProblem | null }
+/**
+ * What Oxide found in a folder picked with "Add existing game…".
+ */
+export type GameFolderInfo = { 
+/**
+ * The folder, resolved.
+ */
+folder: string; 
+/**
+ * The suggested title: the page's `<title>`, else the folder's name.
+ */
+title: string; 
+/**
+ * The page to start with: `index.html` when there is one, else the user picks.
+ */
+entry: string | null; 
+/**
+ * The HTML pages found in the folder and one level below, `index.html` first.
+ */
+pages: string[]; 
+/**
+ * The project that already links this folder (or one around it).
+ */
+project: GameProject | null; 
+/**
+ * The game on the shelf that already uses this folder.
+ */
+existing: string | null }
+/**
+ * Why a game can't be played now.
+ */
+export type GameProblem = 
+/**
+ * Its folder is gone (moved, renamed or deleted, or on a drive that isn't connected).
+ */
+"folderMissing" | 
+/**
+ * The folder is there, but the page that starts the game isn't.
+ */
+"pageMissing"
+/**
+ * A project offered for a new game.
+ */
+export type GameProject = { id: string; name: string }
+/**
+ * A game opened for playing.
+ */
+export type GameSession = { game: Game; 
+/**
+ * Ends the game's address with `stop_game`.
+ */
+session: string; 
+/**
+ * The page's address.
+ */
+url: string; 
+/**
+ * The game has an origin of its own, so its saves are kept apart from other games'.
+ * `false` where this system can't open `*.localhost` addresses.
+ */
+ownOrigin: boolean }
+/**
  * Per-request options chosen in the composer.
  */
 export type GenerateOptions = { 
@@ -5902,6 +6099,14 @@ effort: ModelEffortOverride[];
  * playtests. `None`: off.
  */
 claimReviewer: string | null }
+/**
+ * A game to put on the shelf.
+ */
+export type NewGame = { folder: string; entry: string; title: string; 
+/**
+ * `None`: a new project named after the game, with the folder linked.
+ */
+projectId: string | null }
 export type NewMemory = { projectId: string | null; text: string }
 export type NewProject = { name: string; description: string }
 /**

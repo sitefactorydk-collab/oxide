@@ -2,7 +2,7 @@ import {
   CalendarClock,
   FolderClosed,
   Gauge,
-  LayoutGrid,
+  Palette,
   Plug,
   Plus,
   Search,
@@ -10,7 +10,7 @@ import {
   type LucideIcon,
 } from "lucide-react";
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
-import { NavLink, useMatch } from "react-router";
+import { Link, useMatch } from "react-router";
 import { shortcutText } from "@/app/shortcuts";
 import { Tooltip } from "@/components/ui/Tooltip";
 import { useCurrentBenchmark } from "@/features/benchmarks/queries";
@@ -52,7 +52,7 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
           </button>
         </Tooltip>
         <NavItem to="/projects" icon={FolderClosed} label={t("nav.projects")} />
-        <NavItem to="/apps" icon={LayoutGrid} label={t("nav.apps")} end={false} />
+        <NavItem to="/studio" also="/apps" icon={Palette} label={t("nav.studio")} end={false} />
         <NavItem to="/artifacts" icon={Shapes} label={t("nav.artifacts")} />
         <NavItem
           to="/benchmarks"
@@ -97,6 +97,7 @@ function NavItem({
   label,
   shortcut,
   end = true,
+  also,
   busy = false,
 }: {
   to: string;
@@ -105,14 +106,16 @@ function NavItem({
   shortcut?: string;
   /** Only the exact path counts as active (`false`: its sub-pages too). */
   end?: boolean;
+  /** Another path whose pages belong here too. */
+  also?: string;
   /** Something runs there now: a small dot after the label. */
   busy?: boolean;
 }) {
-  // Resolve the active state here: a Tooltip (Radix Slot) would stringify NavLink's
-  // function-style className.
-  const active = useMatch({ path: to, end }) !== null;
+  const own = useMatch({ path: to, end }) !== null;
+  const other = useMatch({ path: also ?? to, end }) !== null;
+  const active = own || other;
   const link = (
-    <NavLink to={to} end={end} className={navItemClass(active)}>
+    <Link to={to} aria-current={active ? "page" : undefined} className={navItemClass(active)}>
       <Icon className="size-[18px] shrink-0 text-fg-muted" />
       <span className="flex-1">{label}</span>
       {busy && (
@@ -122,7 +125,7 @@ function NavItem({
           className="size-2 shrink-0 animate-pulse rounded-full bg-accent"
         />
       )}
-    </NavLink>
+    </Link>
   );
   // Shortcuts live in tooltips, keeping the sidebar as quiet as the reference design.
   return shortcut ? (

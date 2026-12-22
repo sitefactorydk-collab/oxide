@@ -103,7 +103,7 @@ export function BuilderPage() {
     return (
       <Centered>
         <p className="text-md text-fg">{errorMessage(open.error)}</p>
-        <Link to="/apps" className="text-accent hover:underline">
+        <Link to="/studio/apps" className="text-accent hover:underline">
           Back to Utility Apps
         </Link>
       </Centered>
@@ -171,7 +171,7 @@ function Builder({ id }: { id: string }) {
     return (
       <Centered>
         <p className="text-md text-fg">{errorMessage(error)}</p>
-        <Link to="/apps" className="text-accent hover:underline">
+        <Link to="/studio/apps" className="text-accent hover:underline">
           Back to Utility Apps
         </Link>
       </Centered>
@@ -187,7 +187,7 @@ function Builder({ id }: { id: string }) {
         github={github}
         onGitHub={() => setGitHub((g) => !g)}
         onDetails={() => setDetails(true)}
-        onLeave={() => navigate(draft.published ? `/apps/${id}` : "/apps")}
+        onLeave={() => navigate(draft.published ? `/apps/${id}` : "/studio/apps")}
       />
       <div className="flex min-h-0 flex-1">
         <section
@@ -435,7 +435,7 @@ function BuilderHeader({
               discard.mutate(m.id, {
                 onSuccess: () => {
                   toast(draft.published ? "Changes discarded." : "Draft deleted.");
-                  navigate(draft.published ? `/apps/${m.id}` : "/apps");
+                  navigate(draft.published ? `/apps/${m.id}` : "/studio/apps");
                 },
                 onError: (e) => toast(errorMessage(e), "error"),
               })

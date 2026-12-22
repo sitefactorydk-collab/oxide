@@ -18,6 +18,7 @@ mod logging;
 mod mcp_bridge;
 mod state;
 mod updater;
+mod webview;
 mod zone;
 
 use std::sync::Arc;
@@ -37,9 +38,9 @@ const BINDINGS_HEADER: &str =
 fn specta_builder() -> Builder<tauri::Wry> {
     use commands::{
         apps, artifacts, attachments, benchmarks, browser, builder, bundles, catalogue, chats,
-        chrome, computer, data, desktop, extensions, generation, github, insights, mcp, memory,
-        models, plugins, projects, providers, python, reports, sandbox, schedule, settings, system,
-        tools, updates, workspace,
+        chrome, computer, data, desktop, extensions, games, generation, github, insights, mcp,
+        memory, models, plugins, projects, providers, python, reports, sandbox, schedule, settings,
+        system, tools, updates, workspace,
     };
     Builder::<tauri::Wry>::new()
         .events(collect_events![
@@ -330,6 +331,18 @@ fn specta_builder() -> Builder<tauri::Wry> {
             apps::choose_app_folder,
             apps::clear_app_folder,
             apps::read_dropped_files,
+            // Games (Creative Studio)
+            games::list_games,
+            games::inspect_game_folder,
+            games::add_game,
+            games::rename_game,
+            games::remove_game,
+            games::play_game,
+            games::stop_game,
+            games::open_game_in_browser,
+            games::open_game_folder,
+            games::save_game_picture,
+            games::game_picture,
             builder::open_app_builder,
             builder::app_draft,
             builder::list_app_drafts,

@@ -21,7 +21,7 @@ Two things go beyond what the Claude desktop app offers:
 
 ## Utility Apps
 
-Utility Apps are small, focused AI tools — a translator, an SEO helper, a plugin generator — that sit on their own page in the sidebar, next to Projects. Each one is a little React + TypeScript app with a simple form-and-result interface. It does one job well without you writing a prompt each time.
+Utility Apps are small, focused AI tools — a translator, an SEO helper, a plugin generator — that sit in **Creative Studio** in the sidebar, after Projects. Each one is a little React + TypeScript app with a simple form-and-result interface. It does one job well without you writing a prompt each time.
 
 **What an app can use.** Apps call Oxide through a typed SDK (`oxide`). With it they can use most of what a chat can:
 - text generation with streaming, images and PDFs as input, and JSON output that follows a schema;
@@ -67,6 +67,10 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 - Clone any app (built-in ones too) to change it.
 - Export an app as a single `.oxideapp` file and import it on another computer. Its capabilities are shown before it installs.
 - **GitHub.** The builder's **GitHub** panel keeps an app in a repository: sign in (Settings → Accounts → GitHub), create a repository or link one, see the changed files with their diffs, and **Push changes to GitHub** with a message made from the builder's checkpoints. Changes made on GitHub come back with **Pull** as a checkpoint you can restore. **Import → Import from GitHub** installs an app from a repository (public ones need no sign-in). There is no git on your computer: Oxide uses GitHub's API, never force-pushes, and only pushes or pulls when you click.
+
+## Games
+
+**Creative Studio → Games** is a shelf for your web games. **Add existing game…** takes a folder with an `index.html`, suggests the project that already links it (or makes one), and changes nothing in the folder. **Play** runs the game inside Oxide with full screen, reload and a console drawer that shows errors first, with file and line. Each game has an address of its own, so its saves are kept apart. On Windows a game that hangs doesn't hang Oxide. On macOS and Linux it may, and saves made inside Oxide are gone when it closes; **Open in browser** has neither limit.
 
 ## Local models, first-class
 

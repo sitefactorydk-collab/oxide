@@ -74,6 +74,8 @@ export function useDeleteProject() {
       // Its chats are now outside any project; its memory items are gone.
       await qc.invalidateQueries({ queryKey: chatKeys.all });
       await qc.invalidateQueries({ queryKey: ["memory"] });
+      // Its games left the shelf with it.
+      await qc.invalidateQueries({ queryKey: ["games"] });
       // Its linked folders are gone from its chats.
       await qc.invalidateQueries({ queryKey: workspaceKeys.all });
     },

@@ -151,6 +151,24 @@ and the data folder anyway.
   the report dialog asks only for `public_repo`. The similar-issue search runs anonymously when
   no account is signed in.
 
+### 10. Games in Creative Studio (Phase 50)
+- A game is a folder the user picked. It is the user's (or a model's) own code and runs in an
+  `<iframe>` with `allow-scripts allow-same-origin allow-pointer-lock`: it needs its own origin
+  for its saves, and that origin (`http://g-<id>.localhost:<port>`) is never Oxide's. No
+  capability names a remote origin, so the frame gets no command; it can't navigate the window
+  or open others. Unlike Utility Apps, a game **has** network access, like any web page.
+- The preview server serves a game's folder only while the game is open (after **Open in
+  browser**: until Oxide closes), to exactly that `Host`, read-only, confined like other
+  previews. `frame-src` names the server's eight ports; a wildcard port would also let a game's
+  frame load Oxide's own window.
+- The bridge added to a game's pages (`src/gameframe/bridge.ts`) shares the page with the game,
+  so whatever it sends is untrusted: the window checks frame, origin, nonce and shape, shows it
+  as text only, and pictures are decoded and written anew.
+- WebView2's `LocalNetworkAccessChecks` is off for Oxide's windows
+  (`src-tauri/src/webview.rs`): with it, the packaged app can't frame a page from this
+  computer. Oxide's own policies still decide what its window and the sandboxed frames reach;
+  a game could reach local servers either way, since it comes from this computer itself.
+
 ## Known limitations
 - `run_python` runs with the user's rights (it asks first, every time).
 - A local MCP server runs with the user's rights once trusted. Trust covers its command line,

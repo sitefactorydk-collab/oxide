@@ -62,7 +62,7 @@ describe("the Utility App builder", () => {
     expect(within(sidebar).queryByText(/Building New app/)).not.toBeInTheDocument();
     // Back in the gallery the unsaved app waits under Drafts.
     fireEvent.click(screen.getByRole("button", { name: "Close the builder" }));
-    await waitFor(() => expect(location.pathname).toBe("/apps"));
+    await waitFor(() => expect(location.pathname).toBe("/studio/apps"));
     const drafts = await screen.findByRole("region", { name: "Drafts" });
     expect(within(drafts).getByRole("link", { name: /New app/ })).toHaveAttribute(
       "href",

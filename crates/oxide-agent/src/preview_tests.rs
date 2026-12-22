@@ -229,7 +229,7 @@ async fn a_symlink_out_of_the_folder_is_refused() {
 async fn mounts_are_kept_per_chat_and_folder_and_forgotten_with_the_chat() {
     let tmp = site();
     let protected = tmp.path().join("game/assets");
-    let previews = Previews::new(std::slice::from_ref(&protected));
+    let previews = Previews::new(std::slice::from_ref(&protected), false, Vec::new());
     let root = tmp.path().join("game");
     let a = previews.mount("chat1", &root).await.expect("mounts");
     let again = previews.mount("chat1", &root).await.expect("mounts");
@@ -592,4 +592,171 @@ async fn a_page_whose_files_changed_gets_the_reload_hint() {
         text.contains("f7.js and 2 more") && !text.contains("f8.js"),
         "{text}"
     );
+}
+
+// ----- Games (Phase 50) -----
+
+async fn get_host(port: u16, host: &str, path: &str) -> Resp {
+    raw(
+        port,
+        &format!("GET {path} HTTP/1.1\r\nHost: {host}\r\n\r\n"),
+    )
+    .await
+}
+
+const GAME_PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
+                         <script type=\"importmap\">{}</script>\n</head></html>";
+
+fn with_origins() -> Previews {
+    Previews::new(&[], false, vec!["http://tauri.localhost".into()])
+}
+
+#[tokio::test]
+async fn an_open_game_has_a_host_of_its_own() {
+    let tmp = site();
+    let root = tmp.path().join("game");
+    std::fs::write(root.join("index.html"), GAME_PAGE).expect("file");
+    let previews = with_origins();
+    let m = previews.mount_game("abc-1", &root).await.expect("mounts");
+    let port = previews.port().await.expect("port");
+    assert_eq!(m.own_url, format!("http://g-abc-1.localhost:{port}/"));
+    let host = format!("g-abc-1.localhost:{port}");
+
+    let r = get_host(port, &host, "/").await;
+    assert_eq!(r.status, 200);
+    assert_eq!(
+        get_host(port, &host, "/script.js").await.text(),
+        "console.log(1)"
+    );
+    assert_eq!(
+        get_host(port, &host, "/assets/sub%20dir/a%20b.json?v=1")
+            .await
+            .status,
+        200
+    );
+    // Host names are case-insensitive.
+    assert_eq!(
+        get_host(port, &host.to_uppercase(), "/script.js")
+            .await
+            .status,
+        200
+    );
+    // Nothing outside the folder, and no other mount through the game's host.
+    assert_eq!(get_host(port, &host, "/../secret.txt").await.status, 400);
+    assert_eq!(
+        get_host(port, &host, "/%2e%2e/secret.txt").await.status,
+        400
+    );
+    let chat = previews.mount("chat1", &root).await.expect("mounts");
+    assert_eq!(
+        get_host(port, &host, &path_of(&chat.url_of("script.js")))
+            .await
+            .status,
+        404
+    );
+    // Only the live game's host, on this port.
+    for other in [
+        format!("g-other.localhost:{port}"),
+        format!("abc-1.localhost:{port}"),
+        format!("g-abc-1.localhost.evil.com:{port}"),
+        "g-abc-1.localhost:1".to_owned(),
+        "g-abc-1.localhost".to_owned(),
+        format!("x.g-abc-1.localhost:{port}"),
+    ] {
+        assert_eq!(get_host(port, &other, "/").await.status, 400, "{other}");
+    }
+    // A chat that is deleted doesn't take the game along; closing the game does.
+    previews.forget_chat("");
+    assert_eq!(get_host(port, &host, "/").await.status, 200);
+    previews.unmount_game("abc-1");
+    assert_eq!(get_host(port, &host, "/").await.status, 400);
+    assert_eq!(get(port, &path_of(&m.shared_url)).await.status, 404);
+
+    for bad in ["", "A", "a.b", "a/b"] {
+        assert!(previews.mount_game(bad, &root).await.is_err(), "{bad}");
+    }
+}
+
+#[tokio::test]
+async fn only_game_pages_get_the_bridge_and_before_the_import_map() {
+    let tmp = site();
+    let root = tmp.path().join("game");
+    std::fs::write(root.join("index.html"), GAME_PAGE).expect("file");
+    let previews = with_origins();
+    let game = previews.mount_game("abc", &root).await.expect("mounts");
+    let chat = previews.mount("chat1", &root).await.expect("mounts");
+    let port = previews.port().await.expect("port");
+    let host = format!("g-abc.localhost:{port}");
+
+    for page in [
+        get_host(port, &host, "/").await,
+        get_host(port, &host, "/index.html").await,
+        get(port, &path_of(&game.shared_url)).await,
+    ] {
+        let text = page.text();
+        assert_eq!(
+            page.header("content-length"),
+            Some(page.body.len().to_string())
+        );
+        let bridge = text.find("[\"http://tauri.localhost\"]").expect("bridge");
+        assert!(text.find("<head>").expect("head") < bridge);
+        assert!(bridge < text.find("importmap").expect("map"));
+        assert!(!text.contains("__OXIDE_APP_ORIGINS__"));
+        // The page's own lines keep their numbers.
+        assert_eq!(text.lines().count(), GAME_PAGE.lines().count());
+    }
+    // Not other files, not a chat's preview, and the file on disk isn't touched.
+    assert_eq!(
+        get_host(port, &host, "/script.js").await.text(),
+        "console.log(1)"
+    );
+    assert_eq!(get(port, &path_of(&chat.base_url)).await.text(), GAME_PAGE);
+    assert_eq!(
+        std::fs::read_to_string(root.join("index.html")).expect("reads"),
+        GAME_PAGE
+    );
+}
+
+#[test]
+fn the_bridge_goes_where_the_head_starts() {
+    let put = |page: &str| String::from_utf8(with_bridge(page.as_bytes(), "[B]")).expect("utf-8");
+    assert_eq!(put("<head><title>"), "<head>[B]<title>");
+    assert_eq!(
+        put("<!DOCTYPE html><!-- <head> --><HTML data-x='>'>\n<HEAD lang=\"a>b\"><x>"),
+        "<!DOCTYPE html><!-- <head> --><HTML data-x='>'>\n<HEAD lang=\"a>b\">[B]<x>"
+    );
+    // Implied heads.
+    assert_eq!(put("<!doctype html><script>"), "<!doctype html>[B]<script>");
+    assert_eq!(put("<html><header>"), "<html>[B]<header>");
+    assert_eq!(put("<canvas>"), "[B]<canvas>");
+    assert_eq!(put("text"), "[B]text");
+    assert_eq!(put(""), "[B]");
+    assert_eq!(put("\u{feff}<head>"), "\u{feff}<head>[B]");
+    // Broken pages don't panic.
+    assert_eq!(put("<!-- open"), "[B]<!-- open");
+    assert_eq!(put("<head"), "[B]<head");
+    assert_eq!(put("<head x=\"a"), "[B]<head x=\"a");
+    let utf16 = [0xFF, 0xFE, b'<', 0];
+    assert_eq!(with_bridge(&utf16, "[B]"), utf16);
+}
+
+#[tokio::test]
+async fn the_app_uses_the_first_free_game_port() {
+    let start = || Previews::new(&[], true, Vec::new());
+    let first = start();
+    let port = first.port().await.expect("port");
+    // Another program may hold some of them here; the choice is still the first free one.
+    if GAME_PORTS.contains(&port) {
+        assert!(first.framable().await.expect("ok"));
+        for p in *GAME_PORTS.start()..port {
+            assert!(TcpListener::bind(("127.0.0.1", p)).await.is_err(), "{p}");
+        }
+        // While it is taken, the next one is used.
+        let second = start().port().await.expect("port");
+        assert_ne!(second, port);
+    } else {
+        assert!(!first.framable().await.expect("ok"));
+    }
+    // Tests use any free port, which is no reason to refuse.
+    assert!(Previews::default().framable().await.expect("ok"));
 }

@@ -33,6 +33,7 @@ pub mod demo;
 mod error;
 pub mod export;
 mod full_access;
+pub mod games;
 pub mod generation;
 mod grants;
 pub mod knowledge;
@@ -62,6 +63,7 @@ pub use context::{
     PromptContext, build_messages, plan_request, reply_turns, request_messages, system_prompt,
 };
 pub use error::AgentError;
+pub use games::Games;
 pub use generation::Generation;
 pub use registry::{Connector, ModelRegistry};
 pub use reports::Reports;

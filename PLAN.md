@@ -175,6 +175,7 @@ This is what "all major features" means for Oxide. The phase that delivers each 
 **Plugin creator apps:** SP Page Builder Addon Creator (Joomla) and Elementor Widget Creator (WordPress), working in a folder of the user's [P25].
 **Utility Apps:** a sidebar page (after Projects) with a gallery of AI utility apps — small React apps in a sandboxed frame that use everything a chat can (each capability asked once per app), per-app model overrides, clone, export/import — and an AI Studio-style builder (chat + Preview/Code) to create and edit them [P20–P22].
 **Plugins:** a sidebar page that brings together everything models can use (connectors, extensions, skills and the built-in tools) with search, filters, on/off switches and one **Add** menu [P28]; a catalogue of ready-made connectors from the official MCP Registry, with sign-in for remote servers [P28b]; plugin bundles and marketplaces in Claude Code's public plugin format [P28c].
+**Creative Studio:** a sidebar page (in place of Utility Apps) with the Utility Apps and a **Game Creator**: games play inside Oxide [P50], a chat beside the running game with templates and checkpoints [P51], a scene tree and a Blender asset library [P51b], and a game runtime that models can step, replay and question [P52, P52b].
 **Utility Apps on GitHub:** link an app to a GitHub repository from the builder (sign in with GitHub, create or link a repository), see what changed, push with a commit message, pull changes made on GitHub, and import an app from a repository [P29].
 **Bug reports and feature requests:** from inside the app to GitHub Issues, written up with AI, with duplicate search and a chat tool that always asks [P31].
 **Settings:** 13 entries in four groups with search [P32], and pages as calm rows [P32b].
@@ -1821,6 +1822,178 @@ Requested by the user on 2026-12-20: the AI shouldn't run Python or PowerShell u
 **Tasks:** capabilities in `oxide-core` (`capability.rs`) with the resolver and a one-time settings migration; `project_capabilities` (migration 0022) and the chat's own levels in its `ChatTools`; Off removes tools and the system prompt says what is off; `request_capability` asks the user on a card (for this chat / this project / no); Full and Limited in `auto_route` and Manual; the composer's permissions menu; the project page's Permissions; Tool Checks becomes "Allowed in this chat"; Settings → Permissions becomes the defaults with an Advanced fold; Capabilities pages keep setup only; Plugins gets "Runs without asking" per connector; `GrantLevel::Everywhere` goes (connectors allowed everywhere become trusted connectors).
 
 **Exit (manual, on Windows):** see `claude/PHASE49-PLAN.md`: after the update Auto and Shell/Python Off; a new chat answers from file tools with no `run_command` offered; a request card turns the shell on for a chat; Full on the Emberfall project runs `node --check` and `Get-ChildItem` without a card while `Remove-Item` and `Invoke-WebRequest` still stop; another project still has it Off; Manual with Full; a trusted connector; a Utility App's own capabilities.
+
+### Phases 50–52 — Creative Studio, Game Creator and the Oxide Game Runtime (overview)
+Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the Utility Apps and a new **Game Creator**, which works with the Blender MCP server. His first idea was an engine on `wgpu` inside Oxide's core. After a review of the Emberfall chats he chose this order: the menu, then a Game Creator on three.js, then a runtime the AI can control and inspect. A native engine comes after that, only if a game hits a real limit.
+
+**Why this order (from the Emberfall chats):** drawing was never the problem. M6 took about 350 playtests and 126 M input tokens, mostly to click a moving enemy. M7 spent about 50 playtests on a hero created before its model had loaded. M11b–M11f lost fights in the gap between two calls. What was missing was control over time and a way to ask the game questions.
+
+| Phase | Result | Needs |
+|---|---|---|
+| 50 | Creative Studio in the sidebar; a shelf of games that play inside Oxide | – |
+| 51 | Game Creator: templates, a chat beside the running game, code, checkpoints | 50 |
+| 51b | Scene tree, scenes as data, a Blender asset library | 51 |
+| 52 | The Oxide Game Runtime, and a measured trial on Emberfall | 50 (51b's scenes are optional) |
+| 52b | Runtime tools for models | 52, **and its trial passed** |
+
+**Decisions for all of them:**
+- **A game is an ordinary folder** of the user's: plain ES modules, no build step, playable in any browser without Oxide. Oxide never needs its own file format to open one.
+- **A game belongs to a project** (`games.project_id`). Its chats are project chats, so linked folders (Phase 33), project permissions (Phase 49), instructions and memory work without a second system.
+- **three.js** draws and **Rapier** (`@dimforge/rapier3d-compat`, Apache-2.0) does physics where a game wants it. Both are copied into the game's `lib/`, with their licences. Emberfall keeps its own tile collision.
+- **Games never get Oxide's IPC.** They run in a frame on an origin of their own and talk to Oxide only through checked messages.
+- **Not planned here:** a native player (Bevy or `wgpu`), 2D engines, multiplayer, audio generation in the workspace, store builds.
+
+**Clean-room:** Oxide's own features, wording and templates. Template games use original names and simple shapes.
+
+### Phase 50 — Creative Studio, and a shelf of games
+**Goal:** one place for everything the user makes with Oxide, and Emberfall playable from it. It also answers the technical question the later phases rest on: can a game run inside Oxide's window safely?
+
+**Tasks:**
+1. **The menu:** the sidebar's **Utility Apps** entry becomes **Creative Studio** (`nav.studio`; Danish "Kreativt studie"), in the same place, to `/studio`. The page has two tabs: **Utility Apps** (the gallery as it is now) and **Games**. The last tab used is remembered.
+   - Routes: `/studio/apps`, `/studio/games`. `/apps` redirects to `/studio/apps`; `/apps/:id` and `/apps/:id/build` stay as they are, so links and tests keep working. The entry is active on all of them. Title bar breadcrumbs say Creative Studio → Utility Apps → app.
+   - Nothing about Utility Apps themselves changes.
+2. **Games in the store:** migration `0023_games.sql`: `games(id, project_id, folder, entry, title, created_at, last_played_at)`, removed with its project; one row per folder. `Game` in `oxide-core` (`game.rs`); logic in a new `crates/oxide-agent/src/games/`.
+3. **Add a game:** **Add existing game…** picks a folder. Oxide looks for `index.html` (else asks which page), reads the title from it, and suggests the project that already links that folder (Emberfall has one). If there is none, it makes a project and links the folder. **Remove from the shelf** says plainly that no files are deleted.
+4. **The Games tab:** cards with the title, folder, project and last played, **Play**, and a menu (Open project, Open folder, Rename, Remove). A game whose folder is gone says so on its card. The picture on a card is the last frame Oxide captured, or an icon.
+5. **Play inside Oxide** (`/studio/games/:id`, `GameFrame.tsx`): the game runs in a frame, with **Reload**, **Full screen**, **Open in browser** and a console drawer (errors first).
+   - It uses the preview server (Phase 38). A game's mount lives as long as the game is open, not as long as a chat.
+   - **An origin of its own:** `http://g-<game id>.localhost:<port>/…`, with the server's `Host` check extended to exactly the live game hosts. The server tries the last used port first. Otherwise every game would share one `localStorage`, and saves would vanish whenever Oxide restarts, since the port changes. Where a web view can't resolve `*.localhost`, use `127.0.0.1` and note the limit in the UI.
+   - `tauri.conf.json`: `frame-src` gets the preview addresses, nothing else is widened.
+   - The frame: `sandbox="allow-scripts allow-same-origin allow-pointer-lock"`. No capability is granted to remote origins.
+6. **The game bridge** (`src/gameframe/bridge.ts`, built to one classic script): the preview server adds it at the top of `<head>` for game mounts only; the file on disk isn't touched. In this phase it sends the console, uncaught errors, failed loads and "first frame drawn" to the window, and captures the largest canvas when asked. Messages carry a per-load nonce and the origin is checked on both sides.
+7. **A game that hangs:** try `while (true) {}` in a game early in this phase. If it freezes Oxide's window, Play moves to a webview window of its own, with the same bridge. Write the answer in PROGRESS.md, because Phase 51 depends on it.
+
+**Tests:** the redirects, tabs and active states; adding, renaming and removing games, with files untouched; the project suggestion; the `Host` check with a game host, an unknown host and an old one; bridge injection only in HTML of game mounts, before the import map; nonce and origin checks; a frame that calls `window.__TAURI__` or `ipc:` gets nothing (as in Phase 8); `acl.rs`.
+
+**Exit (manual, on Windows):**
+1. Creative Studio replaces Utility Apps in the sidebar; an app opens, runs and can be edited as before.
+2. Add `C:\AI Apps\emberfall`: Oxide suggests the Emberfall project. Play it with mouse and keyboard; compare its frame rate (F3) with Chrome.
+3. Change an option in the game, restart Oxide, play again: the option is still set.
+4. A syntax error in `src/main.js` shows in the console drawer with file and line.
+5. The hanging game: Oxide stays usable and the game can be closed.
+
+*Built 2026-12-21, manual checks open* (see PROGRESS.md). Deviations: the preview server uses the first free port of 47861–47868 instead of remembering the last one, so `frame-src` can name exact ports; WebView2's Local Network Access check is off for Oxide's windows, or the packaged app couldn't frame a game; a hanging game stays in its frame on Windows (it has a process of its own there), while macOS and Linux would need a window of its own.
+
+### Phase 51 — Game Creator: a chat beside the running game
+**Goal:** from "New game" to a playable first version in one place, with every step undoable.
+
+**Tasks:**
+1. **The workspace** (`/studio/games/:id`): the project's chat on the left; **Play | Code** on the right, resizable. A chat menu lists the game's chats and starts a new one (one milestone per chat works best). Reuse the App Builder's parts (`BuilderPage`, `CodePane`, `CodeEditor`), with the file source behind an interface so both use one implementation.
+2. **New game:** name, folder and template. The folder must be empty or new.
+   - **Empty scene:** renderer, lights, camera, a loop.
+   - **Top-down action:** a character moved by mouse or keys, enemies that chase, a small map.
+   - **Platformer:** run and jump on Rapier's character controller, platforms, goal and respawn.
+   - Each is small and original, and follows the structure that worked in Emberfall: `src/config.js` for every number, `src/state.js` for one state object, systems with `init(game)` and `update(game, dt)`, all models loaded before any `init`, `window.game` with a few debug helpers. Each has `ARCHITECTURE.md` and `MILESTONES.md`.
+   - Templates live in `game-templates/` and are compiled into `oxide-agent`; three.js and Rapier are shared by all of them and stored compressed. Record the installer's growth in PROGRESS.md.
+3. **Plan first:** the first message in a new game's chat ("a tower defence in a swamp") makes the model write `DESIGN.md` and `MILESTONES.md` before code, and stop for the user's yes.
+4. **What the model gets in a game's chat:** the project's file tools, as now, and one short system-prompt paragraph (which game, its page, where the rules are). The `game-assets` and `playtest` skills are offered from copies compiled into Oxide, unless the user has a skill of that name; his wins.
+5. **`game_preview`** (a new tool, only in game chats): reloads the game in the frame and returns load errors, the console and a picture of the canvas. It covers "does it start, and what does it look like" without Chrome. It says that HTML over the canvas (a HUD) isn't in the picture. Real input still goes through `chrome__play`.
+6. **The game follows the files:** after a reply that changed files, Play reloads. During a reply it shows "Files changed: Reload", so the user isn't thrown out of a game.
+7. **Fix with AI** on console errors, as in the App Builder.
+8. **Checkpoints:** one after each reply that changed files, and one before a restore, so a restore can be undone too. The builder's whole-copy checkpoints don't suit models and textures, so files are stored once by content hash under `<app data>\games\<id>\`. Left out: `node_modules`, `.git`, `_to_delete`, and files over 50 MB (listed in the UI). **Restore shows what will change first**, and only touches files the checkpoint knows; files made since are kept unless the user ticks them. A size limit (2 GB per game) drops the oldest.
+
+**Tests:** each template starts without console errors and responds to input (real Chrome, ignored test); New game refuses a folder with files; `game_preview` with a good page, a broken one and no window; built-in skills yield to the user's; checkpoints (deduplication, exclusions, restore and undo, a changed binary file, files made since); the App Builder's own tests still pass on the shared parts.
+
+**Exit (manual, on Windows, with the local Strata model):**
+1. New game → Top-down action: it plays at once.
+2. Ask for a small game idea: design and milestones come first; after a yes, milestone 1 is built and shows in Play.
+3. Break it on purpose, use **Fix with AI**, then restore the checkpoint before the break.
+4. Emberfall opens in the workspace with its existing chats.
+
+### Phase 51b — Scene tree, scenes as data and a Blender asset library
+**Goal:** the user can see and point at what's in the game, and assets have a home.
+
+**Tasks:**
+1. **Scene tree, for any three.js game:** three.js announces every `Scene` and renderer to `window.__THREE_DEVTOOLS__` when that object exists (checked in Emberfall's r187: `three.core.js`, `three.module.js`). The bridge puts its own listener there before the game loads, so Emberfall needs no change. It sends a compact tree on request (id, name, type, visible, position, triangles, model file when known), at most 2,000 nodes; many equal children are grouped. If nothing is announced, the tab says why.
+2. **The Scene tab:** the tree with search. Selecting an object draws a box around it in the game and shows its position, rotation, size and materials; clicking in the game selects, while a **Pick** button is on. **Ask about this** adds a small reference to the message (name, path, position, file), so "make this one taller" is clear.
+3. **Scenes as data** (the templates; optional for other games): `scenes/<name>.json` with a version and a list of entities: `id`, `model` or `shape`, `position`, `rotation`, `scale`, `collider`, `tags`, `props`. The templates build their levels from it. Oxide checks it: unique ids, existing models, sensible numbers.
+   - **`scene_edit`** for models: add, change, remove, duplicate, by id, all or nothing, with a clear error. The file stays readable JSON that `edit_file` can change too.
+   - In the Scene tab, position, rotation and scale of such an entity can be typed in; the change is saved to the file and counts as a checkpoint. Objects created by code are read-only there. Drag handles in the game come later.
+4. **The Assets tab:** every `.glb`/`.gltf` with a turning preview, size, triangles, height, animations (from `tools/gltf.rs`), and warnings: used by the code but missing, not used anywhere, very heavy, origin not at the bottom, not near real-world size.
+5. **Blender:**
+   - The tab says whether the Blender connector is there and running, and links to Plugins if not. The server's name isn't assumed: it is recognised by its tools (as the `game-assets` skill describes).
+   - **Make an asset…** and **Change this one…** put a prepared message in the composer (name, purpose, rough size, style from `DESIGN.md`). The work itself follows the `game-assets` skill, in the same chat.
+   - When a `.glb` in the folder changes, its preview and warnings refresh, and the old version stays in the checkpoint. **Compare** shows old and new side by side.
+   - **Place in scene** adds it through `scene_edit`; offered only for games with a scene file.
+
+**Tests:** the tree from a scene made in a test page (grouping, the cap, a scene swapped at run time, no three.js); picking; scene file checks and each `scene_edit` operation; numbers typed in the tab reach the file; asset warnings on GLBs built in tests; the connector recognised under another name, and absent.
+
+**Exit (manual, on Windows):**
+1. Emberfall's Scene tab lists its hero, enemies and map; selecting a skeleton boxes it in the game; **Ask about this** with "how tall is it?" is answered from the reference and the GLB.
+2. In a template game: **Make an asset…** a barrel in Blender, see it in Assets, place it, move it by typing a position, and find it there after a reload.
+3. Change the barrel in Blender: Compare shows both versions, and the checkpoint brings the old one back.
+4. With Blender closed, the tab says so.
+
+### Phase 52 — The Oxide Game Runtime, and a trial on Emberfall
+**Goal:** a small library that gives a game exact time, repeatable runs and answers to questions, then a measurement of whether it helps a local model. **Phase 52b starts only if the trial passes.**
+
+**The library** (`game-runtime/`, TypeScript, built to one ES module `oxide-game.js` with types and no dependencies; MIT, since it ships inside the user's games). It works without Oxide and doesn't draw anything. A game keeps its own loop content and hands it over:
+
+```js
+import { createRuntime } from 'oxide-game';
+const rt = createRuntime({
+  state: game,                       // plain data is read; 3D objects, DOM and functions are skipped
+  update: (dt) => runSystems(dt),    // called with a fixed step
+  render: () => renderer.render(scene, camera),
+  commands: { attack: (id) => …, walkTo: (x, z) => … },
+  questions: { canReach: (a, b) => … },
+  entities: () => [game.player, ...game.enemies],
+});
+rt.start();
+```
+
+**Tasks:**
+1. **Exact stepping:** fixed steps of 1/60 s in live play (with a cap on catching up) and on demand: `rt.step(n)`, `rt.runUntil(test, maxMs)`, without drawing, faster than real time, and also in a hidden frame, where `requestAnimationFrame` stops. While held, nothing moves. `rt.after(ms, fn)` replaces `setTimeout` for game events.
+2. **Repeatable runs:** a seed per run. During updates and input, `Math.random`, `Date.now` and `performance.now` come from the runtime, so a game full of `Math.random` (Emberfall uses it for loot, blocks and spawns) needs no rewrite. Input events and commands are logged with their step number, along with the page size and the `localStorage` the run started from.
+3. **Moments:** `rt.moment(name)` stores the seed, the start and the log. Going back reloads the game and replays the log without drawing. No copy of the state is needed, which matters because Emberfall keeps state in many modules besides `game` (cooldowns, projectiles, animations, the cape).
+   - A game may add `save`/`load` hooks for faster jumps. Rapier offers world snapshots for the physics part; test that a restored world continues exactly like the original before relying on it.
+   - **Replays and tests never touch the user's saves:** they run on a test origin of the game (`g-<game id>-test.localhost`), with their own `localStorage`, filled from the moment. In Chrome, where a test page may share storage with normal play, the runtime keeps storage in memory during a replay.
+   - After a code change a moment still replays, which is the best use of it: same inputs, new code. The result says whether the state at that point differs from before, and where first.
+4. **Real input and commands are separate.** Commands call the game's own functions, for testing rules. Mouse and keyboard tests prove that clicking works. Every result says which kind was used, so one can't be reported as the other.
+5. **Answers:** `rt.look(path)`, `rt.entities()`, `rt.near(id, distance)`, the game's own `questions`, and a **trace**: the game notes decisions with a reason, `rt.note('attack', { by, target, result: 'missed', because: 'out of range', distance, range })`. "Why didn't this hit?" is then a lookup. The last 2,000 notes are kept.
+6. **Checks:** `rt.check()` returns findings with numbers: the same seed and inputs giving different states (the first differing path is named); failed or placeholder models; positions that aren't numbers or are off the map; entities inside walls, and spawn points, items or exits that can't be reached (when the game gives `walkable(x, z)`).
+7. **`window.oxideGame`** exposes all this in development, so `chrome__play`'s `eval` steps can use it at once, with no new tool. `rt.start({ dev: false })` leaves it out of a finished game.
+8. **Docs for models:** one page, `GAME-RUNTIME.md` (under about 1,000 words, tested examples), copied beside the library. The templates use the runtime from now on.
+
+**The trial (before Phase 52b):**
+- Work on **two copies** of Emberfall, never the original: A as it is, B with the runtime. Expected changes in B: `main.js` (its `systems` list already has the right shape), `debug.js` (commands), one `setTimeout` in `combat.js`, and notes in `combat.js`. Keep a list of what had to change; more than about 150 lines is a finding in itself.
+- **Two tasks, three runs each per copy**, in new chats with the same local model, the same prompt and the same settings:
+  1. *Measure:* from a fresh start, fight the skeleton near (54, 12) without healing. Who wins, how long does it take, and how much life is left? The right range comes from 20 scripted runs with different seeds.
+  2. *Find:* the same planted bug in both copies (an attack that misses at some angles). Find it, fix it, show the fix.
+- Counted per run from the chat's own usage: playtest calls, input tokens, minutes, and whether the answer is right.
+- **It passes when** B's median playtest calls **and** input tokens are at most half of A's in both tasks, and B has at least as many right answers. The table goes in PROGRESS.md either way. If it doesn't pass, stop and decide with the user; 50 to 51b stand on their own.
+
+**Tests:** stepping (exact counts, held, hidden, `runUntil` timing out); the same seed and log give the same state 100 times, another seed doesn't; replay with mouse, keys, wheel and commands; timers across a moment; a replay leaves the user's saved game unchanged; a moment after a code change names the first difference; state reading with loops, 3D objects and `NaN`; each check finds its planted fault and is quiet on a good level; the game plays without Oxide and without `window.oxideGame`; every example in `GAME-RUNTIME.md` runs.
+
+**Exit (manual, on Windows):**
+1. A template game and Emberfall's copy B feel the same to play as before (mouse, keys, speed).
+2. In copy B: save a moment before the skeleton fight, go back to it three times: the fight ends the same way each time, to the same life points.
+3. Change the skeleton's damage in `config.js` and replay: the result says where the runs part.
+4. The trial's table, and the user's decision on Phase 52b.
+
+### Phase 52b — Runtime tools for models
+**Goal:** the trial's gains without hand-written `eval` code, and without Chrome. **Only after Phase 52's trial passed**; adjust this plan to what it showed first.
+
+**Tasks:**
+1. **Four tools, in game chats whose game has the runtime** (few, so a small model picks the right one):
+   - **`game_look`**: state by path, entities, what is near something, the game's questions, the trace, and a picture of the canvas.
+   - **`game_run`**: optional moment to start from, commands or input, then run for a time or until a condition, with watched values. Returns the values with times, the trace of that stretch, and the state it ended in. The game is always held between calls.
+   - **`game_moment`**: save, list, go back, compare two.
+   - **`game_check`**: Phase 52's checks.
+2. **Where they run:** in Oxide's game frame through the bridge (request and answer with a time limit, as the builder's `preview_request`). If the workspace isn't open, in a hidden frame. The model's run is separate from the user's: it never takes over a game he is playing. It uses the test origin from Phase 52, so his saves stay as they are.
+3. **After file changes** the next call reloads the game first and says so. A result always names the run it belongs to.
+4. **Honest results:** the claim check (Phase 47) accepts `game_run` and `game_check` results as evidence, and knows the difference between a command and real input. Its texts cover "until was already true" and "commands were used, so clicking isn't tested". The playtest reminder counts these calls too.
+5. **Permissions:** they run without a card, since they only reach the user's own game inside its frame. They can't open addresses or read files.
+6. **The transcript:** a run shows its values as small charts with the pictures; **Open this moment** takes the user to it in Play.
+7. **Wording:** the system prompt, the `playtest` skill and the templates' `ARCHITECTURE.md`: rules and numbers with `game_run`; clicks, HUD and feel with `chrome__play`. The runtime is offered for existing games as an ordinary request ("add the runtime to this game"), with a checkpoint first.
+
+**Tests:** the tools are offered only where they work; each against a small fake game (a good call, a bad path, a timeout, a crash in the game, a hidden frame, a reload after changes); the user's running game isn't disturbed; claim check cases; the transcript view; real Chrome isn't needed for any of it.
+
+**Exit (manual, on Windows, Chrome closed):**
+1. Emberfall with the runtime (after a checkpoint and the user's yes): the trial's *Measure* task, now with these tools, needs no more calls than copy B did.
+2. "Why did my last attack miss?" is answered from the trace, with the distance and the range.
+3. `game_check` on a level with a walled-in item finds it.
+4. While the user plays, the model runs its own test; his game isn't touched.
 
 ---
 

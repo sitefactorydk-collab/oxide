@@ -24,6 +24,7 @@ Never copy Anthropic code, assets, icons, fonts or UI copy. Use Oxide's own logo
 | `python/` | Python packages run in the managed venv (Phase 12+). |
 | `extension/` | MV3 Chrome extension (Phase 14). |
 | `utility-apps/` | Built-in Utility Apps (Phase 20), compiled into `oxide-agent`; the SDK they import is `src/appframe/sdk.ts`. |
+| `src/gameframe/` | The game bridge (Phase 50): `bridge.ts` is built to `crates/oxide-agent/src/games/bridge.js` with `npm run game-bridge` (run it after changing the bridge). |
 | `.github/workflows/` | CI (checks on Windows, macOS, Linux) and the release matrix (Phase 17; see `docs/RELEASING.md`). |
 
 Library crates must not depend on `tauri`. Only `src-tauri` does.
@@ -37,6 +38,7 @@ Library crates must not depend on `tauri`. Only `src-tauri` does.
 - Async with `tokio`. No blocking I/O on the async runtime; use `spawn_blocking`.
 - `unsafe` is denied workspace-wide; a crate that needs it (e.g. Windows APIs) opts in locally with a comment explaining why.
 - Every new Tauri command: `#[tauri::command] #[specta::specta]`, registered in `collect_commands!`, then regenerate bindings.
+- Every window uses `webview::BROWSER_ARGS` (`tauri.conf.json` repeats it): WebView2 refuses windows with different switches.
 - Commands are permission-checked per window (Phase 17): add `allow-<command-with-dashes>` to `src-tauri/capabilities/default.json` (the main window), and to `quick.json` / `computer.json` only if that window calls it. `src-tauri/src/acl.rs` tests fail when they drift. Frontends call plugins only through Oxide's own commands.
 
 ## Frontend rules

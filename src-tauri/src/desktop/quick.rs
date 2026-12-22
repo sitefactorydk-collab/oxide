@@ -37,6 +37,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         QUICK_LABEL,
         WebviewUrl::App("index.html?window=quick".into()),
     )
+    .additional_browser_args(crate::webview::BROWSER_ARGS)
     .title("Oxide quick entry")
     .inner_size(WIDTH, HEIGHT)
     .resizable(false)

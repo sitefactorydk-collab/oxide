@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-save-game-picture"
+description = "Enables the save_game_picture command without any pre-configured scope."
+commands.allow = ["save_game_picture"]
+
+[[permission]]
+identifier = "deny-save-game-picture"
+description = "Denies the save_game_picture command without any pre-configured scope."
+commands.deny = ["save_game_picture"]

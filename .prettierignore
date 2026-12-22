@@ -10,3 +10,4 @@ package-lock.json
 docs/samples
 benchmark
 crates/oxide-agent/tests/data
+crates/oxide-agent/src/games/bridge.js

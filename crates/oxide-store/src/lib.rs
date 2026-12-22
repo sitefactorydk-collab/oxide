@@ -13,6 +13,7 @@ mod chat_tools;
 mod compactions;
 mod conversations;
 mod dump;
+mod games;
 mod github;
 mod grants;
 mod knowledge;

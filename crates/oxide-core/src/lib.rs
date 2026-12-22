@@ -20,6 +20,7 @@ pub mod data;
 pub mod desktop;
 pub mod edit;
 pub mod extension;
+pub mod game;
 pub mod generation;
 pub mod github;
 pub mod grants;
@@ -95,6 +96,9 @@ pub use extension::{
     Extension, ExtensionField, ExtensionFieldType, ExtensionInfo, ExtensionItem, ExtensionPreview,
     ExtensionServerType, ExtensionStatus, ExtensionValue, LOAD_SKILL, SAVE_SKILL, Skill,
     SkillDetail, SkillFileChange, SkillInput, SkillSavePreview,
+};
+pub use game::{
+    Game, GameFolderInfo, GameProblem, GameProject, GameSession, MAX_GAME_TITLE_CHARS, NewGame,
 };
 pub use generation::{
     GENERATE_IMAGE, GENERATE_MUSIC, GENERATE_VIDEO, GENERATION_SWITCH, GenerationEndpoint,

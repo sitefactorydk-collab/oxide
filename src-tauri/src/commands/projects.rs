@@ -59,11 +59,12 @@ pub async fn reorder_pins(state: State<'_, AppState>, order: Vec<PinRef>) -> Cmd
     Ok(state.store.reorder_pins(&order).await?)
 }
 
-/// Deletes a project and its knowledge; its chats stay, outside any project.
+/// Deletes a project and its knowledge; its chats stay, outside any project, and its games
+/// leave the shelf (their files stay).
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
-    Ok(state.store.delete_project(&id).await?)
+    Ok(state.games.delete_project(&id).await?)
 }
 
 /// A project's knowledge files (without their text), their size and how chats use them.

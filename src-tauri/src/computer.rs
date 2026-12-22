@@ -225,6 +225,7 @@ pub fn create_bar(app: &AppHandle) -> tauri::Result<WebviewWindow> {
         BAR_LABEL,
         WebviewUrl::App("index.html?window=computer".into()),
     )
+    .additional_browser_args(crate::webview::BROWSER_ARGS)
     .title("Oxide is controlling your computer")
     .inner_size(BAR_WIDTH, BAR_HEIGHT)
     .resizable(false)

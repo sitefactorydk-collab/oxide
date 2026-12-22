@@ -13,9 +13,10 @@ import {
 import { useMemo, useState } from "react";
 import { Link, useNavigate } from "react-router";
 import type { AppImportPreview, UtilityApp } from "@/bindings";
-import { PageHeader, PrimaryButton, SearchField } from "@/components/PageHeader";
+import { PrimaryButton, SearchField } from "@/components/PageHeader";
 import { IconButton } from "@/components/ui/IconButton";
 import { MenuContent, MenuItem, MenuRoot, MenuTrigger } from "@/components/ui/Menu";
+import { StudioShell } from "@/features/studio/StudioShell";
 import { ImportFromGitHub } from "@/features/github/ImportFromGitHub";
 import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
@@ -26,7 +27,7 @@ import { useNewChatModel } from "@/features/models/queries";
 import { AppIcon } from "./AppIcon";
 import { CAPABILITY_TEXT, useApps, useInstallImport, usePickImport } from "./queries";
 
-/** The Utility Apps gallery (`/apps`). */
+/** Creative Studio → Utility Apps: the gallery (`/studio/apps`). */
 export function AppsPage() {
   const { data: apps, isPending, error } = useApps();
   const [q, setQ] = useState("");
@@ -81,77 +82,74 @@ export function AppsPage() {
     });
 
   return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-page px-6 py-10">
-        <PageHeader
-          title="Utility Apps"
-          action={
-            <div className="flex items-center gap-2">
-              <MenuRoot>
-                <MenuTrigger asChild>
-                  <button
-                    type="button"
-                    disabled={pick.isPending}
-                    className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4"
-                  >
-                    <Download />
-                    Import
-                    <ChevronDown className="text-fg-subtle" />
-                  </button>
-                </MenuTrigger>
-                <MenuContent align="end">
-                  <MenuItem onSelect={startImport}>
-                    <FileArchive /> Import from file…
-                  </MenuItem>
-                  <MenuItem onSelect={() => setFromGitHub(true)}>
-                    <GitBranch /> Import from GitHub…
-                  </MenuItem>
-                </MenuContent>
-              </MenuRoot>
-              <PrimaryButton onClick={newApp} disabled={openBuilder.isPending}>
-                <Plus />
-                New app
-              </PrimaryButton>
-            </div>
-          }
-        />
-        <SearchField value={q} onChange={setQ} label="Search apps" placeholder="Search apps…" />
-        {categories.length > 1 && (
-          <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Categories">
-            {[null, ...categories].map((c) => (
+    <StudioShell
+      tab="apps"
+      action={
+        <div className="flex items-center gap-2">
+          <MenuRoot>
+            <MenuTrigger asChild>
               <button
-                key={c ?? "all"}
                 type="button"
-                aria-pressed={category === c}
-                onClick={() => setCategory(c)}
-                className={cn(
-                  "h-8 rounded-full border px-3 text-sm transition-colors",
-                  category === c
-                    ? "border-fg bg-fg text-app"
-                    : "border-line text-fg-muted hover:bg-hover hover:text-fg",
-                )}
+                disabled={pick.isPending}
+                className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4"
               >
-                {c ?? "All"}
+                <Download />
+                Import
+                <ChevronDown className="text-fg-subtle" />
               </button>
-            ))}
-          </div>
-        )}
-        {error && <p className="text-danger">{errorMessage(error)}</p>}
-        {(drafts ?? []).length > 0 && !q && !category && (
-          <AppSection title="Drafts" apps={drafts ?? []} draft />
-        )}
-        {mine.length > 0 && <AppSection title="My apps" apps={mine} />}
-        {builtIn.length > 0 && <AppSection title="Built-in" apps={builtIn} />}
-        {!isPending && list.length === 0 && (
-          <div className="rounded-xl border border-dashed border-line-strong p-8 text-center">
-            <LayoutGrid className="mx-auto mb-2 size-6 text-fg-subtle" />
-            <p className="text-md text-fg">No apps match</p>
-          </div>
-        )}
-      </div>
+            </MenuTrigger>
+            <MenuContent align="end">
+              <MenuItem onSelect={startImport}>
+                <FileArchive /> Import from file…
+              </MenuItem>
+              <MenuItem onSelect={() => setFromGitHub(true)}>
+                <GitBranch /> Import from GitHub…
+              </MenuItem>
+            </MenuContent>
+          </MenuRoot>
+          <PrimaryButton onClick={newApp} disabled={openBuilder.isPending}>
+            <Plus />
+            New app
+          </PrimaryButton>
+        </div>
+      }
+    >
+      <SearchField value={q} onChange={setQ} label="Search apps" placeholder="Search apps…" />
+      {categories.length > 1 && (
+        <div className="mb-5 flex flex-wrap gap-2" role="group" aria-label="Categories">
+          {[null, ...categories].map((c) => (
+            <button
+              key={c ?? "all"}
+              type="button"
+              aria-pressed={category === c}
+              onClick={() => setCategory(c)}
+              className={cn(
+                "h-8 rounded-full border px-3 text-sm transition-colors",
+                category === c
+                  ? "border-fg bg-fg text-app"
+                  : "border-line text-fg-muted hover:bg-hover hover:text-fg",
+              )}
+            >
+              {c ?? "All"}
+            </button>
+          ))}
+        </div>
+      )}
+      {error && <p className="text-danger">{errorMessage(error)}</p>}
+      {(drafts ?? []).length > 0 && !q && !category && (
+        <AppSection title="Drafts" apps={drafts ?? []} draft />
+      )}
+      {mine.length > 0 && <AppSection title="My apps" apps={mine} />}
+      {builtIn.length > 0 && <AppSection title="Built-in" apps={builtIn} />}
+      {!isPending && list.length === 0 && (
+        <div className="rounded-xl border border-dashed border-line-strong p-8 text-center">
+          <LayoutGrid className="mx-auto mb-2 size-6 text-fg-subtle" />
+          <p className="text-md text-fg">No apps match</p>
+        </div>
+      )}
       <ImportDialog preview={preview} onClose={() => setPreview(null)} />
       <ImportFromGitHub open={fromGitHub} onOpenChange={setFromGitHub} onPreview={setPreview} />
-    </div>
+    </StudioShell>
   );
 }
 

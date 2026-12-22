@@ -30,7 +30,7 @@ export function AppPage() {
     return (
       <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
         <p className="text-md text-fg">{errorMessage(error)}</p>
-        <Link to="/apps" className="text-accent hover:underline">
+        <Link to="/studio/apps" className="text-accent hover:underline">
           Back to Utility Apps
         </Link>
       </div>
@@ -132,7 +132,7 @@ export function AppPage() {
                   return;
                 }
                 remove.mutate(m.id, {
-                  onSuccess: () => navigate("/apps"),
+                  onSuccess: () => navigate("/studio/apps"),
                   onError: (e) => toast(errorMessage(e), "error"),
                 });
               }}

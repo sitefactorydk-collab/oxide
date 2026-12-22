@@ -8,7 +8,7 @@ use oxide_agent::bundles::Bundles;
 use oxide_agent::bundles::fetch::HttpFetch;
 use oxide_agent::{
     AppBuilder, AppRuntime, AttachmentStore, Benchmarks, ChatService, ComputerUse, EventSink,
-    Generation, McpTools, ModelRegistry, Reports, Scheduler, SchedulerSink, Skills, Tools,
+    Games, Generation, McpTools, ModelRegistry, Reports, Scheduler, SchedulerSink, Skills, Tools,
     UtilityApps,
 };
 use oxide_bridge::{Bridge, BridgeSink};
@@ -55,6 +55,8 @@ pub struct AppState {
     pub generation: Generation,
     /// Utility Apps (Phase 20): the library and the runtime that answers their SDK calls.
     pub apps: Arc<AppRuntime>,
+    /// The shelf of games in Creative Studio (Phase 50).
+    pub games: Games,
     /// The Utility App builder (Phase 21): drafts, checkpoints, the Preview bridge.
     pub builder: AppBuilder,
     /// The MCP Registry, read for the connector catalogue (Phase 28b), cached in
@@ -216,6 +218,14 @@ impl AppState {
         }
         // Image, video and audio generation (Phase 19).
         let generation = Generation::new(store.clone(), secrets.clone(), attachments.clone());
+        // Local previews (Phase 38) and games (Phase 50) never serve Oxide's own data, config
+        // or logs. Fixed ports: a game's saves belong to its address.
+        let previews = oxide_agent::preview::Previews::new(
+            &[dirs.data.clone(), dirs.config.clone(), dirs.logs.clone()],
+            true,
+            crate::webview::app_origins(),
+        );
+        let games = Games::new(store.clone(), previews.clone(), data_dir.join("games"));
         // Models get the running MCP servers' tools plus Oxide's web tools.
         let tools = Tools::new(
             Some(Arc::new(mcp.clone()) as Arc<dyn McpTools>),
@@ -232,12 +242,7 @@ impl AppState {
             data_dir.join("recordings"),
         ))
         .with_generation(generation.clone())
-        // Local previews (Phase 38) never serve Oxide's own data, config or logs.
-        .with_previews(oxide_agent::preview::Previews::new(&[
-            dirs.data.clone(),
-            dirs.config.clone(),
-            dirs.logs.clone(),
-        ]));
+        .with_previews(previews);
         // Utility Apps (Phase 20) and their builder (Phase 21), whose chats get its tools.
         // Apps' own folders (`oxide.folder`) never reach Oxide's data, config or logs.
         let utility_apps = UtilityApps::new(data_dir.join("apps"), store.clone(), secrets.clone())
@@ -308,6 +313,7 @@ impl AppState {
             dirs: dirs.data_dirs(),
             generation,
             apps,
+            games,
             builder,
             registry,
             bundles,

@@ -13,6 +13,11 @@
 //!   refused, the result resolved and kept inside the mount (symlinks out are refused), and
 //!   Oxide's own folders are never served. The `Host` header must be the server's own address
 //!   (against DNS rebinding).
+//! - A **game** on the shelf (Phase 50) is served at an address of its own,
+//!   `http://g-<game id>.localhost:<port>/`, while it is open, so its saves are kept apart from
+//!   every other page's. Its HTML pages (as sent, not the files) start with Oxide's game
+//!   bridge (`src/gameframe/bridge.ts`). The server takes the first free port of
+//!   [`GAME_PORTS`]: a page's saves belong to its address, port included.
 //! - The files each mount served are noted with their modification times (Phase 46b), so a
 //!   playtest of a page whose files changed since it loaded them says to reload it.
 
@@ -43,7 +48,27 @@ const MAX_LOADED: usize = 500;
 struct Mount {
     root: PathBuf,
     conversation_id: String,
+    /// The game it serves (then `conversation_id` is empty).
+    game: Option<String>,
 }
+
+/// A game's addresses while it is open (both end with `/`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameMount {
+    /// `http://g-<game id>.localhost:<port>/`: an origin of its own.
+    pub own_url: String,
+    /// `http://127.0.0.1:<port>/p/<token>/`, for systems that can't open `*.localhost`. Every
+    /// game opened this way shares one origin (and so one `localStorage`).
+    pub shared_url: String,
+}
+
+/// The ports the app's preview server uses: the first free one, outside the ranges systems
+/// hand out themselves. `frame-src` in `tauri.conf.json` names the same ones.
+pub const GAME_PORTS: std::ops::RangeInclusive<u16> = 47861..=47868;
+/// HTML pages above this size are sent without the game bridge.
+const MAX_BRIDGED_PAGE: u64 = 8 * 1024 * 1024;
+/// The game bridge, built from `src/gameframe/bridge.ts` by `npm run game-bridge`.
+const GAME_BRIDGE: &str = include_str!("games/bridge.js");
 
 struct Inner {
     port: OnceCell<u16>,
@@ -52,6 +77,12 @@ struct Inner {
     loaded: Mutex<HashMap<String, HashMap<PathBuf, Option<SystemTime>>>>,
     /// Folders never served (Oxide's data, config and logs), resolved where they exist.
     protected: Vec<PathBuf>,
+    /// Use [`GAME_PORTS`] (the app); otherwise any free port (tests).
+    fixed_ports: bool,
+    /// The origins of Oxide's own window, which the game bridge talks to.
+    app_origins: Vec<String>,
+    /// Whether this system can open `*.localhost` addresses.
+    own_hosts: OnceCell<bool>,
 }
 
 /// Local previews. Cheap to clone.
@@ -60,7 +91,7 @@ pub struct Previews(Arc<Inner>);
 
 impl Default for Previews {
     fn default() -> Self {
-        Self::new(&[])
+        Self::new(&[], false, Vec::new())
     }
 }
 
@@ -84,13 +115,18 @@ pub struct PreviewMount {
 impl PreviewMount {
     /// The address of `rel` (a path inside the folder, `/`-separated) under this mount.
     pub fn url_of(&self, rel: &str) -> String {
-        let encoded: Vec<String> = rel
-            .split('/')
-            .filter(|s| !s.is_empty())
-            .map(encode_segment)
-            .collect();
-        format!("{}{}", self.base_url, encoded.join("/"))
+        url_under(&self.base_url, rel)
     }
+}
+
+/// The address of `rel` (`/`-separated) under `base` (which ends with `/`).
+pub(crate) fn url_under(base: &str, rel: &str) -> String {
+    let encoded: Vec<String> = rel
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .map(encode_segment)
+        .collect();
+    format!("{base}{}", encoded.join("/"))
 }
 
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
@@ -135,8 +171,10 @@ fn decode_segment(s: &str) -> Option<String> {
 }
 
 impl Previews {
-    /// `protected`: folders never served (Oxide's data, config and log folders).
-    pub fn new(protected: &[PathBuf]) -> Self {
+    /// `protected`: folders never served (Oxide's data, config and log folders). `fixed_ports`:
+    /// use [`GAME_PORTS`], so games keep their saves. `app_origins` are the origins of Oxide's own window (for
+    /// the game bridge).
+    pub fn new(protected: &[PathBuf], fixed_ports: bool, app_origins: Vec<String>) -> Self {
         let protected = protected
             .iter()
             .map(|p| std::fs::canonicalize(p).unwrap_or_else(|_| p.clone()))
@@ -146,10 +184,13 @@ impl Previews {
             mounts: Mutex::new(HashMap::new()),
             loaded: Mutex::new(HashMap::new()),
             protected,
+            fixed_ports,
+            app_origins,
+            own_hosts: OnceCell::new(),
         }))
     }
 
-    fn is_protected(&self, p: &Path) -> bool {
+    pub(crate) fn is_protected(&self, p: &Path) -> bool {
         self.0.protected.iter().any(|x| p.starts_with(x))
     }
 
@@ -159,7 +200,8 @@ impl Previews {
         self.0
             .port
             .get_or_try_init(|| async move {
-                let listener = TcpListener::bind(("127.0.0.1", 0))
+                let listener = this
+                    .bind()
                     .await
                     .map_err(|e| format!("The preview server couldn't start: {e}"))?;
                 let port = listener
@@ -172,6 +214,118 @@ impl Previews {
             })
             .await
             .copied()
+    }
+
+    /// Binds the first free port of [`GAME_PORTS`], always in the same order: a game's saves
+    /// belong to its address, port included, so it must find the same one after a restart.
+    async fn bind(&self) -> std::io::Result<TcpListener> {
+        if self.0.fixed_ports {
+            for port in GAME_PORTS {
+                if let Ok(l) = TcpListener::bind(("127.0.0.1", port)).await {
+                    return Ok(l);
+                }
+            }
+            tracing::warn!("every preferred preview port is taken; using another");
+        }
+        TcpListener::bind(("127.0.0.1", 0)).await
+    }
+
+    /// Whether Oxide's window may show pages from this server: its policy names the
+    /// [`GAME_PORTS`], no others.
+    pub async fn framable(&self) -> Result<bool, String> {
+        let port = self.port().await?;
+        Ok(!self.0.fixed_ports || GAME_PORTS.contains(&port))
+    }
+
+    /// Serves a game's folder until [`Previews::unmount_game`]. The addresses stay the same
+    /// while it is mounted; mounting it again changes nothing.
+    pub async fn mount_game(&self, game_id: &str, root: &Path) -> Result<GameMount, String> {
+        if game_id.is_empty()
+            || game_id.len() > 60
+            || !game_id
+                .bytes()
+                .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+        {
+            return Err("That game can't be served.".into());
+        }
+        let r = root.to_path_buf();
+        let root = tokio::task::spawn_blocking(move || std::fs::canonicalize(&r))
+            .await
+            .map_err(|e| e.to_string())?
+            .map_err(|e| format!("“{}” can't be opened: {e}", root.display()))?;
+        if self.is_protected(&root) {
+            return Err("Oxide's own folders can't be played.".into());
+        }
+        let port = self.port().await?;
+        let token = {
+            let mut mounts = lock(&self.0.mounts);
+            let found = mounts
+                .iter()
+                .find(|(_, m)| m.game.as_deref() == Some(game_id) && m.root == root)
+                .map(|(t, _)| t.clone());
+            found.unwrap_or_else(|| {
+                mounts.retain(|_, m| m.game.as_deref() != Some(game_id));
+                let t = new_token();
+                mounts.insert(
+                    t.clone(),
+                    Mount {
+                        root,
+                        conversation_id: String::new(),
+                        game: Some(game_id.to_owned()),
+                    },
+                );
+                t
+            })
+        };
+        Ok(GameMount {
+            own_url: format!("http://g-{game_id}.localhost:{port}/"),
+            shared_url: format!("http://127.0.0.1:{port}/p/{token}/"),
+        })
+    }
+
+    /// Stops serving a game.
+    pub fn unmount_game(&self, game_id: &str) {
+        let mut mounts = lock(&self.0.mounts);
+        mounts.retain(|_, m| m.game.as_deref() != Some(game_id));
+        lock(&self.0.loaded).retain(|t, _| mounts.contains_key(t));
+    }
+
+    /// Whether this system opens `*.localhost` addresses. WebView2 (Chromium) resolves them
+    /// itself; the other web views ask the system.
+    pub async fn own_hosts(&self) -> bool {
+        *self
+            .0
+            .own_hosts
+            .get_or_init(|| async {
+                if cfg!(windows) {
+                    return true;
+                }
+                let look = tokio::net::lookup_host(("g-check.localhost", 80));
+                match tokio::time::timeout(Duration::from_secs(2), look).await {
+                    Ok(Ok(found)) => {
+                        let found: Vec<_> = found.collect();
+                        !found.is_empty() && found.iter().all(|a| a.ip().is_loopback())
+                    }
+                    _ => false,
+                }
+            })
+            .await
+    }
+
+    #[cfg(test)]
+    pub(crate) fn serves_game(&self, host: &str, port: u16) -> bool {
+        self.game_token(host, port).is_some()
+    }
+
+    /// The token of the open game a `Host` header names.
+    fn game_token(&self, host: &str, port: u16) -> Option<String> {
+        let id = host
+            .strip_suffix(&format!(".localhost:{port}"))?
+            .strip_prefix("g-")?;
+        lock(&self.0.mounts)
+            .iter()
+            .find(|(_, m)| m.game.as_deref() == Some(id))
+            .map(|(t, _)| t.clone())
     }
 
     /// Serves `root` (a folder shared with the chat, already resolved) for `conversation_id`.
@@ -190,7 +344,9 @@ impl Previews {
             let mut mounts = lock(&self.0.mounts);
             let found = mounts
                 .iter()
-                .find(|(_, m)| m.conversation_id == conversation_id && m.root == root)
+                .find(|(_, m)| {
+                    m.game.is_none() && m.conversation_id == conversation_id && m.root == root
+                })
                 .map(|(t, _)| t.clone());
             match found {
                 Some(t) => t,
@@ -201,6 +357,7 @@ impl Previews {
                         Mount {
                             root: root.clone(),
                             conversation_id: conversation_id.to_owned(),
+                            game: None,
                         },
                     );
                     t
@@ -222,7 +379,7 @@ impl Previews {
 
     pub fn forget_chat(&self, conversation_id: &str) {
         let mut mounts = lock(&self.0.mounts);
-        mounts.retain(|_, m| m.conversation_id != conversation_id);
+        mounts.retain(|_, m| m.game.is_some() || m.conversation_id != conversation_id);
         lock(&self.0.loaded).retain(|t, _| mounts.contains_key(t));
     }
 
@@ -315,21 +472,26 @@ impl Previews {
         if req.method != "GET" && !head_only {
             return respond(&mut stream, 405, "Only GET and HEAD", head_only).await;
         }
-        let host_ok = req.header("host").is_some_and(|h| {
-            let h = h.to_ascii_lowercase();
-            h == format!("127.0.0.1:{port}") || h == format!("localhost:{port}")
-        });
-        if !host_ok {
-            return respond(&mut stream, 400, "Bad host", head_only).await;
-        }
-        let token = req
-            .path
-            .strip_prefix("/p/")
-            .and_then(|r| r.split(['/', '?', '#']).next())
-            .unwrap_or_default()
-            .to_owned();
-        let (this, path) = (self.clone(), req.path.clone());
-        let resolved = tokio::task::spawn_blocking(move || this.resolve(&path))
+        let host = req.header("host").unwrap_or_default().to_ascii_lowercase();
+        let url_path = req.path.split(['?', '#']).next().unwrap_or_default();
+        // The mount, and the path inside it.
+        let (token, tail) =
+            if host == format!("127.0.0.1:{port}") || host == format!("localhost:{port}") {
+                let Some(rest) = url_path.strip_prefix("/p/") else {
+                    return respond(&mut stream, 404, "Not found", head_only).await;
+                };
+                let (token, tail) = rest.split_once('/').unwrap_or((rest, ""));
+                (token.to_owned(), tail.to_owned())
+            } else if let Some(token) = self.game_token(&host, port) {
+                (token, url_path.to_owned())
+            } else {
+                return respond(&mut stream, 400, "Bad host", head_only).await;
+            };
+        let bridged = lock(&self.0.mounts)
+            .get(&token)
+            .is_some_and(|m| m.game.is_some());
+        let (this, t, path) = (self.clone(), token.clone(), url_path.to_owned());
+        let resolved = tokio::task::spawn_blocking(move || this.resolve(&t, &tail, &path))
             .await
             .unwrap_or(Resolved::Missing);
         match resolved {
@@ -337,7 +499,8 @@ impl Previews {
                 if !head_only {
                     self.note_loaded(&token, &path).await;
                 }
-                serve_file(&mut stream, &path, req.header("range"), head_only).await
+                self.serve_page(&mut stream, &path, req.header("range"), head_only, bridged)
+                    .await
             }
             Resolved::Folder(path, url_path) => {
                 if !url_path.ends_with('/') {
@@ -350,7 +513,9 @@ impl Previews {
                     if !head_only {
                         self.note_loaded(&token, &index).await;
                     }
-                    return serve_file(&mut stream, &index, None, head_only).await;
+                    return self
+                        .serve_page(&mut stream, &index, None, head_only, bridged)
+                        .await;
                 }
                 let body = listing(&path, &url_path).await;
                 send(
@@ -368,13 +533,32 @@ impl Previews {
         }
     }
 
-    /// Maps `/p/<token>/<path>` to a file or folder inside its mount. Blocking.
-    fn resolve(&self, url_path: &str) -> Resolved {
-        let path = url_path.split(['?', '#']).next().unwrap_or_default();
-        let Some(rest) = path.strip_prefix("/p/") else {
-            return Resolved::Missing;
-        };
-        let (token, tail) = rest.split_once('/').unwrap_or((rest, ""));
+    /// Sends a file; an HTML page of a game (`bridged`) gets the game bridge first.
+    async fn serve_page(
+        &self,
+        stream: &mut TcpStream,
+        path: &Path,
+        range: Option<&str>,
+        head_only: bool,
+        bridged: bool,
+    ) -> std::io::Result<()> {
+        let ctype = content_type(path);
+        let small = tokio::fs::metadata(path)
+            .await
+            .is_ok_and(|m| m.len() <= MAX_BRIDGED_PAGE);
+        if bridged && small && ctype.starts_with("text/html") {
+            let Ok(page) = tokio::fs::read(path).await else {
+                return respond(stream, 404, "Not found", head_only).await;
+            };
+            let page = with_bridge(&page, &bridge_tag(&self.0.app_origins));
+            return send(stream, 200, "OK", ctype, &page, head_only).await;
+        }
+        serve_file(stream, path, range, head_only).await
+    }
+
+    /// Maps `tail` (still percent-encoded) to a file or folder inside a mount; `path` is the
+    /// whole address path, for redirects. Blocking.
+    fn resolve(&self, token: &str, tail: &str, path: &str) -> Resolved {
         let Some(mount) = lock(&self.0.mounts).get(token).cloned() else {
             return Resolved::Missing;
         };
@@ -404,6 +588,88 @@ impl Previews {
             Resolved::File(real)
         } else {
             Resolved::Missing
+        }
+    }
+}
+
+/// The game bridge as one classic script on one line (so the page's line numbers stay right).
+fn bridge_tag(app_origins: &[String]) -> String {
+    let origins = serde_json::to_string(app_origins).unwrap_or_else(|_| "[]".into());
+    let script = GAME_BRIDGE
+        .trim()
+        .replace("__OXIDE_APP_ORIGINS__", &origins.replace('<', "\\u003c"));
+    format!("<script>{script}</script>")
+}
+
+/// Puts `tag` at the top of a page's `<head>`, before any other script or import map: after
+/// the doctype, comments and the `<html>` and `<head>` tags, where they are written.
+fn with_bridge(page: &[u8], tag: &str) -> Vec<u8> {
+    // UTF-16 pages can't take an ASCII script.
+    if page.starts_with(&[0xFF, 0xFE]) || page.starts_with(&[0xFE, 0xFF]) {
+        return page.to_vec();
+    }
+    let at = head_start(page);
+    let mut out = Vec::with_capacity(page.len() + tag.len());
+    out.extend_from_slice(&page[..at]);
+    out.extend_from_slice(tag.as_bytes());
+    out.extend_from_slice(&page[at..]);
+    out
+}
+
+/// Where the content of a page's `<head>` starts (written or implied).
+fn head_start(page: &[u8]) -> usize {
+    let find = |from: usize, what: &[u8]| {
+        page[from..]
+            .windows(what.len())
+            .position(|w| w == what)
+            .map(|p| from + p + what.len())
+    };
+    // The end of the tag starting at `from`; `>` inside a quoted value doesn't count.
+    let tag_end = |from: usize| {
+        let mut quote = None;
+        for (i, b) in page.iter().enumerate().skip(from) {
+            match (quote, *b) {
+                (Some(q), b) if b == q => quote = None,
+                (None, b'"' | b'\'') => quote = Some(*b),
+                (None, b'>') => return Some(i + 1),
+                _ => {}
+            }
+        }
+        None
+    };
+    let is_tag = |at: usize, name: &[u8]| {
+        page.get(at + 1..at + 1 + name.len())
+            .is_some_and(|n| n.eq_ignore_ascii_case(name))
+            && page
+                .get(at + 1 + name.len())
+                .is_some_and(|b| b.is_ascii_whitespace() || *b == b'>' || *b == b'/')
+    };
+    let mut at = if page.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        3
+    } else {
+        0
+    };
+    loop {
+        let here = at
+            + page[at..]
+                .iter()
+                .take_while(|b| b.is_ascii_whitespace())
+                .count();
+        let rest = &page[here..];
+        let next = if rest.starts_with(b"<!--") {
+            find(here + 4, b"-->")
+        } else if rest.starts_with(b"<!") || rest.starts_with(b"<?") {
+            find(here, b">")
+        } else if is_tag(here, b"html") {
+            tag_end(here)
+        } else if is_tag(here, b"head") {
+            return tag_end(here).unwrap_or(at);
+        } else {
+            None
+        };
+        match next {
+            Some(n) => at = n,
+            None => return at,
         }
     }
 }

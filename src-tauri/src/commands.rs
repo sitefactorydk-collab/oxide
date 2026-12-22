@@ -15,6 +15,7 @@ pub mod computer;
 pub mod data;
 pub mod desktop;
 pub mod extensions;
+pub mod games;
 pub mod generation;
 pub mod github;
 pub mod insights;
