@@ -219,13 +219,13 @@ pub struct ToolGrantInfo {
 pub enum ToolCheckStatus {
     /// A grant lets it run (see the row's `grant.resolved`).
     Allowed,
-    /// It only reads: it runs without asking anyway.
+    /// It runs without asking anyway: it only reads, or Auto has nothing to check in it.
     RunsFreely,
-    /// Auto sends it to the safety check.
+    /// Auto's safety check looked at its last call: a script that could do harm.
     Checked,
     /// It shows an approval card.
     Asks,
-    /// Auto always checks it, whatever is allowed (the shell, Python).
+    /// Auto checks it when it could do harm, whatever is allowed (the shell, Python).
     AlwaysChecked,
     /// It always asks, whatever is allowed.
     AlwaysAsks,

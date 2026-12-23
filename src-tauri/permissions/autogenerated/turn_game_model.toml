@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-turn-game-model"
+description = "Enables the turn_game_model command without any pre-configured scope."
+commands.allow = ["turn_game_model"]
+
+[[permission]]
+identifier = "deny-turn-game-model"
+description = "Denies the turn_game_model command without any pre-configured scope."
+commands.deny = ["turn_game_model"]

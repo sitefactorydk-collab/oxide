@@ -1,4 +1,13 @@
-import { Box, Columns2, FileQuestion, MapPin, Pencil, Plus, TriangleAlert } from "lucide-react";
+import {
+  Box,
+  Columns2,
+  FileQuestion,
+  MapPin,
+  Pencil,
+  Plus,
+  RotateCcw,
+  TriangleAlert,
+} from "lucide-react";
 import { useMemo, useReducer, useState, type ReactNode } from "react";
 import type { Game, GameAsset, GameAssets, GameAssetWarning, GameSession } from "@/bindings";
 import type { SceneEntityRef } from "@/gameframe/protocol";
@@ -11,7 +20,14 @@ import { changeAssetMessage, fileOf } from "./assetText";
 import { BlenderStrip } from "./BlenderStrip";
 import { MakeAssetDialog } from "./MakeAssetDialog";
 import { PlaceAssetDialog } from "./PlaceAssetDialog";
-import { canMake, useAssetVersions, useBlender, useGameAssets, useGameScenes } from "./queries";
+import {
+  canMake,
+  useAssetVersions,
+  useBlender,
+  useGameAssets,
+  useGameScenes,
+  useTurnModel,
+} from "./queries";
 import { metres } from "./sceneTree";
 
 const keyOf = (game: Game, a: GameAsset) => `${game.id}|${a.path}|${a.modifiedAt}|${a.size}`;
@@ -47,6 +63,7 @@ export function AssetsPane({
   /** The dialog for a new model; with the name of a missing one. */
   const [making, setMaking] = useState<string | null>(null);
   const [placing, setPlacing] = useState(false);
+  const turn = useTurnModel(game.id, onChanged);
   const assets = data?.assets ?? [];
   const asset = assets.find((a) => a.path === picked) ?? assets[0];
   const usable = (scenes ?? []).filter((s) => s.entities.length > 0 || s.problems.length === 0);
@@ -102,11 +119,25 @@ export function AssetsPane({
                 <button
                   type="button"
                   className={BUTTON}
+                  disabled={turn.isPending || asset.warnings.some((w) => w.kind === "broken")}
+                  title="Makes its back the front, in the file. The object in Blender stays as it is."
+                  onClick={() => turn.mutate(asset.path)}
+                >
+                  <RotateCcw /> Turn around
+                </button>
+                <button
+                  type="button"
+                  className={BUTTON}
                   disabled={!canMake(blender)}
                   onClick={() => onMessage(changeAssetMessage(asset))}
                 >
                   <Pencil /> Change this one…
                 </button>
+                {turn.error && turn.variables === asset.path && (
+                  <p role="alert" className="w-full text-sm text-danger">
+                    {errorMessage(turn.error)}
+                  </p>
+                )}
               </>
             )
           }
@@ -281,7 +312,7 @@ function Library({
             </div>
             <p className="text-sm text-fg-subtle">
               The arrow shows the front in the game (+z, −Y in Blender). A character&apos;s face
-              must point the same way, or it walks backwards.
+              must point the same way, or it walks backwards: Turn around fixes that.
             </p>
             {asset.warnings.length > 0 && (
               <ul aria-label="Warnings" className="flex flex-col gap-1 text-sm text-fg">

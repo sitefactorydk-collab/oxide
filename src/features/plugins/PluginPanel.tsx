@@ -92,8 +92,9 @@ function ConnectorTrust({ server }: { server: string }) {
         <div className="min-w-0 flex-1">
           <p className="text-base text-fg">Runs without asking</p>
           <p className="text-sm text-fg-subtle">
-            Its tools run in every chat without a card or the safety check. A chat or project can
-            still set one of them to ask; Always ask in Settings → Permissions still wins.
+            Its tools run in every chat without a card, and its scripts without the safety check. A
+            chat or project can still set one of them to ask; Always ask in Settings → Permissions
+            still wins.
           </p>
         </div>
         <Switch

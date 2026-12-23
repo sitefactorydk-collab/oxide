@@ -63,7 +63,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             events::AppDraftChanged,
             events::AppPreviewRequest,
             events::GameFilesChanged,
-            events::GamePreviewRequest
+            events::GamePreviewRequest,
+            events::GameModelRequest
         ])
         .commands(collect_commands![
             commands::ping,
@@ -358,6 +359,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             games::game_restore_plan,
             games::restore_game_checkpoint,
             games::answer_game_preview,
+            games::answer_game_model,
+            games::turn_game_model,
             games::game_scenes,
             games::change_game_scene,
             games::game_assets,

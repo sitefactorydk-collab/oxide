@@ -1,6 +1,7 @@
 // Models. The ones a scene file names are loaded with it; list the others here (those the code
 // places: a character, a projectile). All of them are loaded before any system's init() runs,
 // so a system can always count on its model being there.
+import * as THREE from "three";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { clone } from "three/addons/utils/SkeletonUtils.js";
 
@@ -39,4 +40,19 @@ export function model(name) {
     if (o.isMesh) o.castShadow = o.receiveShadow = true;
   });
   return { object, clips: gltf.animations };
+}
+
+/**
+ * A copy of a model as a character `height` metres tall, whatever size it was made: its feet are
+ * at the object's position and its front is +z. Place and turn the object; don't scale it.
+ */
+export function character(name, height) {
+  const { object, clips } = model(name);
+  const box = new THREE.Box3().setFromObject(object);
+  const scale = height / (box.max.y - box.min.y);
+  object.scale.multiplyScalar(scale);
+  object.position.y = -box.min.y * scale;
+  const holder = new THREE.Group();
+  holder.add(object);
+  return { object: holder, clips };
 }

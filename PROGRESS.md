@@ -187,13 +187,24 @@ Notes for Phase 52:
 
 Verified: fmt ✅ clippy ✅ tests ✅ typecheck ✅ lint ✅ (cloud container) · Windows ⏳ · manual exit check ⏳
 
-**Follow-up: characters that walk backwards (2026-12-23, the user's report during the exit check).** Built; waiting for `scripts\win\model-front.cmd`.
+**Follow-up: characters that walk backwards (2026-12-23, the user's report during the exit check).** Committed `5e2b216` (every check green on Windows on the second run; the first failed in a `game_preview` test that waited only one second).
 - **Cause:** nothing said which way a model's front points. Blender's front is −Y, which the export turns into +z (glTF's front); a model built facing +Y comes out backwards. The platformer template used +x for its own figure, so a model from Blender fitted only the top-down one.
 - **One rule everywhere: the front is +z in the game, −Y in Blender.** In the system prompt of every game chat (so it also reaches users with a `game-assets` skill of their own, which wins over Oxide's), in the skill (build it that way, look from −Y before the export, turn with `atan2(dx, dz)`, fix the wrong one of model and code instead of adding `Math.PI`, check in a picture that the face leads; PlayCanvas looks along −z), and in the templates' `ARCHITECTURE.md`.
 - Templates: the platformer's figure faces +z and is turned; the top-down enemies look at the player they chase.
 - Assets: an arrow on the floor shows where the front should be.
 - `drive_games.py` measures in Chrome that the front leads (both ways in the platformer, the player and an enemy in the top-down game).
-- Models and games that exist already aren't changed. Not tried with a real model building a character.
+- Models and games that exist already aren't changed. The user's test with a real model: below.
+
+**Second follow-up: Oxide looks at the model, and Auto checks only risky code (2026-12-23, the user's test "Platformer test2" with Qwen 4 35B A3B q4).** Built; waiting for `scripts\win\model-look.cmd`.
+- **What happened** (read from the chat, the game and `dev.log`): Qwen built the troll with "front = +Y" although the prompt said −Y, looked at it from +Y, never loaded the skill, and wrote "front mod +z" in its report. It scaled the object to 1.25 m without applying the scale (the player's body is 1.7 m), then spent about 25 playtest calls on numbers from single meshes. 18 safety checks took 11½ minutes together, up to the 60 s limit, 9 of them for `look` and `get_scene_info`, which only read.
+- **A rule in the prompt isn't enough, so Oxide looks** (`games/look.rs`): after a call of a connector, the shell or Python that wrote a `.glb` or `.gltf` in the game's folder, its result also has the size the game loads, a scale that wasn't applied, and one picture: left from the front (+z), right from the side with the arrow. The model is asked whether the face is in the left half. The window makes the picture (`events.gameModelRequest`, `ModelLook.tsx`, `look` in `viewer.js`) while the game is open in Creative Studio; otherwise only the numbers come.
+- **Assets: Turn around** (`turn_game_model`, `gltf::turned`): a node around the scene in the file, taken out again the second time; checkpoints before and after. Blender's object stays as it was, so a new export brings the old front back.
+- **`character(name, height)`** in new games' `src/assets.js`: exactly that tall, feet at the object's position. The skill has it too, and says to scale in one place.
+- **Auto checks only commands and scripts that could do harm** (the user's rule): the shell, Python, and code or a command handed to a connector (`full_access::connector_code`). Harmless ones run on Limited too (`harmless_command`: a list of commands that only show things; `harmless_python`). **Everything else runs without a check: connectors that send or change things, Chrome and the browser agent on websites, the sandbox with network.** What always asked still does (deleting for good, computer use, generation, saving a skill, reports, download-and-run, the Always ask list), and a tool set to **Ask** shows its card in Auto now (it used to bring the check back). New mark `unchecked` ("on its own").
+- **Fixed on the way:** a shared folder with a space in its path (`C:\AI Apps\…`) counted as outside in commands and scripts, so on Full they still went to the check.
+- Checked: the user's own `grubnik.glb` in real Chrome, as exported (its back in the left half) and turned. **Not tried:** a real model reacting to the picture, and WebView2.
+- The user's own `game-assets` skill is Oxide's version from 2026-12-13; it wins over the built-in one, so the newer text doesn't reach his chats until he removes it.
+- The add-on message in that chat: MCP for Blender's server expects protocol 23, the add-on in his Blender (2.9; newest 2.11) speaks 22. It works through fallbacks. Qwen mixed the two numbers up.
 
 ## Phase 51 — Game Creator: a chat beside the running game — 2026-12-22
 Status: **done.** Committed `d230636` (every check green on Windows); the user passed all five manual checks on 2026-12-22 21:56.

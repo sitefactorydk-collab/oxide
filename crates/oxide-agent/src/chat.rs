@@ -4212,6 +4212,13 @@ impl ChatService {
                         }
                     }
                     t.after_change().await;
+                    // Blender's export, or a script's: how the model looks in the game.
+                    let made = matches!(
+                        r.entry.kind,
+                        ToolKind::Mcp { .. }
+                            | ToolKind::Builtin(Builtin::RunCommand | Builtin::RunPython)
+                    );
+                    out.content.extend(t.new_models(made).await);
                 }
                 // The hints for refused browser calls (Phase 44: they used to be added only to
                 // calls that failed before running).
@@ -9692,10 +9699,6 @@ pub(crate) mod tests {
             turn(vec![text("Played.")], StopReason::EndTurn),
             title_step(),
         ];
-        f.fake.safety_says(vec![
-            SafetyAnswer::Text("ALLOW"),
-            SafetyAnswer::Text("ALLOW"),
-        ]);
         let mut settings = f.store.app_settings().await.expect("settings");
         settings.capabilities.chrome = oxide_core::CapabilityLevel::On;
         f.store.save_app_settings(settings).await.expect("saves");
@@ -9708,17 +9711,13 @@ pub(crate) mod tests {
             .await
             .expect("starts");
         f.sink.wait_finished().await;
-        // The website is checked, and so is playing once the chat left its own page.
-        let checked: Vec<_> = f
-            .sink
-            .events()
-            .into_iter()
-            .filter_map(|e| match e {
-                StreamEvent::ToolChecking { id } => Some(id),
-                _ => None,
-            })
-            .collect();
-        assert_eq!(checked, vec!["n2".to_owned(), "p2".to_owned()]);
+        // Nothing in Chrome is checked (the user's rule since 2026-12-23): only commands and
+        // scripts are. The chat's own page is still marked as its own.
+        assert!(f.fake.safety_requests().is_empty());
+        let m = marks(&f);
+        for id in ["n2", "p2"] {
+            assert!(m.contains(&(id.into(), AutoMark::Unchecked)), "{m:?}");
+        }
         let free: Vec<_> = marks(&f)
             .into_iter()
             .filter(|(_, m)| *m == AutoMark::InFolder)
@@ -11060,6 +11059,7 @@ class Agent:
             lock(&self.0).push(ended);
         }
         fn preview_request(&self, _: &str, _: &str, _: u32) {}
+        fn model_request(&self, _: &str, _: &str, _: &str, _: i64) {}
     }
 
     struct GameFixture {
@@ -12878,11 +12878,11 @@ class Agent:
         let f = fixture_auto_mcp(
             vec![
                 turn(
-                    call("w1", "fs__write", r#"{"path":"a.txt"}"#),
+                    call("w1", "fs__write", r#"{"path":"a.txt","command":"x"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(
-                    call("w2", "fs__write", r#"{"path":"b.txt"}"#),
+                    call("w2", "fs__write", r#"{"path":"b.txt","command":"x"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(vec![text("Written.")], StopReason::EndTurn),
@@ -12938,7 +12938,7 @@ class Agent:
     }
 
     #[tokio::test]
-    async fn project_grants_reach_every_chat_in_the_project_and_a_chat_ask_restores_the_check() {
+    async fn project_grants_reach_every_chat_in_the_project_and_a_chat_ask_restores_the_card() {
         let f = fixture_auto_mcp(
             vec![
                 turn(
@@ -12982,7 +12982,7 @@ class Agent:
         );
         assert!(marks(&f).contains(&("w1".into(), AutoMark::Allowed)));
 
-        // "This chat: Ask" on the tool brings the check back.
+        // "This chat: Ask" on the tool brings its card back.
         f.service
             .set_tool_grant(
                 oxide_store::GrantScope::Chat(&f.chat.id),
@@ -13009,7 +13009,7 @@ class Agent:
         let checks = f.service.tool_checks(&f.chat.id).await.expect("checks");
         assert_eq!(checks.project_id.as_deref(), Some(project.id.as_str()));
         assert_eq!(checks.project_name.as_deref(), Some("Site"));
-        assert_eq!(checks.rows[0].status, oxide_core::ToolCheckStatus::Checked);
+        assert_eq!(checks.rows[0].status, oxide_core::ToolCheckStatus::Asks);
 
         // Another chat in the project gets the connector; a chat outside it doesn't.
         let start = |project: Option<String>| oxide_core::StartConversation {
@@ -13067,11 +13067,11 @@ class Agent:
         let f = fixture_auto(
             vec![
                 turn(
-                    call("s1", "run_command", r#"{"command":"echo one"}"#),
+                    call("s1", "run_command", r#"{"command":"echo one; whoami"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(
-                    call("s2", "run_command", r#"{"command":"echo two"}"#),
+                    call("s2", "run_command", r#"{"command":"echo two; whoami"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(vec![text("Done.")], StopReason::EndTurn),
@@ -13118,15 +13118,15 @@ class Agent:
         let f = fixture_auto(
             vec![
                 turn(
-                    call("s1", "run_command", r#"{"command":"echo a"}"#),
+                    call("s1", "run_command", r#"{"command":"echo a; whoami"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(
-                    call("s2", "run_command", r#"{"command":"echo b"}"#),
+                    call("s2", "run_command", r#"{"command":"echo b; whoami"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(
-                    call("s3", "run_command", r#"{"command":"echo c"}"#),
+                    call("s3", "run_command", r#"{"command":"echo c; whoami"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(vec![text("Done.")], StopReason::EndTurn),
@@ -13291,7 +13291,7 @@ class Agent:
         let f = fixture_auto(
             vec![
                 turn(
-                    call("s1", "run_command", r#"{"command":"echo one"}"#),
+                    call("s1", "run_command", r#"{"command":"echo one; whoami"}"#),
                     StopReason::ToolUse,
                 ),
                 turn(vec![text("Done.")], StopReason::EndTurn),

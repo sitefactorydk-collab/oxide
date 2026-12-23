@@ -34,6 +34,7 @@ import { GameCheckpoints } from "./GameCheckpoints";
 import type { GameLink } from "./GameFrame";
 import { useGameSource } from "./gameSource";
 import { useGameOutput, type GameOutput } from "./gameOutput";
+import { ModelLook } from "./ModelLook";
 import { PlayPane } from "./PlayPane";
 import { AssetsPane } from "./AssetsPane";
 import { ScenePane } from "./ScenePane";
@@ -273,6 +274,7 @@ function Studio({ game }: { game: Game }) {
                 <GameFiles game={game} play={play} />
               </Opened>
             </div>
+            {session && <ModelLook key={`look ${session.session}`} session={session} />}
             {session && (
               <div
                 role="tabpanel"

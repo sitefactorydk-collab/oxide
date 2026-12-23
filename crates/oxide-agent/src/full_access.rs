@@ -6,6 +6,12 @@
 //! These are deliberately simple word and path checks that lean towards stopping: a
 //! command that only looks like it deletes something gets one card (Manual) or goes to the
 //! safety check (Auto), as on Limited.
+//!
+//! [`harmless_command`] and [`harmless_python`] are stricter: what they accept can't do harm,
+//! so Auto runs it on Limited too, without the safety check. [`connector_code`] says the same
+//! about code or a command handed to a connector (Blender's scripts, for one).
+
+use serde_json::Value;
 
 use crate::tools::files::Sandbox;
 
@@ -142,10 +148,267 @@ pub(crate) fn python_stop(code: &str, folders: &Sandbox) -> Option<&'static str>
     paths_outside(code, folders).then_some(STOP_OUTSIDE)
 }
 
+/// The text with every full path into a shared folder taken out, so a folder with a space in
+/// its name (`C:\\AI Apps\\game`) isn't cut in two below. `None`: such a path leaves the folder
+/// again (`…\\game\\..\\x`, or through a link).
+fn without_shared_paths(text: &str, folders: &Sandbox) -> Option<String> {
+    const QUOTES: [char; 3] = ['"', '\'', '`'];
+    const ENDS: &str = "|;&(){}\"'`<>,=\r\n";
+    let mut text = text.to_owned();
+    for root in folders.root_paths() {
+        let root = root.trim_end_matches(['/', '\\']);
+        if root.is_empty() {
+            continue;
+        }
+        let mut forms = vec![
+            root.replace('\\', "\\\\"),
+            root.to_owned(),
+            root.replace('\\', "/"),
+        ];
+        forms.dedup();
+        for form in forms {
+            let form = form.to_ascii_lowercase();
+            let mut from = 0;
+            // Same byte positions: only ASCII letters change.
+            while let Some(at) = text
+                .to_ascii_lowercase()
+                .get(from..)
+                .and_then(|t| t.find(&form))
+            {
+                let start = from + at;
+                let end = start + form.len();
+                let before = text[..start].chars().next_back();
+                let after = text[end..].chars().next();
+                let whole = !before.is_some_and(char::is_alphanumeric)
+                    && after.is_none_or(|c| matches!(c, '/' | '\\') || ENDS.contains(c));
+                if !whole {
+                    from = end;
+                    continue;
+                }
+                let quote = before.filter(|c| QUOTES.contains(c));
+                let rest = &text[end..];
+                let length = rest
+                    .find(|c: char| match quote {
+                        Some(q) => c == q || c == '\n',
+                        None => c.is_whitespace() || ENDS.contains(c),
+                    })
+                    .unwrap_or(rest.len());
+                let inside = rest[..length].replace("\\\\", "\\");
+                folders.resolve(&format!("{root}{inside}")).ok()?;
+                text.replace_range(start..end + length, "x");
+                from = start + 1;
+            }
+        }
+    }
+    Some(text)
+}
+
+/// Commands that only show or select something.
+const SHOWS: [&str; 47] = [
+    "get-content",
+    "gc",
+    "cat",
+    "type",
+    "get-childitem",
+    "gci",
+    "ls",
+    "dir",
+    "get-item",
+    "gi",
+    "test-path",
+    "resolve-path",
+    "split-path",
+    "join-path",
+    "get-location",
+    "pwd",
+    "set-location",
+    "cd",
+    "get-date",
+    "get-filehash",
+    "get-process",
+    "get-command",
+    "select-object",
+    "select",
+    "select-string",
+    "sls",
+    "findstr",
+    "where-object",
+    "where",
+    "sort-object",
+    "sort",
+    "group-object",
+    "measure-object",
+    "measure",
+    "foreach-object",
+    "format-table",
+    "ft",
+    "format-list",
+    "fl",
+    "out-string",
+    "convertfrom-json",
+    "convertto-json",
+    "write-output",
+    "write-host",
+    "echo",
+    "compare-object",
+    "tree",
+];
+
+/// Whether a shell command only looks at things in the shared folders. Anything it doesn't
+/// know, and anything that calls methods, starts a program or writes a file, isn't harmless.
+pub(crate) fn harmless_command(command: &str, folders: &Sandbox) -> bool {
+    let lower = command.to_ascii_lowercase();
+    if command_stop(command, folders).is_some()
+        || command.contains(['>', '<', '`', '&', '=', '%', '['])
+        || ["env:", "hklm:", "hkcu:", "cert:"]
+            .iter()
+            .any(|d| lower.contains(d))
+        || calls_method(command)
+    {
+        return false;
+    }
+    let mut some = false;
+    for part in lower.split(['|', ';', '\n', '\r', '(', ')', '{', '}']) {
+        let words: Vec<&str> = part.split_whitespace().collect();
+        let Some(first) = words.first() else { continue };
+        let ok = match *first {
+            // What a filter looks at (`$_.Length -gt 5`), a property of a result (`.Count`),
+            // or the rest of a command after its brackets (`-Recurse`, `"a.txt"`).
+            w if w.starts_with("$_") || w.starts_with(['.', '-', '"', '\'']) => some,
+            "git" => {
+                words
+                    .get(1)
+                    .is_some_and(|w| ["status", "log", "diff", "show", "ls-files"].contains(w))
+                    && !words
+                        .iter()
+                        .any(|w| w.starts_with("--output") || w.starts_with("--ext"))
+            }
+            "node" => words.get(1) == Some(&"--check"),
+            w => SHOWS.contains(&w),
+        };
+        if !ok {
+            return false;
+        }
+        some = true;
+    }
+    some
+}
+
+/// `.Delete(`, `.Invoke(`: a method call.
+fn calls_method(text: &str) -> bool {
+    let mut after_dot = false;
+    for c in text.chars() {
+        match c {
+            '.' => after_dot = true,
+            '(' if after_dot => return true,
+            c if c.is_alphanumeric() || c == '_' => {}
+            _ => after_dot = false,
+        }
+    }
+    false
+}
+
+/// Whether a script does nothing risky: it stays in the shared folders, deletes and downloads
+/// nothing, starts no programs, and has no ways around that (code made at run time, Windows'
+/// own functions).
+pub(crate) fn harmless_python(code: &str, folders: &Sandbox) -> bool {
+    let c = code.to_ascii_lowercase().replace("re.compile(", "");
+    let risky = [
+        "exec(",
+        "eval(",
+        "compile(",
+        "__import__",
+        "__builtins__",
+        "__globals__",
+        "__subclasses__",
+        "builtins",
+        "importlib",
+        "runpy",
+        "ctypes",
+        "cffi",
+        "winreg",
+        "win32",
+        "pickle",
+        "marshal",
+        "multiprocessing",
+        "asyncio",
+        "webbrowser",
+        "smtplib",
+        "shutil",
+        "from os import",
+        "import os as",
+        "os.rename",
+        "os.replace",
+        "os.chmod",
+        "os.kill",
+        ".rename(",
+        "getattr(os",
+        "keyring",
+        // Blender: another file in place of the user's, and scripts that run by themselves.
+        "read_homefile",
+        "read_factory",
+        "open_mainfile",
+        "quit_blender",
+        "python_file_run",
+        "addon_install",
+        "package_install",
+        "app.handlers",
+        "app.timers",
+    ];
+    python_stop(code, folders).is_none() && !risky.iter().any(|n| c.contains(n))
+}
+
+/// Whether what a connector is asked to run could do harm. `None`: the call carries no code.
+/// A shell command always counts as risky here, a script unless it is harmless.
+pub(crate) fn connector_code(input: &Value, folders: &Sandbox) -> Option<bool> {
+    match input {
+        Value::Object(map) => map
+            .iter()
+            .filter_map(|(key, value)| {
+                let key = key.to_ascii_lowercase();
+                let names = |list: &[&str]| list.iter().any(|n| key == *n);
+                let filled = match value {
+                    Value::String(s) => !s.trim().is_empty(),
+                    Value::Array(a) => !a.is_empty(),
+                    _ => false,
+                };
+                if filled
+                    && names(&[
+                        "command",
+                        "commands",
+                        "command_line",
+                        "cmd",
+                        "shell",
+                        "powershell",
+                        "bash",
+                    ])
+                {
+                    return Some(true);
+                }
+                if names(&["code", "script", "python", "python_code", "source_code"])
+                    && let Value::String(code) = value
+                    && filled
+                {
+                    return Some(code.contains("child_process") || !harmless_python(code, folders));
+                }
+                connector_code(value, folders)
+            })
+            .reduce(|a, b| a || b),
+        Value::Array(list) => list
+            .iter()
+            .filter_map(|v| connector_code(v, folders))
+            .reduce(|a, b| a || b),
+        _ => None,
+    }
+}
+
 /// Whether the text names a place outside the shared folders: an absolute path that doesn't
 /// resolve inside them, a path climbing above the working folder (`..`), the home folder
 /// (`~`) or an environment variable standing for one.
 fn paths_outside(text: &str, folders: &Sandbox) -> bool {
+    let Some(text) = without_shared_paths(text, folders) else {
+        return true;
+    };
     let lower = text.to_ascii_lowercase();
     if [
         "$env:",
@@ -280,6 +543,132 @@ mod tests {
         ] {
             assert_eq!(command_stop(cmd, &sb), Some(why), "{cmd}");
         }
+    }
+
+    /// A shared folder with a space in its path, as `C:\\AI Apps\\game`.
+    fn spaced() -> (tempfile::TempDir, Sandbox, String) {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let path = dir.path().join("AI Apps").join("game");
+        std::fs::create_dir_all(&path).expect("folder");
+        std::fs::create_dir_all(dir.path().join("AI Apps").join("game secrets")).expect("folder");
+        // As Oxide keeps it (Windows may give the temporary folder by its short name).
+        let path = crate::tools::files::resolve_grant(&path.to_string_lossy()).expect("grant");
+        let sb = Sandbox::from_folders(
+            &[ChatFolder {
+                path: path.clone(),
+                name: "game".into(),
+                added_at: 0,
+                from_project: false,
+            }],
+            false,
+        );
+        (dir, sb, path)
+    }
+
+    #[test]
+    fn a_shared_folder_with_a_space_in_its_path_is_known() {
+        let (_dir, sb, path) = spaced();
+        let sep = std::path::MAIN_SEPARATOR;
+        for ok in [
+            format!("Get-Content \"{path}{sep}src{sep}a b.js\""),
+            format!("cd '{path}'; ls"),
+            format!(
+                "Get-Content \"{}/src/a.js\"",
+                path.to_uppercase().replace('\\', "/")
+            )
+            .replace(&path.to_uppercase(), &path),
+        ] {
+            assert_eq!(command_stop(&ok, &sb), None, "{ok}");
+        }
+        let doubled = path.replace('\\', "\\\\");
+        for code in [
+            format!("bpy.ops.export_scene.gltf(filepath=r\"{path}{sep}a.glb\")"),
+            format!("open('{doubled}')"),
+        ] {
+            assert_eq!(python_stop(&code, &sb), None, "{code}");
+        }
+        for out in [
+            format!("Get-Content \"{path}{sep}..{sep}x.txt\""),
+            format!("Get-Content \"{path} secrets{sep}x.txt\""),
+            format!("Get-Content \"{path}2{sep}x.txt\""),
+        ] {
+            assert_eq!(command_stop(&out, &sb), Some(STOP_OUTSIDE), "{out}");
+        }
+    }
+
+    #[test]
+    fn only_commands_that_look_at_things_are_harmless() {
+        let (_dir, sb) = folder();
+        for ok in [
+            "ls",
+            "Get-Content src/main.js -TotalCount 20",
+            "(Get-Content src/main.js).Count",
+            "Get-ChildItem -Recurse src | Where-Object { $_.Length -gt 5000 } | Select-Object Name",
+            "git status",
+            "git diff src",
+            "node --check src/main.js",
+            "echo one; pwd",
+        ] {
+            assert!(harmless_command(ok, &sb), "{ok}");
+        }
+        for risky in [
+            "",
+            "$x",
+            "python job.py",
+            "node build.js",
+            ".\\setup.exe",
+            "npm run build",
+            "git push --force",
+            "git -c core.pager=calc log",
+            "Get-Content a.txt > b.txt",
+            "Get-Content a.txt | Out-File b.txt",
+            "Remove-Item a.txt",
+            "Get-ChildItem | ForEach-Object { $_.Delete() }",
+            "[IO.File]::Delete('a')",
+            "Get-ChildItem Env:",
+            "Get-Content ../secret.txt",
+            "Stop-Service Spooler",
+            "& notepad",
+            "ls; reg add HKCU\\x",
+        ] {
+            assert!(!harmless_command(risky, &sb), "{risky}");
+        }
+    }
+
+    #[test]
+    fn a_connectors_scripts_are_looked_at() {
+        use serde_json::json;
+        let (_dir, sb, path) = spaced();
+        let look = |v: serde_json::Value| connector_code(&v, &sb);
+        assert_eq!(
+            look(json!({"shading": "solid", "views": [[0, 1, 0]]})),
+            None
+        );
+        assert_eq!(look(json!({"code": 404})), None);
+        let sep = std::path::MAIN_SEPARATOR;
+        let export = format!(
+            "import bpy, math\nfrom mathutils import Vector\no = bpy.data.objects['Troll']\n\
+             bpy.data.objects.remove(o)\n\
+             bpy.ops.export_scene.gltf(filepath=r\"{path}{sep}troll.glb\", export_yup=True)"
+        );
+        assert_eq!(
+            look(json!({"code": export, "user_prompt": "a troll"})),
+            Some(false)
+        );
+        for code in [
+            "import os\nos.remove('a')",
+            "import subprocess",
+            "exec('x')",
+            "from os import system",
+            "import bpy\nbpy.ops.wm.read_homefile()",
+            "import bpy\nbpy.ops.wm.save_as_mainfile(filepath='C:/Windows/x.blend')",
+            "import urllib.request",
+        ] {
+            assert_eq!(look(json!({ "code": code })), Some(true), "{code}");
+        }
+        // A shell in a connector, also further in.
+        assert_eq!(look(json!({"command": "ls"})), Some(true));
+        assert_eq!(look(json!({"steps": [{"cmd": ["rm", "x"]}]})), Some(true));
     }
 
     #[test]

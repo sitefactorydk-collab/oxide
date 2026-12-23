@@ -171,6 +171,18 @@ export function useAssetVersions(id: string, asset: GameAsset | undefined) {
   });
 }
 
+/** Turns a model's front to its back, in its file. */
+export function useTurnModel(id: string, onChanged: () => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (path: string) => unwrap(commands.turnGameModel(id, path)),
+    onSuccess: () => {
+      onChanged();
+      return qc.invalidateQueries({ queryKey: gameKeys.assets(id) });
+    },
+  });
+}
+
 const BLENDER_EVERY_MS = 15_000;
 
 /** Whether models can be made in Blender now. */

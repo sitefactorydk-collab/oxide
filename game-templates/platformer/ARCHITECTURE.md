@@ -15,6 +15,9 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
 - **Models load before any `init`.** Put the files in `assets/models/`. The scene file's models load
   with it; list the ones the code places in `MODELS` in `src/assets.js` and get copies with
   `model(name)`.
+- **A character's model** comes from `character(name, height)` in `src/assets.js`: exactly that
+  tall, feet at the object's position. Don't work out a scale yourself. The player's body is
+  1.7 m tall, 2 × (`halfHeight` + `radius`), and its feet are half of that below `player.y`.
 - **The front is +z.** Every character's mesh or model faces +z when it isn't turned (that is −Y in
   Blender), and `rotation.y = Math.atan2(dx, dz)` turns it towards a movement. A model that walks
   backwards is fixed in Blender, not with an extra `Math.PI` here.

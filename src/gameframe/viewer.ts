@@ -19,12 +19,16 @@ export type HostToViewer =
       models: ViewedModel[];
       background: string;
     }
-  | ({ source: "oxide-host"; type: "thumb"; nonce: string; key: string } & ViewedModel);
+  | ({ source: "oxide-host"; type: "thumb"; nonce: string; key: string } & ViewedModel)
+  /** A picture for the AI: the model from its front and from its side. */
+  | ({ source: "oxide-host"; type: "look"; nonce: string } & ViewedModel);
 
 export type ViewerToHost =
   | { source: "oxide-viewer"; type: "hello" }
   /** What `show` asked for is there; a problem for each model that couldn't be loaded. */
   | { source: "oxide-viewer"; type: "shown"; nonce: string; problems: Array<string | null> }
+  /** What `look` asked for: a JPEG as a `data:` URL (`null`: it couldn't be made). */
+  | { source: "oxide-viewer"; type: "looked"; nonce: string; data: string | null }
   /** A small PNG as a `data:` URL (`null`: it couldn't be made). */
   | { source: "oxide-viewer"; type: "thumb"; nonce: string; key: string; data: string | null };
 
@@ -41,6 +45,11 @@ export function isViewerToHost(data: unknown): data is ViewerToHost {
       Array.isArray(m.problems) &&
       m.problems.length <= 2 &&
       m.problems.every((p) => p === null || isText(p, 300))
+    );
+  }
+  if (m.type === "looked") {
+    return (
+      m.data === null || (isText(m.data, 1_500_000) && m.data.startsWith("data:image/jpeg;base64,"))
     );
   }
   return (

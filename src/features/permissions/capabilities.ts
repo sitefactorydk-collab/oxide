@@ -55,7 +55,7 @@ export const LEVEL_LABELS: Record<CapabilityLevel, string> = {
 
 /** What Limited and Full mean (shell commands and Python). */
 export const LEVEL_HINTS: Partial<Record<CapabilityLevel, string>> = {
-  limited: "Each command or script is checked (Auto) or asks (Manual).",
+  limited: "Risky commands and scripts are checked (Auto), or each one asks (Manual).",
   full: "Runs inside the shared folders without asking. Deleting, downloading and paths outside still stop.",
 };
 

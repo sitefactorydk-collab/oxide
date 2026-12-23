@@ -393,6 +393,8 @@ pub struct Facts {
     pub bounds: Option<([f64; 3], [f64; 3])>,
     /// The animations' names.
     pub animations: Vec<String>,
+    /// The scale of the first mesh's own node when it isn't 1: it wasn't applied in Blender.
+    pub left_scale: Option<[f64; 3]>,
 }
 
 /// Reads them from the model's JSON.
@@ -449,6 +451,9 @@ pub fn facts(json: &str) -> Result<Facts, String> {
             .and_then(|m| meshes.get(m as usize))
         {
             out.triangles += triangles(m);
+            if out.left_scale.is_none() && n.get("skin").is_none() {
+                out.left_scale = node_scale(n);
+            }
         }
         open.extend(indices(n.get("children")));
     }
@@ -466,6 +471,100 @@ pub fn facts(json: &str) -> Result<Facts, String> {
         })
         .collect();
     Ok(out)
+}
+
+/// A node's scale when it isn't 1.
+fn node_scale(n: &Value) -> Option<[f64; 3]> {
+    let v: Vec<f64> = n
+        .get("scale")?
+        .as_array()?
+        .iter()
+        .filter_map(Value::as_f64)
+        .collect();
+    let s: [f64; 3] = v.try_into().ok()?;
+    s.iter().any(|x| (x - 1.0).abs() > 0.001).then_some(s)
+}
+
+/// The name of the node Oxide puts around a model to turn it.
+const TURNED: &str = "Turned by Oxide";
+
+/// The model's file turned half a turn around its upright axis, so its front becomes its back.
+/// A node around the scene does it; nothing else changes, and a second time takes it out
+/// again. For a `.glb` or a `.gltf`.
+pub fn turned(file: &[u8]) -> Result<Vec<u8>, String> {
+    if file.get(..4) != Some(GLB_MAGIC.as_slice()) {
+        let text = std::str::from_utf8(file).map_err(|_| broken("it isn't a GLB or UTF-8 JSON"))?;
+        let g = turn_scene(text.strip_prefix('\u{feff}').unwrap_or(text))?;
+        return serde_json::to_vec_pretty(&g).map_err(|e| broken(&e.to_string()));
+    }
+    let word = |at: usize| -> Option<u32> {
+        let b = file.get(at..at + 4)?;
+        Some(u32::from_le_bytes(b.try_into().ok()?))
+    };
+    let cut = || broken("it is cut off");
+    if word(4) != Some(2) || word(16) != Some(CHUNK_JSON) {
+        return Err(broken("it isn't a GLB version 2 with JSON first"));
+    }
+    let end = 20 + word(12).ok_or_else(cut)? as usize;
+    let json = std::str::from_utf8(file.get(20..end).ok_or_else(cut)?)
+        .map_err(|_| broken("the JSON chunk isn't UTF-8"))?;
+    let g = turn_scene(json.trim_end_matches(['\0', ' ']))?;
+    let mut json = serde_json::to_vec(&g).map_err(|e| broken(&e.to_string()))?;
+    json.resize(json.len().next_multiple_of(4), b' ');
+    let rest = &file[end..];
+    let size = |n: usize| u32::try_from(n).map_err(|_| broken("it is too large"));
+    let mut out = Vec::with_capacity(20 + json.len() + rest.len());
+    out.extend_from_slice(GLB_MAGIC);
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&size(20 + json.len() + rest.len())?.to_le_bytes());
+    out.extend_from_slice(&size(json.len())?.to_le_bytes());
+    out.extend_from_slice(&CHUNK_JSON.to_le_bytes());
+    out.extend_from_slice(&json);
+    out.extend_from_slice(rest);
+    Ok(out)
+}
+
+fn turn_scene(json: &str) -> Result<Value, String> {
+    let mut g: Value =
+        serde_json::from_str(json).map_err(|e| broken(&format!("bad JSON ({e})")))?;
+    let nodes = g
+        .get("nodes")
+        .and_then(Value::as_array)
+        .cloned()
+        .unwrap_or_default();
+    let roots = scene_roots(&g, &nodes);
+    if roots.is_empty() {
+        return Err("There is nothing in this model to turn.".into());
+    }
+    // Turned before: the node goes, unless it isn't the last one (others are counted by place).
+    let ours = |i: usize| nodes.get(i).is_some_and(|n| n["name"] == TURNED);
+    let (nodes, roots) = match roots[..] {
+        [i] if ours(i) && i + 1 == nodes.len() => {
+            (nodes[..i].to_vec(), indices(nodes[i].get("children")))
+        }
+        _ => {
+            let at = nodes.len();
+            let mut nodes = nodes;
+            nodes.push(serde_json::json!({
+                "name": TURNED, "rotation": [0, 1, 0, 0], "children": roots,
+            }));
+            (nodes, vec![at])
+        }
+    };
+    g["nodes"] = Value::Array(nodes);
+    let at = g.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
+    match g
+        .get_mut("scenes")
+        .and_then(Value::as_array_mut)
+        .and_then(|s| s.get_mut(at))
+    {
+        Some(scene) => scene["nodes"] = serde_json::json!(roots),
+        None => {
+            g["scene"] = 0.into();
+            g["scenes"] = serde_json::json!([{ "nodes": roots }]);
+        }
+    }
+    Ok(g)
 }
 
 /// The nodes at the top of the model's scene.
@@ -821,6 +920,45 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn a_model_is_turned_and_turned_back() {
+        let glb = sample_glb();
+        let dir = tempfile::tempdir().expect("tmp");
+        let file = dir.path().join("a.glb");
+        let look = |bytes: &[u8]| {
+            fs::write(&file, bytes).expect("write");
+            let json = gltf_json(&file).expect("json");
+            let all: Value = serde_json::from_str(&json).expect("json");
+            (all, facts(&json).expect("facts"))
+        };
+        let once = turned(&glb).expect("turns");
+        let (g, f) = look(&once);
+        assert_eq!(once.len() % 4, 0);
+        assert_eq!(
+            u32::from_le_bytes([once[8], once[9], once[10], once[11]]) as usize,
+            once.len()
+        );
+        // The binary part is as it was.
+        assert_eq!(once[once.len() - 24..], glb[glb.len() - 24..]);
+        assert_eq!(g["scenes"][0]["nodes"], json!([4]));
+        assert_eq!(g["nodes"][4]["children"], json!([0]));
+        assert_eq!(g["animations"], sample_json()["animations"]);
+        assert_eq!(f.triangles, look(&glb).1.triangles);
+        let (back, _) = look(&turned(&once).expect("turns back"));
+        assert_eq!(back, sample_json());
+        // What stood on one side stands on the other.
+        let mut off = sample_json();
+        off["nodes"][1] = json!({"mesh": 0, "translation": [0, 0, 2]});
+        let text = off.to_string();
+        let z = |t: &str| facts(t).expect("facts").bounds.expect("bounds").1[2];
+        assert!((z(&text) - 2.25).abs() < 1e-6);
+        let t = turned(text.as_bytes()).expect("turns a .gltf");
+        assert!((z(std::str::from_utf8(&t).expect("text")) + 1.75).abs() < 1e-6);
+        assert!(turned(b"nope").is_err());
+        assert!(turned(&glb[..30]).is_err());
+        assert!(turned(br#"{"asset":{"version":"2.0"}}"#).is_err());
+    }
+
+    #[test]
     fn facts_count_copies_and_measure_the_scene() {
         let mut g = sample_json();
         g["nodes"][0]["translation"] = json!([0.0, 0.5, 0.0]);
@@ -840,6 +978,10 @@ pub(crate) mod tests {
         let f = facts(&g.to_string()).expect("facts");
         assert_eq!(f.triangles, 24 / 3 + 36 / 3);
         assert_eq!(f.animations, ["Swing", "animation 1"]);
+        assert_eq!(f.left_scale, None);
+        g["nodes"][1]["scale"] = json!([0.5, 0.5, 0.5]);
+        let scaled = facts(&g.to_string()).expect("facts");
+        assert_eq!(scaled.left_scale, Some([0.5; 3]));
         let (low, high) = f.bounds.expect("bounds");
         assert!(
             (low[1] - 0.5).abs() < 1e-9 && high[1] > 2.3,

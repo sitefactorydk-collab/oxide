@@ -37,6 +37,9 @@ pub trait GameSink: Send + Sync {
     fn files_changed(&self, game_id: &str, conversation_id: &str, ended: bool);
     /// A model asks for `game_preview`; the window answers with [`Games::answer_preview`].
     fn preview_request(&self, request_id: &str, game_id: &str, wait_ms: u32);
+    /// Oxide wants a picture of one of the game's models; the window answers with
+    /// [`Games::answer_look`].
+    fn model_request(&self, request_id: &str, game_id: &str, path: &str, modified_at: i64);
 }
 
 pub struct NoGameSink;
@@ -44,6 +47,7 @@ pub struct NoGameSink;
 impl GameSink for NoGameSink {
     fn files_changed(&self, _: &str, _: &str, _: bool) {}
     fn preview_request(&self, _: &str, _: &str, _: u32) {}
+    fn model_request(&self, _: &str, _: &str, _: &str, _: i64) {}
 }
 
 /// The two skills every game chat has unless the user has one of that name: (name, SKILL.md).
@@ -115,7 +119,7 @@ pub fn preview_entry() -> ToolEntry {
 
 /// One reply in a game's chat.
 pub struct GameTurn {
-    games: Games,
+    pub(super) games: Games,
     game: Game,
     conversation_id: String,
     /// The game is new and has no design yet: the plan comes first.
@@ -128,6 +132,8 @@ pub struct GameTurn {
     seen: Mutex<Option<String>>,
     started: AtomicBool,
     changed: AtomicBool,
+    /// The game's models as they were after the last call ([`super::look`]).
+    pub(super) models: Mutex<super::look::Models>,
     /// The scene files there were at the start (`scene_edit` is offered when there are any).
     scenes: Vec<String>,
 }
@@ -160,8 +166,9 @@ impl GameTurn {
              after every reply that changed it, so don't make backup copies. “[In the game: …]” \
              in a message is something the user selected in the running game. A 3D model's front is \
              +z in the game, which is −Y in Blender, unless this game's own files say otherwise: \
-             build characters facing that way, and turn them with atan2(dx, dz) so the face \
-             leads.",
+             build a character's face, chest and toes towards −Y (not +Y), and turn it with \
+             atan2(dx, dz) so the face leads. After a call that writes a .glb, Oxide adds the \
+             model's real size and a picture from its front: look at it before you go on.",
             self.game.title, self.game.folder, self.game.entry
         );
         if !self.scenes.is_empty() {
@@ -310,6 +317,7 @@ impl GameTurn {
         }
         let now = self.fingerprint().await;
         *self.seen.lock().unwrap_or_else(|e| e.into_inner()) = now;
+        self.note_models().await;
     }
 
     /// After such a call: tells the window when files really changed.
@@ -429,13 +437,14 @@ impl Games {
             seen: Mutex::new(None),
             started: AtomicBool::new(false),
             changed: AtomicBool::new(false),
+            models: Mutex::new(Default::default()),
             scenes,
             game,
         })
     }
 
     /// Whether Oxide's window shows the game now.
-    fn is_shown(&self, id: &str) -> bool {
+    pub(super) fn is_shown(&self, id: &str) -> bool {
         self.sessions()
             .get(id)
             .is_some_and(|open| open.iter().any(|s| s != BROWSER_SESSION))

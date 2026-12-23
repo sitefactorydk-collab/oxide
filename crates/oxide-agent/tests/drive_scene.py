@@ -148,6 +148,7 @@ with sync_playwright() as p:
     worm = next(n for n in nodes if n["name"] == "worm")
     o = select(worm["id"])
     assert o["position"][0] == -4 and o["size"][1] > 3.5, o
+    assert close(game.evaluate("tall"), [0, 1.7], 0.001), game.evaluate("tall")
     assert game.evaluate("worm.boundingBox === null && worm.geometry.boundingBox === null")
     x, y = game.evaluate("spot(-4, 3.2, 0)")
     assert picked(x, y)["name"] == "worm"
@@ -199,4 +200,9 @@ with sync_playwright() as p:
     page.wait_for_function("got.filter((m) => m.type === 'thumb').length === 2", timeout=30_000)
     a, b = page.evaluate("got.filter((m) => m.type === 'thumb').map((m) => m.data)")
     assert a.startswith("data:image/png;base64,") and len(a) > 1000 and b is None, (len(a), b)
+    # What the AI gets: the front and the side in one picture.
+    page.evaluate("(m) => tell({ type: 'look', ...m })", crate)
+    page.wait_for_function("got.some((m) => m.type === 'looked')", timeout=30_000)
+    seen = page.evaluate("got.find((m) => m.type === 'looked').data")
+    assert seen.startswith("data:image/jpeg;base64,") and len(seen) > 5000, len(seen)
     print("scene view and asset viewer: ok")

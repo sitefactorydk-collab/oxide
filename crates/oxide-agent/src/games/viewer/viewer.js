@@ -71,13 +71,13 @@ function stage(object, ground) {
 
 const DIRECTION = new THREE.Vector3(0.75, 0.45, 1).normalize();
 
-/** Puts a camera so that a ball of `radius` around `middle` fits. */
-function frame(camera, middle, radius) {
+/** Puts a camera so that a ball of `radius` around `middle` fits, seen from `direction`. */
+function frame(camera, middle, radius, direction = DIRECTION) {
   const across = Math.min(1, camera.aspect);
   const far = radius / Math.sin((camera.fov * Math.PI) / 360) / across;
   camera.near = far / 100;
   camera.far = far * 20;
-  camera.position.copy(middle).addScaledVector(DIRECTION, far * 1.05);
+  camera.position.copy(middle).addScaledVector(direction, far * 1.05);
   camera.lookAt(middle);
   camera.updateProjectionMatrix();
 }
@@ -170,10 +170,57 @@ async function thumb({ nonce, key, url, base }) {
   say({ type: "thumb", nonce, key, data });
 }
 
+// ----- Two views for the AI -----
+
+/** Seen from its front, and from the side it passes when it walks to the right. */
+const VIEWS = [
+  { title: "FRONT: its face must be here", from: new THREE.Vector3(0, 0.12, 1) },
+  { title: "SIDE: it walks this way \u2192", from: new THREE.Vector3(-1, 0.12, 0) },
+];
+const VIEW = 512;
+const TITLE = 44;
+
+/** A picture of both, so an AI sees at once when a model is the wrong way around. */
+async function look({ nonce, url, base }) {
+  let data = null;
+  try {
+    const s = stage(await load(url, base), true);
+    const gl = new THREE.WebGLRenderer({ antialias: true, preserveDrawingBuffer: true });
+    gl.setSize(VIEW, VIEW, false);
+    gl.setClearColor(0xe9e7e2);
+    const sheet = document.createElement("canvas");
+    sheet.width = VIEW * 2;
+    sheet.height = VIEW + TITLE;
+    const c = sheet.getContext("2d");
+    c.fillStyle = "#ffffff";
+    c.fillRect(0, 0, sheet.width, sheet.height);
+    c.fillStyle = "#1c1b19";
+    c.font = "600 22px system-ui, sans-serif";
+    c.textAlign = "center";
+    c.textBaseline = "middle";
+    const camera = new THREE.PerspectiveCamera(35, 1, 0.1, 100);
+    VIEWS.forEach(({ title, from }, i) => {
+      frame(camera, s.middle, s.radius, from.normalize());
+      gl.render(s.scene, camera);
+      c.drawImage(gl.domElement, i * VIEW, TITLE);
+      c.fillText(title, (i + 0.5) * VIEW, TITLE / 2);
+    });
+    c.fillRect(VIEW - 1, 0, 2, sheet.height);
+    data = sheet.toDataURL("image/jpeg", 0.85);
+    free(s.object);
+    gl.dispose();
+    gl.forceContextLoss();
+  } catch {
+    // The AI gets the numbers alone.
+  }
+  say({ type: "looked", nonce, data });
+}
+
 window.addEventListener("message", (e) => {
   const m = e.data;
   if (e.source !== host || m?.source !== "oxide-host") return;
   if (m.type === "show") void show(m);
+  if (m.type === "look") void look(m);
   if (m.type === "thumb") queue = queue.then(() => thumb(m));
 });
 say({ type: "hello" });

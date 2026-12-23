@@ -318,6 +318,29 @@ pub async fn game_asset_versions(
     Ok(state.games.asset_versions(&id, &path).await?)
 }
 
+/// The open game's answer to `events.gameModelRequest`: a JPEG as a `data:` URL, or nothing
+/// when it couldn't be made. `false`: nobody waits for it.
+#[tauri::command]
+#[specta::specta]
+pub async fn answer_game_model(
+    state: State<'_, AppState>,
+    request_id: String,
+    picture: Option<String>,
+) -> CmdResult<bool> {
+    Ok(state.games.answer_look(&request_id, picture))
+}
+
+/// Turns a model's front to its back, in its file. Makes a checkpoint.
+#[tauri::command]
+#[specta::specta]
+pub async fn turn_game_model(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> CmdResult<()> {
+    Ok(state.games.turn_model(&id, &path).await?)
+}
+
 /// Whether models can be made in Blender now. While a reply runs, Blender itself isn't asked:
 /// the reply may be using it.
 #[tauri::command]

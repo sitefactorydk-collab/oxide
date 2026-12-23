@@ -474,6 +474,146 @@ impl GameSink for Window {
             assert!(self.games.answer_preview(request_id, r));
         }
     }
+    fn model_request(&self, _: &str, _: &str, _: &str, _: i64) {}
+}
+
+/// Makes pictures of models like the window would, and keeps what it was asked for.
+struct Painter {
+    games: Games,
+    asked: std::sync::Mutex<Vec<String>>,
+}
+
+impl GameSink for Painter {
+    fn files_changed(&self, _: &str, _: &str, _: bool) {}
+    fn preview_request(&self, _: &str, _: &str, _: u32) {}
+    fn model_request(&self, request_id: &str, _: &str, path: &str, modified_at: i64) {
+        assert!(modified_at > 0);
+        self.asked.lock().expect("asked").push(path.to_owned());
+        let mut jpeg = Vec::new();
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg)
+            .encode_image(&image::RgbImage::new(20, 10))
+            .expect("a picture");
+        use base64::Engine as _;
+        let data = base64::engine::general_purpose::STANDARD.encode(jpeg);
+        let url = format!("data:image/jpeg;base64,{data}");
+        assert!(!self.games.answer_look("someone else's", None));
+        // The second model's picture can't be made.
+        let url = (!path.contains("two")).then_some(url);
+        assert!(self.games.answer_look(request_id, url));
+    }
+}
+
+#[tokio::test]
+async fn a_model_the_ai_wrote_is_measured_and_shown_from_its_front() {
+    use oxide_core::ContentBlock;
+    let glb = crate::tools::gltf::tests::sample_glb();
+    let f = Fixture::new().await;
+    let (id, folder) = added(&f, &[("index.html", "x")]).await;
+    let put = |path: &str, bytes: &[u8]| {
+        let file = std::path::Path::new(&folder).join(path);
+        std::fs::create_dir_all(file.parent().expect("parent")).expect("dirs");
+        std::fs::write(file, bytes).expect("writes");
+    };
+    put("mine.glb", &glb);
+    let chat = f
+        .store
+        .start_conversation(oxide_core::StartConversation {
+            text: "hi".into(),
+            model: "p/m".into(),
+            project_id: Some(f.store.get_game(&id).await.expect("reads").project_id),
+            attachments: Vec::new(),
+            folders: Vec::new(),
+            tools: None,
+            game_id: None,
+        })
+        .await
+        .expect("starts")
+        .0;
+    let turn = f.games.turn(&chat.id, false).await.expect("a game's chat");
+    turn.before_change().await;
+    // What was there before isn't the AI's; nothing new, nothing said.
+    assert!(turn.new_models(true).await.is_empty());
+
+    // The game isn't open: the numbers, and how to check the front in Blender.
+    put("assets/troll.glb", &glb);
+    let said = turn.new_models(true).await;
+    let [ContentBlock::Text { text }] = &said[..] else {
+        panic!("{said:?}")
+    };
+    assert!(
+        text.contains("assets/troll.glb is 1 × 1.8 × 0.5 m (width × height × depth)")
+            && text.contains("lowest point is at y = 0")
+            && text.contains("view from −Y"),
+        "{text}"
+    );
+    assert!(turn.new_models(true).await.is_empty(), "told once");
+
+    // Open: a picture with each, as far as one can be made.
+    let painter = std::sync::Arc::new(Painter {
+        games: f.games.clone(),
+        asked: Default::default(),
+    });
+    f.games.set_sink(painter.clone());
+    f.games.play(&id).await.expect("plays");
+    let mut left = crate::tools::gltf::tests::sample_json();
+    left["nodes"][1] = serde_json::json!({"mesh": 0, "scale": [0.5, 0.5, 0.5]});
+    put("assets/one.gltf", left.to_string().as_bytes());
+    put("assets/two.glb", &glb);
+    let said = turn.new_models(true).await;
+    let kinds: Vec<_> = said
+        .iter()
+        .map(|b| match b {
+            ContentBlock::Text { text } => text.clone(),
+            ContentBlock::Image { .. } => "picture".into(),
+            other => panic!("{other:?}"),
+        })
+        .collect();
+    assert_eq!(kinds.len(), 3, "{kinds:?}");
+    assert!(
+        kinds[0].contains("0.5 × 0.9 × 0.25 m")
+            && kinds[0].contains("still has a scale of 0.5")
+            && kinds[0].contains("turn the model 180° around Z"),
+        "{}",
+        kinds[0]
+    );
+    assert_eq!(kinds[1], "picture");
+    assert!(kinds[2].contains("no picture"), "{}", kinds[2]);
+    assert_eq!(
+        *painter.asked.lock().expect("asked"),
+        ["assets/one.gltf", "assets/two.glb"]
+    );
+    // A file tool's change is only remembered.
+    put("assets/three.glb", &glb);
+    assert!(turn.new_models(false).await.is_empty());
+    assert!(turn.new_models(true).await.is_empty());
+}
+
+#[tokio::test]
+async fn a_model_is_turned_in_its_file_with_a_checkpoint() {
+    let glb = crate::tools::gltf::tests::sample_glb();
+    let f = Fixture::new().await;
+    let (id, folder) = added(&f, &[("index.html", "x")]).await;
+    let file = std::path::Path::new(&folder).join("hero.glb");
+    std::fs::write(&file, &glb).expect("writes");
+    f.games.turn_model(&id, "hero.glb").await.expect("turns");
+    assert_ne!(std::fs::read(&file).expect("reads"), glb);
+    assert_eq!(
+        labels(&f, &id).await,
+        ["Turned hero.glb around", "Your own changes"]
+    );
+    assert_eq!(
+        f.games
+            .asset_versions(&id, "hero.glb")
+            .await
+            .expect("v")
+            .len(),
+        1
+    );
+    std::fs::write(&file, "broken").expect("writes");
+    for path in ["hero.glb", "index.html", "../hero.glb"] {
+        assert!(f.games.turn_model(&id, path).await.is_err(), "{path}");
+    }
+    assert_eq!(std::fs::read(&file).expect("reads"), b"broken");
 }
 
 #[tokio::test]

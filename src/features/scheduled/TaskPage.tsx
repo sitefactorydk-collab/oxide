@@ -148,7 +148,7 @@ function TaskView({ task }: { task: ScheduledTask }) {
             {task.approval === "allowAll"
               ? "Tools run without asking"
               : task.approval === "auto"
-                ? "Auto (the safety check pauses the run when an action looks risky)"
+                ? "Auto (the safety check pauses the run when a command or script looks risky)"
                 : "Asks me (the run waits and Oxide notifies me)"}
           </dd>
           <dt className="text-fg-muted">Missed runs</dt>

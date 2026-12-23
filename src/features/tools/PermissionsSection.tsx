@@ -157,8 +157,8 @@ function AutoModeSection() {
     <>
       <SettingRow
         label="Safety check model"
-        description="The model that judges risky actions in Auto."
-        more="In Auto, reads, changes inside shared folders and tools you allowed run on their own; deleting for good, computer use, media generation and saving skills always ask; everything else goes to the safety check, which stops to ask when an action looks risky. It sees your messages and the tool calls, never the model’s own text or what tools returned. A local model (LM Studio, Strata) keeps the cost down."
+        description="The model that judges risky commands and scripts in Auto."
+        more="In Auto, deleting for good, computer use, media generation and saving skills always ask. Shell commands, Python and scripts for a connector go to the safety check when they could do harm, and it stops to ask when one looks risky. Everything else runs on its own, also connectors that send or change things and Chrome on websites: put a tool under Always ask, or set it to Ask in a chat, to decide yourself. It sees your messages and the tool calls, never the model’s own text or what tools returned. A local model (LM Studio, Strata) keeps the cost down."
         control={
           <Select
             aria-label="Safety check model"

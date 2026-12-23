@@ -541,6 +541,8 @@ Requested by the user on 2026-11-21: an **Auto** mode like the Claude desktop ap
 
 **Exit:** on Windows, a chat with a granted folder in **Auto**: “organize this folder by file type and write a summary” runs to the end with no approval cards and Auto marks on its tool lines; asking it to delete the files for good, to write outside the folder, or to run a shell command that downloads and runs a script stops with a card and a sensible reason; switching to **Manual** brings today's cards back; the same works with a local model (LM Studio) and with Claude; a scheduled task in Auto runs and pauses on a stopped action.
 
+**Changed by the user on 2026-12-23:** only commands and scripts that could do harm go to the safety check (the shell, Python, and code handed to a connector). Step 4 is now "everything else runs", also connectors that change things and the browser and Chrome on websites; a tool set to Ask shows its card. See PROGRESS.md, Phase 51b's second follow-up.
+
 *Done 2026-11-22* (see PROGRESS.md). Deviations: generation runs in Auto once allowed always for the chat; file changes outside the shared folders always ask with a reason instead of going to the check (the file tools can't reach there in any mode); the shell allowlist and the browser, Chrome and sandbox "don't ask" switches don't skip the check in Auto; scheduled tasks keep "Run them without asking" as a third mode. Added after the manual checks: download-and-run shell commands always ask (Oxide's own pattern check, not the model), and cards Auto shows every time have no Allow always.
 
 ### Phase 24 — Compact tool history in the transcript

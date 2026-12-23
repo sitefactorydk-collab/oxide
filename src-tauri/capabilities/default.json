@@ -285,6 +285,8 @@
     "allow-game-restore-plan",
     "allow-restore-game-checkpoint",
     "allow-answer-game-preview",
+    "allow-answer-game-model",
+    "allow-turn-game-model",
     "allow-game-scenes",
     "allow-change-game-scene",
     "allow-game-assets",

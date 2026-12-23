@@ -688,7 +688,8 @@ mod tests {
             }),
             ev(ChatEvent::ToolUseDelta {
                 id: "w1".into(),
-                partial_json: "{\"path\":\"note.txt\"}".into(),
+                // With a command, so Auto's safety check looks at it.
+                partial_json: "{\"path\":\"note.txt\",\"command\":\"x\"}".into(),
             }),
             ev(ChatEvent::ToolUseEnd { id: "w1".into() }),
             ev(ChatEvent::Stop(StopReason::ToolUse)),

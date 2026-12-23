@@ -3,6 +3,7 @@ import type {
   AppDraftChanged,
   AppPreviewRequest,
   GameFilesChanged,
+  GameModelRequest,
   GamePreviewRequest,
   AppSettings,
   Artifact,
@@ -520,6 +521,7 @@ export const appCallEvent = fakeEvent<AppCallEvent>("app-call-event");
 export const appDraftChanged = fakeEvent<AppDraftChanged>("app-draft-changed");
 export const gameFilesChanged = fakeEvent<GameFilesChanged>("game-files-changed");
 export const gamePreviewRequest = fakeEvent<GamePreviewRequest>("game-preview-request");
+export const gameModelRequest = fakeEvent<GameModelRequest>("game-model-request");
 export const appPreviewRequest = fakeEvent<AppPreviewRequest>("app-preview-request");
 setBuilderHooks({
   createChat: (title, model) => {
@@ -568,6 +570,7 @@ export const fakeEvents = {
   appPreviewRequest,
   gameFilesChanged,
   gamePreviewRequest,
+  gameModelRequest,
 } as unknown as typeof RealEvents;
 
 /** A chat the chat list leaves out (a benchmark run's, Phase 37), with its messages. */
@@ -615,9 +618,9 @@ function grantFolder(conversationId: string, path: string): void {
 
 const HARD_STOPS: Record<string, string> = {
   "builtin/run_python":
-    "Python runs as you on this computer, without a sandbox, so Auto always sends it to the safety check and Manual asks.",
+    "Python runs as you on this computer, without a sandbox, so Auto sends risky scripts to the safety check and Manual asks.",
   "builtin/run_command":
-    "Shell commands run as you on this computer, so Auto always sends them to the safety check and Manual asks.",
+    "Shell commands run as you on this computer, so Auto sends risky ones to the safety check and Manual asks.",
   "builtin/computer":
     "Computer use keeps its own consent: once for the chat, then for each app it reaches.",
   "builtin/save_skill": "A skill shapes later chats, so Oxide always asks before saving one.",
@@ -730,7 +733,8 @@ function toolChecksOf(cid: string) {
     } else if (r.grant.resolved?.state === "allowed") status = "allowed";
     else if (last === "readOnly" || last === "inFolder" || last === "sandboxed") {
       status = "runsFreely";
-    } else status = mode === "auto" ? "checked" : "asks";
+    } else if (mode === "manual" || r.grant.resolved) status = "asks";
+    else status = last === "checked" || last === "stopped" ? "checked" : "runsFreely";
     r.status = status;
   }
   const projectId = state.conversations.find((c) => c.id === cid)?.projectId ?? null;

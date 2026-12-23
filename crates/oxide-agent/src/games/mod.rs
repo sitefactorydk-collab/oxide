@@ -14,6 +14,7 @@ pub mod blender;
 pub mod chat;
 pub mod checkpoints;
 pub mod files;
+pub mod look;
 pub mod scenes;
 pub mod templates;
 pub mod viewer;
@@ -61,6 +62,8 @@ struct Inner {
     previews_waiting:
         Mutex<HashMap<String, tokio::sync::oneshot::Sender<oxide_core::GamePreviewReport>>>,
     preview_timeout: Mutex<std::time::Duration>,
+    /// Pictures of models waiting for the window, by request id.
+    looks_waiting: Mutex<HashMap<String, tokio::sync::oneshot::Sender<Option<String>>>>,
     /// One at a time per game: making and restoring checkpoints.
     checkpointing: Mutex<HashMap<String, Arc<tokio::sync::Mutex<()>>>>,
     /// Why a game's last checkpoint couldn't be made.
@@ -107,6 +110,7 @@ impl Games {
             sink: Mutex::new(Arc::new(chat::NoGameSink)),
             previews_waiting: Mutex::new(HashMap::new()),
             preview_timeout: Mutex::new(chat::preview_timeout()),
+            looks_waiting: Mutex::new(HashMap::new()),
             checkpointing: Mutex::new(HashMap::new()),
             checkpoint_problems: Mutex::new(HashMap::new()),
             limits,

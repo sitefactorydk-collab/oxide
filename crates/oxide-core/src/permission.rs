@@ -1,5 +1,5 @@
 //! Permission modes (Phase 23): Manual asks as before; Auto works on its own and stops to
-//! ask when an action looks risky.
+//! ask when a command or script looks risky.
 
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -10,9 +10,9 @@ use specta::Type;
 pub enum PermissionMode {
     /// Oxide asks before tools that change things (Allow once / Allow always / Deny).
     Manual,
-    /// Oxide works on its own: reads, changes inside shared folders and what was allowed run
-    /// at once; a few things always ask; the rest goes to the safety check, which stops to
-    /// ask when an action looks risky. The default since Phase 49.
+    /// Oxide works on its own. A few things always ask; commands and scripts that could do
+    /// harm go to the safety check, which stops to ask when one looks risky; everything else
+    /// runs at once. The default since Phase 49.
     #[default]
     Auto,
 }
@@ -53,6 +53,8 @@ pub enum AutoMark {
     /// Shell commands or Python are on Full for the chat or its project (Phase 49), and it
     /// stayed inside the shared folders.
     Full,
+    /// Nothing in it needed the safety check: not a command or a script that could do harm.
+    Unchecked,
 }
 
 impl AutoMark {
@@ -66,6 +68,7 @@ impl AutoMark {
             AutoMark::Checked => "checked",
             AutoMark::Stopped => "stopped",
             AutoMark::Full => "full",
+            AutoMark::Unchecked => "unchecked",
         }
     }
 
@@ -78,6 +81,7 @@ impl AutoMark {
             "checked" => AutoMark::Checked,
             "stopped" => AutoMark::Stopped,
             "full" => AutoMark::Full,
+            "unchecked" => AutoMark::Unchecked,
             _ => return None,
         })
     }
@@ -130,6 +134,8 @@ mod tests {
             AutoMark::Allowed,
             AutoMark::Checked,
             AutoMark::Stopped,
+            AutoMark::Full,
+            AutoMark::Unchecked,
         ] {
             assert_eq!(AutoMark::parse(m.as_str()), Some(m));
         }

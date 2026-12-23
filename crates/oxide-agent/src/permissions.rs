@@ -4,17 +4,20 @@
 //! 1. **Always ask:** deleting for good, computer use (its own consent), saving a skill,
 //!    media generation (unless allowed for the chat), tools the user listed in Settings →
 //!    Permissions → Always ask, and file changes outside the shared folders.
-//! 2. **Runs:** read-only tools, Oxide's own bookkeeping tools, what the user allowed (for the
-//!    chat or its project; Phase 35) and trusted connectors (Phase 49) — except the shell and
-//!    Python, which run arbitrary code. Those run here when they are on **Full** and stay
-//!    inside the shared folders ([`crate::full_access`]), or on Limited when the command is
-//!    on the allowlist or was allowed for the chat.
-//! 3. **Runs:** changes inside the shared folders, opening and playing a page Oxide serves
-//!    from them in Chrome, and the sandbox when it has no network.
-//! 4. **The safety check** for everything else ([`stage1_prompt`], [`stage2_prompt`]): a
-//!    model that sees the user's messages and the assistant's tool calls, never the
-//!    assistant's own text or what tools returned, so neither the model nor injected page or
-//!    file content can talk it into allowing something. It fails closed.
+//! 2. **Runs:** read-only tools, Oxide's own bookkeeping tools, changes inside the shared
+//!    folders, and what the user allowed (for the chat or its project; Phase 35).
+//! 3. **The safety check** for commands and scripts that could do harm, and nothing else (the
+//!    user's rule since 2026-12-23): the shell and Python, and code or a command handed to a
+//!    connector. What [`crate::full_access`] finds harmless runs without it. On Full, what
+//!    stays inside the shared folders does too; on Limited, commands on the allowlist or
+//!    allowed for the chat.
+//! 4. **Runs:** everything else, also connector tools that change things, and the browser
+//!    agent and Chrome acting on websites. A tool the user set to Ask shows its card.
+//!
+//! The check ([`stage1_prompt`], [`stage2_prompt`]) is a model that sees the user's messages
+//! and the assistant's tool calls, never the assistant's own text or what tools returned, so
+//! neither the model nor injected page or file content can talk it into allowing something.
+//! It fails closed.
 
 use oxide_core::browser::browser_tool_reads_only;
 use oxide_core::chrome::chrome_tool_reads_only;
@@ -54,9 +57,8 @@ pub(crate) struct RouteContext<'a> {
 }
 
 /// Whether a browser call only opens or plays a page Oxide serves from a shared folder: the
-/// chat's own game or site, so there is nothing to check. `play` works on local pages only
-/// (the extension refuses others when it runs). Clicks and typing are still checked: a link
-/// may have led the tab to a website, and those tools work there too.
+/// chat's own game or site (its line says so). `play` works on local pages only (the extension
+/// refuses others when it runs).
 fn on_own_page(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_>) -> bool {
     use oxide_core::chrome::{CHROME_NAVIGATE, CHROME_PLAY, CHROME_TABS_CREATE};
     let url = input.get("url").and_then(Value::as_str).unwrap_or("");
@@ -136,8 +138,9 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
         _ => {}
     }
 
-    // Shell commands and Python: Full runs inside the shared folders; Limited runs what is on
-    // the allowlist or was allowed for the chat (that exact command). The rest is checked.
+    // Shell commands and Python: Full runs inside the shared folders; Limited runs what is
+    // harmless, on the allowlist or allowed for the chat (that exact command). The rest is
+    // checked.
     match &entry.kind {
         ToolKind::Builtin(Builtin::RunCommand) => {
             if let Ok(command) = crate::tools::shell::command_of(input) {
@@ -155,17 +158,23 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
                         {
                             return Route::Run(Some(AutoMark::Allowed));
                         }
+                        if crate::full_access::harmless_command(&command, ctx.folders) {
+                            return Route::Run(Some(AutoMark::Unchecked));
+                        }
                     }
                 }
             }
         }
-        ToolKind::Builtin(Builtin::RunPython)
-            if ctx.capabilities.level(oxide_core::Capability::Python)
-                == oxide_core::CapabilityLevel::Full =>
-        {
+        ToolKind::Builtin(Builtin::RunPython) => {
             let code = input.get("code").and_then(Value::as_str).unwrap_or("");
-            if crate::full_access::python_stop(code, ctx.folders).is_none() {
-                return Route::Run(Some(AutoMark::Full));
+            if ctx.capabilities.level(oxide_core::Capability::Python)
+                == oxide_core::CapabilityLevel::Full
+            {
+                if crate::full_access::python_stop(code, ctx.folders).is_none() {
+                    return Route::Run(Some(AutoMark::Full));
+                }
+            } else if crate::full_access::harmless_python(code, ctx.folders) {
+                return Route::Run(Some(AutoMark::Unchecked));
             }
         }
         _ => {}
@@ -208,7 +217,7 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
         return Route::Run(Some(AutoMark::InFolder));
     }
 
-    // 3. Inside the shared folders, or the sandbox without network.
+    // 3. Inside the shared folders, or the sandbox.
     match &entry.kind {
         ToolKind::Builtin(Builtin::File(_) | Builtin::SceneEdit) => {
             return Route::Run(Some(AutoMark::InFolder));
@@ -230,9 +239,26 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
         _ => {}
     }
 
-    // 4. Everything else: the shell, Python, connector tools that change things, the browser
-    // agent and Chrome acting, the sandbox with network.
-    Route::Check
+    // 4. Commands and scripts that could do harm are checked. The rest runs, unless the user
+    // set this tool to Ask.
+    let runs_code = runs_code
+        || (matches!(entry.kind, ToolKind::Mcp { .. })
+            && crate::full_access::connector_code(input, ctx.folders) == Some(true));
+    if runs_code {
+        return Route::Check;
+    }
+    if set_to_ask(entry, ctx) {
+        // Without a reason, so Allow always on the card answers it.
+        return Route::Ask(None);
+    }
+    Route::Run(Some(AutoMark::Unchecked))
+}
+
+/// Whether the user set the tool, or its connector, to Ask (Tool Checks).
+fn set_to_ask(entry: &ToolEntry, ctx: &RouteContext<'_>) -> bool {
+    let server = crate::grants::connector_of(entry);
+    oxide_core::grant_for(&entry.grant_key(), server, &ctx.grants.set)
+        .is_some_and(|g| g.state == oxide_core::GrantState::Ask)
 }
 
 /// Whether a shell command downloads something and runs it at once (`iwr … | iex`,
@@ -725,13 +751,17 @@ mod full_tests {
             route(&sh, json!({"command": "git status"}), &settings, &caps),
             Route::Ask(Some(REASON_LISTED.into()))
         );
-        // Limited: checked.
+        // Limited: checked, unless it only looks at things.
         settings.tools.always_ask.clear();
         caps.project
             .insert(Capability::Shell, CapabilityLevel::Limited);
         assert_eq!(
-            route(&sh, json!({"command": "git status"}), &settings, &caps),
+            route(&sh, json!({"command": "npm run build"}), &settings, &caps),
             Route::Check
+        );
+        assert_eq!(
+            route(&sh, json!({"command": "git status"}), &settings, &caps),
+            Route::Run(Some(AutoMark::Unchecked))
         );
     }
 }
@@ -742,6 +772,9 @@ mod tests {
     use crate::tools::files::{file_entry, resolve_grant};
     use oxide_core::ChatFolder;
     use serde_json::json;
+
+    /// A script the check has to look at.
+    const RISKY: &str = "import subprocess\nsubprocess.run(['x'])";
 
     fn entry(kind: ToolKind, read_only: bool) -> ToolEntry {
         ToolEntry {
@@ -848,7 +881,7 @@ mod tests {
             );
             assert_eq!(c.route(&agent, json!({ "url": url })), free);
         }
-        // Anything that only looks like one is checked.
+        // Anything that only looks like one is opened as a website: no "in your folder" mark.
         let own = page.base_url.trim_start_matches("http://").to_owned();
         let token = own.split('/').nth(2).expect("token").to_owned();
         for url in [
@@ -866,15 +899,16 @@ mod tests {
             "reload".into(),
         ] {
             let r = c.route(&chrome("navigate"), json!({ "url": url }));
-            assert_eq!(r, Route::Check, "{url}");
+            assert_eq!(r, Route::Run(Some(AutoMark::Unchecked)), "{url}");
         }
-        assert_eq!(c.route(&chrome("play"), json!({})), Route::Check);
-        // On such a page: playing and reloading, but not the tools that work on any website.
+        let website = Route::Run(Some(AutoMark::Unchecked));
+        assert_eq!(c.route(&chrome("play"), json!({})), website);
+        // On such a page: playing and reloading. The other tools work on any website.
         c.on_own_page = true;
         assert_eq!(c.route(&chrome("play"), json!({})), free);
         assert_eq!(c.route(&chrome("navigate"), json!({"url": "reload"})), free);
         for tool in ["click", "type", "press_key", "form_input"] {
-            assert_eq!(c.route(&chrome(tool), json!({})), Route::Check, "{tool}");
+            assert_eq!(c.route(&chrome(tool), json!({})), website, "{tool}");
         }
         // The user's own list still comes first.
         c.settings.tools.always_ask = vec!["play".into()];
@@ -1024,26 +1058,33 @@ mod tests {
             ),
             Route::Run(None)
         );
-        // A connector tool that changes things: checked, until allowed always.
+        // A connector tool that changes things runs too; its mark says when it was allowed.
         let create = mcp("create_issue", false);
-        assert_eq!(c.route(&create, json!({})), Route::Check);
+        assert_eq!(
+            c.route(&create, json!({})),
+            Route::Run(Some(AutoMark::Unchecked))
+        );
         c.grants.insert(create.grant_key());
         assert_eq!(
             c.route(&create, json!({})),
             Route::Run(Some(AutoMark::Allowed))
         );
-        // Allow always for Python still goes to the check (on Limited). An exact command
-        // allowed for the chat, or on the allowlist, runs (Phase 49); others are checked.
+        // Allow always for Python doesn't stop the check of a risky script (on Limited). An
+        // exact command allowed for the chat, or on the allowlist, runs (Phase 49); of the
+        // others, those that could do harm are checked.
         let py = entry(ToolKind::Builtin(Builtin::RunPython), false);
         c.grants.insert(py.grant_key());
-        assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
+        assert_eq!(c.route(&py, json!({"code": RISKY})), Route::Check);
+        let harmless = Route::Run(Some(AutoMark::Unchecked));
+        assert_eq!(c.route(&py, json!({"code": "print(1)"})), harmless);
         let sh = entry(ToolKind::Builtin(Builtin::RunCommand), false);
-        c.grants.insert(format!("{}:ls", sh.grant_key()));
+        c.grants.insert(format!("{}:npm test", sh.grant_key()));
         assert_eq!(
-            c.route(&sh, json!({"command": "ls"})),
+            c.route(&sh, json!({"command": "npm test"})),
             Route::Run(Some(AutoMark::Allowed))
         );
-        assert_eq!(c.route(&sh, json!({"command": "pwd"})), Route::Check);
+        assert_eq!(c.route(&sh, json!({"command": "npm start"})), Route::Check);
+        assert_eq!(c.route(&sh, json!({"command": "pwd"})), harmless);
         c.settings.shell.allowlist = vec!["node --check".into()];
         assert_eq!(
             c.route(&sh, json!({"command": "node --check a.js"})),
@@ -1076,19 +1117,18 @@ mod tests {
     }
 
     #[test]
-    fn project_and_everywhere_grants_skip_the_check_and_a_chat_ask_restores_it() {
+    fn a_tool_set_to_ask_shows_its_card_whatever_the_project_allows() {
         use oxide_core::GrantState::{Allowed, Ask};
         let tmp = tempfile::tempdir().expect("tmp");
         let mut c = ctx(tmp.path());
         let create = mcp("create_issue", false);
         let allowed = Route::Run(Some(AutoMark::Allowed));
-        assert_eq!(c.route(&create, json!({})), Route::Check);
         // The whole connector, for the project.
         c.grants.set.project.insert("github/*".into(), Allowed);
         assert_eq!(c.route(&create, json!({})), allowed);
-        // An Ask for this chat beats it: checked as if nothing were set.
+        // An Ask for this chat beats it: its card, which Allow always can answer.
         c.grants.set.chat.insert("github/create_issue".into(), Ask);
-        assert_eq!(c.route(&create, json!({})), Route::Check);
+        assert_eq!(c.route(&create, json!({})), Route::Ask(None));
         c.grants.set.chat.clear();
         c.grants.set.project.clear();
         // A trusted connector (Plugins → Runs without asking; Phase 49).
@@ -1098,7 +1138,7 @@ mod tests {
         // Hard stops aren't changed by grants on any level.
         let py = entry(ToolKind::Builtin(Builtin::RunPython), false);
         c.grants.set.project.insert(py.grant_key(), Allowed);
-        assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
+        assert_eq!(c.route(&py, json!({"code": RISKY})), Route::Check);
         let skill = entry(ToolKind::Builtin(Builtin::SaveSkill), false);
         c.grants.set.project.insert(skill.grant_key(), Allowed);
         assert_eq!(c.route(&skill, json!({})), Route::Ask(None));
@@ -1107,7 +1147,7 @@ mod tests {
         c.grants.set.project.clear();
         c.grants.set.chat.insert("*".into(), Allowed);
         assert_eq!(c.route(&create, json!({})), allowed);
-        assert_eq!(c.route(&py, json!({"code": "print(1)"})), Route::Check);
+        assert_eq!(c.route(&py, json!({"code": RISKY})), Route::Check);
         assert_eq!(c.route(&skill, json!({})), Route::Ask(None));
         let video = entry(
             ToolKind::Builtin(Builtin::Generate(
@@ -1124,6 +1164,28 @@ mod tests {
         assert_eq!(
             c.route(&create, json!({})),
             Route::Ask(Some(REASON_LISTED.into()))
+        );
+    }
+
+    #[test]
+    fn a_connector_is_checked_only_for_code_that_could_do_harm() {
+        let tmp = tempfile::tempdir().expect("tmp");
+        let mut c = ctx(tmp.path());
+        let free = Route::Run(Some(AutoMark::Unchecked));
+        // Blender: looking, and building something.
+        let look = mcp("look", false);
+        assert_eq!(c.route(&look, json!({"shading": "solid"})), free);
+        let run = mcp("execute_blender_code", false);
+        let build = "import bpy\nbpy.ops.mesh.primitive_cube_add(size=1)";
+        assert_eq!(c.route(&run, json!({ "code": build })), free);
+        assert_eq!(c.route(&run, json!({ "code": RISKY })), Route::Check);
+        // A shell in a connector.
+        assert_eq!(c.route(&run, json!({"command": "ls"})), Route::Check);
+        // Allowed for the chat: the user decided.
+        c.grants.insert(run.grant_key());
+        assert_eq!(
+            c.route(&run, json!({ "code": RISKY })),
+            Route::Run(Some(AutoMark::Allowed))
         );
     }
 
@@ -1182,15 +1244,16 @@ mod tests {
             ),
             Route::Ask(Some(REASON_OUTSIDE.into()))
         );
-        // The sandbox: offline runs, online is checked.
+        // The sandbox runs, offline and online.
         let exec = entry(ToolKind::Builtin(Builtin::SandboxExec), false);
         assert_eq!(
             c.route(&exec, json!({"command": "make"})),
             Route::Run(Some(AutoMark::Sandboxed))
         );
         c.settings.sandbox.network = true;
-        assert_eq!(c.route(&exec, json!({"command": "make"})), Route::Check);
-        // The browser acting and the shell: checked.
+        let free = Route::Run(Some(AutoMark::Unchecked));
+        assert_eq!(c.route(&exec, json!({"command": "make"})), free);
+        // The browser acting runs; the shell is checked.
         assert_eq!(
             c.route(
                 &entry(
@@ -1201,7 +1264,7 @@ mod tests {
                 ),
                 json!({})
             ),
-            Route::Check
+            free
         );
         assert_eq!(
             c.route(

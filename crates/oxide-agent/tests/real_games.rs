@@ -159,6 +159,12 @@ camera = new THREE.PerspectiveCamera(50, 1.6, 0.1, 100);
 camera.position.set(0, 4, 14);
 camera.lookAt(0, 2, 0);
 const { scene: crate } = await new GLTFLoader().loadAsync("assets/models/crate.glb");
+// The new games' own helper: as tall as asked, feet at 0, whatever size the file has.
+const { loadFiles, character } = await import("./src/assets.js");
+await loadFiles(["assets/models/crate.glb"]);
+const { object: tall } = character("assets/models/crate.glb", 1.7);
+const around = new THREE.Box3().setFromObject(tall);
+window.tall = [around.min.y, around.max.y];
 const crates = new THREE.Group();
 crates.name = "crates";
 scene.add(crates);

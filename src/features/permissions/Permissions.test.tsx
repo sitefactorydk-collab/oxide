@@ -30,7 +30,7 @@ async function pickMode(current: "Manual" | "Auto", next: "Manual" | "Auto") {
       .map((i) => i.textContent),
   ).toEqual([
     expect.stringContaining("Oxide asks before tools that change things."),
-    expect.stringContaining("stops to ask when an action looks risky."),
+    expect.stringContaining("stops to ask when a command or script looks risky."),
   ]);
   fireEvent.click(within(menu).getByRole("menuitemradio", { name: new RegExp(`^${next}`) }));
   await screen.findByRole("button", { name: `Permission mode: ${next}` });

@@ -59,6 +59,9 @@ for o in list(coll.objects):            # only this asset's old objects
 - **Origin** at the bottom centre for things that stand on the ground (cursor to the base point,
   `origin_set(type='ORIGIN_CURSOR')`), then apply all transforms
   (`transform_apply(location=True, rotation=True, scale=True)`).
+- **Size:** decide the height in metres before you model, and check the printed box against it. If
+  you resize later (`obj.scale = …`), apply the scale again before you export: a scale left on the
+  object makes every measurement in the game confusing.
 - **Materials:** Principled BSDF with Base Color and Roughness, one material per surface type.
   Textures are embedded in the GLB. Poly Haven textures at 1k or 2k only (larger ones freeze Blender).
 - Print the triangle count and bounding box at the end of the script, and read them.
@@ -89,6 +92,12 @@ bpy.ops.export_scene.gltf(
 
 Don't turn on Draco compression unless the game already sets up a Draco decoder. Confirm the
 file exists and note its size with `list_dir`.
+
+In a game's chat Oxide answers the export with the size the game loads and a picture: left from
+the front, right from the side. **Look at it before you write code.** A character's face must be in
+the left half, and it must look to the right in the right half. If you see its back, it is the
+wrong way around: turn it 180° around Z in Blender, apply the rotation, export again, and look
+again. Use the size it gives; don't measure the parts again in the game.
 
 ## 6. Load it in the game
 
@@ -122,6 +131,11 @@ app.assets.loadFromUrl('assets/models/crate.glb', 'container', (err, asset) => {
   app.root.addChild(crate);
 });
 ```
+
+**The size of a character.** If the game has `character(name, height)` (in `src/assets.js`), use
+it: it makes the model exactly that tall with its feet at the object's position. Otherwise measure
+the whole loaded model once (`new THREE.Box3().setFromObject(gltf.scene)`) and scale by
+`height / size.y`. Scale in one place only: in Blender or in the code, not both.
 
 **Turning a character.** The model's front is +z, so in three.js the angle for a movement `dx, dz`
 is `holder.rotation.y = Math.atan2(dx, dz)`, and `holder.lookAt(target)` works too (for objects it

@@ -43,6 +43,9 @@ interface FakeGamesState {
   chats: Map<string, string[]>;
   linked: Array<[string, string]>;
   answers: Array<{ requestId: string; report: GamePreviewReport }>;
+  /** The pictures of models the window made, by request. */
+  looks: Array<[string, string | null]>;
+  turned: string[];
   scenes: GameScene[];
   /** Changes made in the Scene and Assets views. */
   changes: Array<{ path: string; change: SceneChange }>;
@@ -77,6 +80,8 @@ export function resetFakeGames(): void {
     restored: [],
     chats: new Map(),
     linked: [],
+    looks: [],
+    turned: [],
     answers: [],
     scenes: [],
     changes: [],
@@ -313,6 +318,15 @@ export function fakeGameCommands(
     answerGamePreview: (requestId, report) => {
       g.answers.push({ requestId, report });
       return ok(true);
+    },
+    answerGameModel: (requestId, picture) => {
+      g.looks.push([requestId, picture]);
+      return ok(true);
+    },
+    turnGameModel: (_id, path) => {
+      if (g.refuse) return fail("invalid", g.refuse);
+      g.turned.push(path);
+      return ok(null);
     },
     gameScenes: () => ok(g.scenes),
     changeGameScene: (_id, path, change) => {

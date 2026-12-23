@@ -359,7 +359,18 @@ pub struct GamePreviewRequest {
     pub wait_ms: u32,
 }
 
-/// Forwards games' file changes and preview requests to every window.
+/// Oxide wants a picture of a game's model from its front (`events.gameModelRequest`); the open
+/// game answers with `answer_game_model`.
+#[derive(Debug, Clone, Serialize, Deserialize, Type, Event)]
+#[serde(rename_all = "camelCase")]
+pub struct GameModelRequest {
+    pub request_id: String,
+    pub game_id: String,
+    pub path: String,
+    pub modified_at: oxide_core::Timestamp,
+}
+
+/// Forwards games' file changes, preview and model requests to every window.
 pub struct TauriGameSink {
     app: AppHandle,
 }
@@ -390,6 +401,18 @@ impl oxide_agent::games::chat::GameSink for TauriGameSink {
         };
         if let Err(e) = e.emit(&self.app) {
             tracing::warn!("couldn't ask the game: {e}");
+        }
+    }
+
+    fn model_request(&self, request_id: &str, game_id: &str, path: &str, modified_at: i64) {
+        let e = GameModelRequest {
+            request_id: request_id.to_owned(),
+            game_id: game_id.to_owned(),
+            path: path.to_owned(),
+            modified_at,
+        };
+        if let Err(e) = e.emit(&self.app) {
+            tracing::warn!("couldn't ask for a model's picture: {e}");
         }
     }
 }

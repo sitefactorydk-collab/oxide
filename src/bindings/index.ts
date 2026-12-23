@@ -2904,6 +2904,29 @@ async answerGamePreview(requestId: string, report: GamePreviewReport) : Promise<
 }
 },
 /**
+ * The open game's answer to `events.gameModelRequest`: a JPEG as a `data:` URL, or nothing
+ * when it couldn't be made. `false`: nobody waits for it.
+ */
+async answerGameModel(requestId: string, picture: string | null) : Promise<Result<boolean, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("answer_game_model", { requestId, picture }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Turns a model's front to its back, in its file. Makes a checkpoint.
+ */
+async turnGameModel(id: string, path: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("turn_game_model", { id, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The game's scene files, what is in them and what is wrong with them.
  */
 async gameScenes(id: string) : Promise<Result<GameScene[], CommandError>> {
@@ -3428,6 +3451,7 @@ computerChanged: ComputerChanged,
 conversationUpdated: ConversationUpdated,
 desktopRequest: DesktopRequest,
 gameFilesChanged: GameFilesChanged,
+gameModelRequest: GameModelRequest,
 gamePreviewRequest: GamePreviewRequest,
 mcpChanged: McpChanged,
 memoryChanged: MemoryChanged,
@@ -3449,6 +3473,7 @@ computerChanged: "computer-changed",
 conversationUpdated: "conversation-updated",
 desktopRequest: "desktop-request",
 gameFilesChanged: "game-files-changed",
+gameModelRequest: "game-model-request",
 gamePreviewRequest: "game-preview-request",
 mcpChanged: "mcp-changed",
 memoryChanged: "memory-changed",
@@ -3943,7 +3968,11 @@ export type AutoMark =
  * Shell commands or Python are on Full for the chat or its project (Phase 49), and it
  * stayed inside the shared folders.
  */
-"full"
+"full" | 
+/**
+ * Nothing in it needed the safety check: not a command or a script that could do harm.
+ */
+"unchecked"
 export type AutoMarkCount = { mark: string; count: number }
 /**
  * One axis of a model's pointing: it reports `true × scale + offset` (screenshot pixels).
@@ -5574,6 +5603,11 @@ name: string;
  */
 usedIn: string }
 /**
+ * Oxide wants a picture of a game's model from its front (`events.gameModelRequest`); the open
+ * game answers with `answer_game_model`.
+ */
+export type GameModelRequest = { requestId: string; gameId: string; path: string; modifiedAt: number }
+/**
  * The Play view's answer to `game_preview`.
  */
 export type GamePreviewReport = { 
@@ -6655,9 +6689,9 @@ export type PermissionMode =
  */
 "manual" | 
 /**
- * Oxide works on its own: reads, changes inside shared folders and what was allowed run
- * at once; a few things always ask; the rest goes to the safety check, which stops to
- * ask when an action looks risky. The default since Phase 49.
+ * Oxide works on its own. A few things always ask; commands and scripts that could do
+ * harm go to the safety check, which stops to ask when one looks risky; everything else
+ * runs at once. The default since Phase 49.
  */
 "auto"
 /**
@@ -8187,11 +8221,11 @@ export type ToolCheckStatus =
  */
 "allowed" | 
 /**
- * It only reads: it runs without asking anyway.
+ * It runs without asking anyway: it only reads, or Auto has nothing to check in it.
  */
 "runsFreely" | 
 /**
- * Auto sends it to the safety check.
+ * Auto's safety check looked at its last call: a script that could do harm.
  */
 "checked" | 
 /**
@@ -8199,7 +8233,7 @@ export type ToolCheckStatus =
  */
 "asks" | 
 /**
- * Auto always checks it, whatever is allowed (the shell, Python).
+ * Auto checks it when it could do harm, whatever is allowed (the shell, Python).
  */
 "alwaysChecked" | 
 /**

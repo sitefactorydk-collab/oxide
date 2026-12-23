@@ -463,7 +463,7 @@ function TaskForm({
             checked={approval === "auto"}
             onChange={() => setApproval("auto")}
             label="Auto"
-            hint="Runs on its own like a chat in Auto: the safety check pauses the run to ask (and Oxide notifies you) when an action looks risky."
+            hint="Runs on its own like a chat in Auto: the safety check pauses the run to ask (and Oxide notifies you) when a command or script looks risky."
           />
           <Radio
             name="approval"

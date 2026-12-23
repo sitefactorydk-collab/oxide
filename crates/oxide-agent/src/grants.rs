@@ -103,11 +103,11 @@ pub(crate) fn connector_of(entry: &ToolEntry) -> Option<&str> {
 }
 
 pub(crate) const HARD_PYTHON: &str = "Python runs as you on this computer, without a sandbox. \
-     How much it asks is its level in the chat's permissions: Limited checks (Auto) or asks \
-     (Manual) each script; Full runs scripts inside the shared folders without asking.";
+     How much it asks is its level in the chat's permissions: Limited checks risky \
+     scripts (Auto) or asks before each one (Manual); Full runs scripts inside the shared folders without asking.";
 pub(crate) const HARD_SHELL: &str = "Shell commands run as you on this computer. How much they \
-     ask is their level in the chat's permissions: Limited checks (Auto) or asks (Manual) each \
-     command except the allowlist and commands allowed for the chat; Full runs commands inside \
+     ask is their level in the chat's permissions: Limited checks risky ones (Auto) or \
+     asks before each one (Manual), except the allowlist and commands allowed for the chat; Full runs commands inside \
      the shared folders without asking.";
 pub(crate) const HARD_DELETE: &str = "Delete for good is on in this chat's folders, so deleting \
      always asks: those files don't go to the _to_delete folder.";
@@ -202,28 +202,16 @@ pub(crate) fn check_status(
     if reads {
         return ToolCheckStatus::RunsFreely;
     }
-    let opens_pages = entry.is_some_and(|e| match &e.kind {
-        ToolKind::Chrome { tool } => {
-            tool == oxide_core::chrome::CHROME_NAVIGATE
-                || tool == oxide_core::chrome::CHROME_TABS_CREATE
-        }
-        ToolKind::Browser { tool } => tool == "navigate",
-        _ => false,
-    });
-    match mode {
-        // Only Oxide's own pages open without a check; other addresses are still checked.
-        PermissionMode::Auto if opens_pages => ToolCheckStatus::Checked,
-        PermissionMode::Auto => match last_mark {
-            Some(AutoMark::ReadOnly | AutoMark::InFolder | AutoMark::Sandboxed) => {
-                ToolCheckStatus::RunsFreely
-            }
-            _ => match entry.map(|e| &e.kind) {
-                Some(ToolKind::Builtin(Builtin::Generate(_))) => ToolCheckStatus::Asks,
-                Some(ToolKind::Builtin(Builtin::File(_))) => ToolCheckStatus::RunsFreely,
-                _ => ToolCheckStatus::Checked,
-            },
-        },
-        PermissionMode::Manual => ToolCheckStatus::Asks,
+    let to_ask = grant_for(tool_key, server, &grants.set)
+        .is_some_and(|g| g.state == oxide_core::GrantState::Ask);
+    let generates =
+        entry.is_some_and(|e| matches!(e.kind, ToolKind::Builtin(Builtin::Generate(_))));
+    match (mode, last_mark) {
+        (PermissionMode::Manual, _) => ToolCheckStatus::Asks,
+        _ if generates || to_ask => ToolCheckStatus::Asks,
+        // A connector's script that could do harm (Blender's, for one).
+        (_, Some(AutoMark::Checked | AutoMark::Stopped)) => ToolCheckStatus::Checked,
+        _ => ToolCheckStatus::RunsFreely,
     }
 }
 
@@ -552,7 +540,25 @@ mod tests {
         let st = |key: &str, e: Option<&ToolEntry>, g: &Grants, m| {
             check_status(key, e, g, m, &s, false, None)
         };
-        assert_eq!(st("sppb/sppb_save", Some(&save), &none, auto), S::Checked);
+        assert_eq!(
+            st("sppb/sppb_save", Some(&save), &none, auto),
+            S::RunsFreely
+        );
+        let ask = grants(&[(GrantLevel::Chat, "sppb/sppb_save", GrantState::Ask)]);
+        assert_eq!(st("sppb/sppb_save", Some(&save), &ask, auto), S::Asks);
+        // Its last call carried a script that could do harm.
+        assert_eq!(
+            check_status(
+                "sppb/sppb_save",
+                Some(&save),
+                &none,
+                auto,
+                &s,
+                false,
+                Some(AutoMark::Checked)
+            ),
+            S::Checked
+        );
         assert_eq!(
             st("sppb/sppb_save", Some(&save), &none, PermissionMode::Manual),
             S::Asks

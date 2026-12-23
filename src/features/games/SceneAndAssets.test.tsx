@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it, vi } from "vitest";
 import type { SceneNode, SceneObject } from "@/gameframe/protocol";
-import { fakeState, gameFilesChanged } from "@/test/fakeBackend";
+import { fakeState, gameFilesChanged, gameModelRequest } from "@/test/fakeBackend";
 import { fakeAsset, fakeEntity, fakeGame, fakeGames } from "@/test/fakeGames";
 import { renderApp } from "@/test/renderApp";
 
@@ -410,5 +410,54 @@ describe("the models of a game", () => {
     fakeGames().blender = { state: "ready", server: "3d", problem: null };
     fireEvent.click(within(status).getByRole("button", { name: action }));
     expect(await p.findByText("Blender is ready.")).toBeInTheDocument();
+  });
+});
+
+describe("the AI's look at a model", () => {
+  const ask = (requestId: string, gameId = "game-1") =>
+    act(async () => {
+      const path = "assets/hero.glb";
+      await gameModelRequest.emit({ requestId, gameId, path, modifiedAt: 7 });
+    });
+
+  it("makes a picture out of sight and answers one request after the other", async () => {
+    open();
+    await screen.findByTitle("Emberfall");
+    await ask("r0", "another");
+    expect(screen.queryByTitle("Model picture")).not.toBeInTheDocument();
+    await ask("r1");
+    await ask("r2");
+    const picture = "data:image/jpeg;base64,AAAA";
+    for (const [request, data] of [
+      ["r1", picture],
+      ["r2", null],
+    ] as const) {
+      const v = await speaker("Model picture", "oxide-viewer");
+      v.answers((m) => (m.type === "look" ? { type: "looked", data } : null));
+      await v.say({ type: "hello" });
+      await waitFor(() => expect(fakeGames().looks.at(-1)).toEqual([request, data]));
+      const asked = v.sent.find((m) => m.type === "look");
+      expect(asked?.url).toMatch(/\/assets\/hero\.glb\?v=7$/);
+    }
+    await waitFor(() => expect(screen.queryByTitle("Model picture")).not.toBeInTheDocument());
+  });
+
+  it("turns a model around from the Assets view", async () => {
+    open(() => {
+      fakeGames().assets = {
+        assets: [fakeAsset("assets/hero.glb")],
+        missing: [],
+        more: false,
+      };
+    });
+    await screen.findByTitle("Emberfall");
+    tab("Assets");
+    const button = await screen.findByRole("button", { name: "Turn around" });
+    fireEvent.click(button);
+    await waitFor(() => expect(fakeGames().turned).toEqual(["assets/hero.glb"]));
+    fakeGames().refuse = "There is nothing in this model to turn.";
+    await waitFor(() => expect(button).toBeEnabled());
+    fireEvent.click(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent("nothing in this model to turn");
   });
 });
