@@ -28,7 +28,7 @@ jobs:
             args: ""
             uv: ""
           - name: macOS universal
-            os: macos-latest
+            os: macos-26-intel
             args: --target universal-apple-darwin
             uv: --target aarch64-apple-darwin --target x86_64-apple-darwin --target universal-apple-darwin
           - name: Linux x64
