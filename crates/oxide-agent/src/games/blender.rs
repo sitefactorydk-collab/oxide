@@ -13,7 +13,7 @@ use serde_json::{Value, json};
 use crate::tools::McpTools;
 
 /// The tool that runs a script in Blender: no other connector has it.
-const RUN_CODE: &str = "execute_blender_code";
+pub(crate) const RUN_CODE: &str = "execute_blender_code";
 const LOOK: &str = "get_scene_info";
 /// How long Blender may take to answer.
 const PATIENCE: Duration = Duration::from_secs(6);

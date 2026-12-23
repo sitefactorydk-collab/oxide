@@ -357,6 +357,8 @@ pub struct GamePreviewRequest {
     pub game_id: String,
     /// How long to let the game run before the picture.
     pub wait_ms: u32,
+    /// Something in the game to look at from close by: an entity's id or an object's name.
+    pub look_at: Option<String>,
 }
 
 /// Oxide wants a picture of a game's model from its front (`events.gameModelRequest`); the open
@@ -393,11 +395,18 @@ impl oxide_agent::games::chat::GameSink for TauriGameSink {
         }
     }
 
-    fn preview_request(&self, request_id: &str, game_id: &str, wait_ms: u32) {
+    fn preview_request(
+        &self,
+        request_id: &str,
+        game_id: &str,
+        wait_ms: u32,
+        look_at: Option<&str>,
+    ) {
         let e = GamePreviewRequest {
             request_id: request_id.to_owned(),
             game_id: game_id.to_owned(),
             wait_ms,
+            look_at: look_at.map(str::to_owned),
         };
         if let Err(e) = e.emit(&self.app) {
             tracing::warn!("couldn't ask the game: {e}");

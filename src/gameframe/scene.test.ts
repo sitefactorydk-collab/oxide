@@ -9,6 +9,7 @@ import {
   SceneWatch,
   sceneTree,
   thingOf,
+  walkNotes,
   worldBox,
   type Camera,
   type Obj,
@@ -342,4 +343,27 @@ it("checks what the asset viewer says", () => {
   expect(isViewerToHost(thumb)).toBe(true);
   expect(isViewerToHost({ ...thumb, data: "data:text/html,<script>" })).toBe(false);
   expect(isViewerToHost({ ...thumb, nonce: undefined })).toBe(false);
+});
+
+it("says when a thing walks on over nothing, and when it is in the ground", () => {
+  const on = obj("platform-1");
+  const step = (x: number, low: number, gap: number | null) => ({
+    middle: [x, low + 0.2, 0] as [number, number, number],
+    low,
+    height: 0.4,
+    ground: gap === null ? null : { gap, on },
+  });
+  const say = (...steps: Array<ReturnType<typeof step>>) =>
+    walkNotes("hedgehog", steps, (o) => String(o.name));
+  // To and fro on its platform, and a jump over a gap: nothing to say.
+  expect(say(step(10, 1.5, 0), step(12, 1.5, 0.02))).toEqual([]);
+  expect(say(step(10, 1.5, 0), step(12, 2.6, null), step(14, 1.5, 0))).toEqual([]);
+  // A bird was never on the ground.
+  expect(say(step(10, 5, 3), step(12, 5, null))).toEqual([]);
+  const [over] = say(step(12, 1.5, 0), step(12.8, 1.5, null), step(13.5, 1.5, 4));
+  expect(over).toContain("hedgehog goes over the edge of platform-1");
+  expect(over).toContain("at x 12.8 to 13.5, z 0");
+  expect(say(step(10, 1.3, -0.2), step(11, 1.3, -0.2))).toEqual([
+    "hedgehog is 0.2 m deep in platform-1 instead of standing on it.",
+  ]);
 });

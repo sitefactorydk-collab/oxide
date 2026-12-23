@@ -178,6 +178,39 @@ with sync_playwright() as p:
     page.wait_for_timeout(1300)
     assert select(gone) is None
 
+    # ----- What the AI hears about how things move, and one thing from close by -----
+    game = play("test-walkers.html")
+
+    def study(look, ms):
+        more = {"look": look, "ms": ms, "maxSide": 600}
+        return page.evaluate("(m) => ask('study', m, 'studied')", more)
+
+    seen = study("over", 300)
+    said_ = " ".join(seen["notes"])
+    assert "“over” is 0.4 × 0.4 × 0.4 m" in said_ and "It moved from" in said_, said_
+    assert "over goes over the edge of platform" in said_, said_
+    assert "deep is 0.2 m deep in platform" in said_ and "good goes" not in said_, said_
+    # It fills a good part of the close-up, from a camera 17 m away; the game's view is back.
+    red = page.evaluate(
+        """async (url) => {
+          const i = new Image(); i.src = url; await i.decode();
+          const c = document.createElement("canvas"); c.width = i.width; c.height = i.height;
+          const g = c.getContext("2d"); g.drawImage(i, 0, 0);
+          const d = g.getImageData(0, 0, c.width, c.height).data;
+          let n = 0;
+          for (let k = 0; k < d.length; k += 4) if (d[k] > 120 && d[k + 1] < 90) n++;
+          return n / (c.width * c.height);
+        }""",
+        seen["data"],
+    )
+    assert red > 0.05, red
+    seen = study("nobody", 100)
+    assert seen["data"] is None and "nothing is drawn for it" in seen["notes"][0], seen
+    seen = study("elsewhere", 100)
+    assert "Nothing in the running game is called" in seen["notes"][0], seen
+    assert "over" in seen["notes"][0], seen
+    assert study(None, 100)["data"] is None
+
     # ----- No three.js -----
     play("test-plain.html")
     answer = tree()

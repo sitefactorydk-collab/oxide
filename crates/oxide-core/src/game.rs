@@ -273,6 +273,11 @@ pub struct GamePreviewReport {
     pub picture: Option<String>,
     /// Why there is no picture, or no answer at all.
     pub note: Option<String>,
+    /// What Oxide's bridge saw while the game ran: things that go over an edge, and what the
+    /// AI asked to look at.
+    pub seen: Vec<String>,
+    /// That thing from close by, as `picture`.
+    pub close_up: Option<String>,
 }
 
 #[cfg(test)]

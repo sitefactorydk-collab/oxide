@@ -207,14 +207,37 @@ describe("the game follows its files", () => {
     const panel = old.closest("[role=tabpanel]") as HTMLElement;
     expect(panel).toHaveClass("invisible");
     await act(async () => {
-      await gamePreviewRequest.emit({ requestId: "r0", gameId: "another", waitMs: 0 });
-      await gamePreviewRequest.emit({ requestId: "r1", gameId: "game-1", waitMs: 50 });
+      await gamePreviewRequest.emit({
+        requestId: "r0",
+        gameId: "another",
+        waitMs: 0,
+        lookAt: null,
+      });
+      await gamePreviewRequest.emit({
+        requestId: "r1",
+        gameId: "game-1",
+        waitMs: 50,
+        lookAt: "troll",
+      });
     });
     await waitFor(() => expect(frame()).not.toBe(old));
     expect(panel).not.toHaveClass("invisible");
     const b = await bridge();
     await b.log({ level: "log", text: "ready" }, { level: "error", text: "no sound" });
+    // An error before the first drawing ends the wait for it: the game still gets its look.
+    await act(() => new Promise((r) => setTimeout(r, 300)));
     await b.say({ type: "drawn", nonce: b.nonce });
+    const watched = await waitFor(
+      () => {
+        const m = b.sent().find((x) => x.type === "study");
+        expect(m).toMatchObject({ look: "troll", ms: 50 });
+        return m as { id: number };
+      },
+      { timeout: 10_000 },
+    );
+    const near = "data:image/jpeg;base64,BBBB";
+    const notes = ["troll stands on bridge"];
+    await b.say({ type: "studied", nonce: b.nonce, id: watched.id, notes, data: near });
     // Real timers run before this (the wait for a drawing, `waitMs`), slowly on a busy machine.
     const asked = await waitFor(
       () => {
@@ -238,6 +261,8 @@ describe("the game follows its files", () => {
         ],
         picture: data,
         note: null,
+        seen: notes,
+        closeUp: near,
       },
     });
     await waitFor(() => expect(panel).toHaveClass("invisible"));

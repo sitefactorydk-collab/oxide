@@ -11065,7 +11065,7 @@ class Agent:
         fn files_changed(&self, _: &str, _: &str, ended: bool) {
             lock(&self.0).push(ended);
         }
-        fn preview_request(&self, _: &str, _: &str, _: u32) {}
+        fn preview_request(&self, _: &str, _: &str, _: u32, _: Option<&str>) {}
         fn model_request(&self, _: &str, _: &str, _: &str, _: i64) {}
     }
 

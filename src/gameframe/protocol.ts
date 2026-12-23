@@ -115,12 +115,32 @@ export type GameToHost =
       id: number;
       /** `null`: it is gone, or nothing was picked. */
       object: SceneObject | null;
+    }
+  | {
+      source: "oxide-game";
+      type: "studied";
+      nonce: string;
+      id: number;
+      /** Sentences for the AI. */
+      notes: string[];
+      /** The close-up as a JPEG `data:` URL. */
+      data: string | null;
     };
 
 export type HostToGame =
   | { source: "oxide-host"; type: "connect"; nonce: string }
   | { source: "oxide-host"; type: "capture"; nonce: string; id: number; maxSide: number }
   | { source: "oxide-host"; type: "scene"; nonce: string; id: number }
+  /** Watches the game for `ms`, for the AI: what moves wrongly, and one thing from close by. */
+  | {
+      source: "oxide-host";
+      type: "study";
+      nonce: string;
+      id: number;
+      look: string | null;
+      ms: number;
+      maxSide: number;
+    }
   /** Boxes an object in the game and answers with what is known about it. */
   | { source: "oxide-host"; type: "select"; nonce: string; id: number; object: number | null }
   /** While on, a click selects and the game doesn't get it. */
@@ -210,6 +230,9 @@ function isEntry(e: unknown): e is GameLogEntry {
   );
 }
 
+const isJpeg = (v: unknown) =>
+  typeof v === "string" && v.length <= MAX_PICTURE && v.startsWith("data:image/jpeg;base64,");
+
 /** Whether `data` is a well-formed message from a game's bridge. */
 export function isGameToHost(data: unknown): data is GameToHost {
   if (typeof data !== "object" || data === null) return false;
@@ -231,10 +254,7 @@ export function isGameToHost(data: unknown): data is GameToHost {
       return (
         typeof m.id === "number" &&
         (m.problem === undefined || typeof m.problem === "string") &&
-        (m.data === null ||
-          (typeof m.data === "string" &&
-            m.data.length <= MAX_PICTURE &&
-            m.data.startsWith("data:image/jpeg;base64,")))
+        (m.data === null || isJpeg(m.data))
       );
     case "scene":
       return (
@@ -243,6 +263,14 @@ export function isGameToHost(data: unknown): data is GameToHost {
         m.nodes.length <= MAX_NODES &&
         m.nodes.every(isNode) &&
         orNone(m.problem, isName)
+      );
+    case "studied":
+      return (
+        typeof m.id === "number" &&
+        Array.isArray(m.notes) &&
+        m.notes.length <= 20 &&
+        m.notes.every((n) => typeof n === "string" && n.length <= 1000) &&
+        (m.data === null || isJpeg(m.data))
       );
     case "object":
       return typeof m.id === "number" && (m.object === null || isObject(m.object));

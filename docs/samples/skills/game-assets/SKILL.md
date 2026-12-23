@@ -175,7 +175,12 @@ const size = box.halfExtents.clone().mulScalar(2); // world size, with the entit
 
 ## 8. Prove it in the game
 
-Call `open_preview` and open the page in Chrome. Read `chrome__get_console` first: a failed load
+First look at it from close by: `game_preview` with `look_at` set to its id in the scene file (or
+its name). You get a close-up, its size, where it is and what it stands on, and you hear when
+something goes over an edge or is stuck in the ground. Don't look for a small model in
+screenshots of the whole game.
+
+Then call `open_preview` and open the page in Chrome. Read `chrome__get_console` first: a failed load
 is usually a 404 (wrong path) or a missing import-map entry. Take a screenshot and find the asset
 in it. Then test the collider with `chrome__play`. The playtest skill has the rules for honest
 test runs; for assets these three matter most:

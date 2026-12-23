@@ -241,6 +241,37 @@ scene = first;
 window.swap = () => (scene = scene === first ? second : first);
 "#;
 
+/// Walkers on a platform 4 m long: one that turns in time, one that doesn't, one in the ground;
+/// a place without a model, and a camera that moves nothing.
+const WALKERS: &str = r##"
+scene = new THREE.Scene();
+scene.background = new THREE.Color("#204060");
+scene.add(new THREE.HemisphereLight(0xffffff, 0xffffff, 3));
+camera = new THREE.PerspectiveCamera(45, 1.6, 0.1, 100);
+camera.position.set(0, 2, 17);
+const add = (id, size, x, y, color) => {
+  const mesh = new THREE.Mesh(new THREE.BoxGeometry(...size), new THREE.MeshStandardMaterial({ color }));
+  mesh.position.set(x, y, 0);
+  mesh.userData.entity = { scene: "scenes/level.json", id };
+  mesh.name = id;
+  scene.add(mesh);
+  return mesh;
+};
+add("platform", [4, 1, 3], 0, -0.5, "#446633");
+const mark = new THREE.Group();
+mark.userData.entity = { scene: "scenes/level.json", id: "nobody" };
+scene.add(mark);
+const good = add("good", [0.4, 0.4, 0.4], 0, 0.2, "#999999");
+const over = add("over", [0.4, 0.4, 0.4], 0, 0.2, "#ff2010");
+const deep = add("deep", [0.4, 0.4, 0.4], 0, 0, "#999999");
+setInterval(() => {
+  const t = performance.now() / 300;
+  good.position.x = Math.sin(t) * 1.5;
+  deep.position.x = Math.cos(t) * 1.5;
+  over.position.x = Math.sin(t) * 3.5;
+}, 16);
+"##;
+
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "needs Chrome and Python Playwright"]
 async fn the_scene_view_and_the_asset_viewer_see_a_running_game() {
@@ -265,6 +296,7 @@ async fn the_scene_view_and_the_asset_viewer_see_a_running_game() {
     };
     write("test-models.html", test_page(MODELS).as_bytes());
     write("test-many.html", test_page(MANY).as_bytes());
+    write("test-walkers.html", test_page(WALKERS).as_bytes());
     write(
         "test-plain.html",
         b"<canvas></canvas><script>window.ready = true</script>",

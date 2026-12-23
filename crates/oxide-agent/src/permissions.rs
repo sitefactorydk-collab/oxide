@@ -8,7 +8,7 @@
 //!    folders, and what the user allowed (for the chat or its project; Phase 35).
 //! 3. **The safety check** for commands and scripts that could do harm, and nothing else (the
 //!    user's rule since 2026-12-23): the shell and Python, and code or a command handed to a
-//!    connector. What [`crate::full_access`] finds harmless runs without it. On Full, what
+//!    connector, but not Blender's scripts. What [`crate::full_access`] finds harmless runs without it. On Full, what
 //!    stays inside the shared folders does too; on Limited, commands on the allowlist or
 //!    allowed for the chat.
 //! 4. **Runs:** everything else, also connector tools that change things, and the browser
@@ -241,8 +241,11 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
 
     // 4. Commands and scripts that could do harm are checked. The rest runs, unless the user
     // set this tool to Ask.
+    // Blender's scripts never are (the user's rule): the connector has a safe mode of its own
+    // that refuses files, programs and the network.
     let runs_code = runs_code
         || (matches!(entry.kind, ToolKind::Mcp { .. })
+            && entry.tool() != crate::games::blender::RUN_CODE
             && crate::full_access::connector_code(input, ctx.folders) == Some(true));
     if runs_code {
         return Route::Check;
@@ -1177,6 +1180,10 @@ mod tests {
         assert_eq!(c.route(&look, json!({"shading": "solid"})), free);
         let run = mcp("execute_blender_code", false);
         let build = "import bpy\nbpy.ops.mesh.primitive_cube_add(size=1)";
+        assert_eq!(c.route(&run, json!({ "code": build })), free);
+        assert_eq!(c.route(&run, json!({ "code": RISKY })), free);
+        // Any other connector's script.
+        let run = mcp("run_script", false);
         assert_eq!(c.route(&run, json!({ "code": build })), free);
         assert_eq!(c.route(&run, json!({ "code": RISKY })), Route::Check);
         // A shell in a connector.

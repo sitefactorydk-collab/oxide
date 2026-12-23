@@ -39,6 +39,12 @@ export interface GameEvents {
 export interface GameLink {
   /** A picture of its canvas, or why there is none. */
   capture: (maxSide: number) => Promise<{ data: string | null; why?: string }>;
+  /** Watches it for `ms`: what moves wrongly, and `look` from close by (`null`: no answer). */
+  study: (
+    look: string | null,
+    ms: number,
+    maxSide: number,
+  ) => Promise<{ notes: string[]; data: string | null } | null>;
   /** What is in its scene (`null`: it didn't answer). */
   scene: () => Promise<{ nodes: SceneNode[]; problem?: string } | null>;
   /** Boxes an object in the game and tells about it (`null`: it isn't there). */
@@ -103,7 +109,7 @@ export function GameFrame({
       send({ source: "oxide-host", type: "capture", nonce, id: card, maxSide: PICTURE_SIDE });
     };
 
-    const ask = (what: (id: number, nonce: string) => HostToGame) =>
+    const ask = (what: (id: number, nonce: string) => HostToGame, patience = ANSWER_MS) =>
       new Promise<GameToHost | null>((resolve) => {
         if (!nonce) return resolve(null);
         asked += 1;
@@ -113,7 +119,7 @@ export function GameFrame({
           window.clearTimeout(late);
           resolve(m);
         };
-        const late = window.setTimeout(() => done(null), ANSWER_MS);
+        const late = window.setTimeout(() => done(null), patience);
         wanted.set(id, done);
         send(what(id, nonce));
       });
@@ -130,6 +136,22 @@ export function GameFrame({
         return m?.type === "picture"
           ? { data: m.data, why: m.problem }
           : { data: null, why: "The game didn't answer when asked for a picture." };
+      },
+      study: async (look, ms, maxSide) => {
+        const m = await ask(
+          (id, n) => ({
+            source: "oxide-host",
+            type: "study",
+            nonce: n,
+            id,
+            look,
+            ms,
+            maxSide,
+          }),
+          // The bridge watches a patrol longer, and may wait for the close-up.
+          ms + ANSWER_MS * 2,
+        );
+        return m?.type === "studied" ? { notes: m.notes, data: m.data } : null;
       },
       scene: async () => {
         const m = await ask((id, n) => ({ source: "oxide-host", type: "scene", nonce: n, id }));
@@ -189,6 +211,7 @@ export function GameFrame({
           else if (m.data) handlers.current.onPicture(m.data);
           break;
         case "scene":
+        case "studied":
           wanted.get(m.id)?.(m);
           break;
         case "object":

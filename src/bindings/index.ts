@@ -5630,7 +5630,16 @@ picture: string | null;
 /**
  * Why there is no picture, or no answer at all.
  */
-note: string | null }
+note: string | null; 
+/**
+ * What Oxide's bridge saw while the game ran: things that go over an edge, and what the
+ * AI asked to look at.
+ */
+seen: string[]; 
+/**
+ * That thing from close by, as `picture`.
+ */
+closeUp: string | null }
 /**
  * A model asks for `game_preview` (`events.gamePreviewRequest`); the open game answers with
  * `answer_game_preview`.
@@ -5639,7 +5648,11 @@ export type GamePreviewRequest = { requestId: string; gameId: string;
 /**
  * How long to let the game run before the picture.
  */
-waitMs: number }
+waitMs: number; 
+/**
+ * Something in the game to look at from close by: an entity's id or an object's name.
+ */
+lookAt: string | null }
 /**
  * Why a game can't be played now.
  */

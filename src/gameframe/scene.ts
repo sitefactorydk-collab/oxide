@@ -73,6 +73,24 @@ export interface Camera extends Obj {
   isOrthographicCamera?: boolean;
 }
 
+/** A copy of the game's camera, as far as a close-up sets it. */
+interface OwnCamera extends Camera {
+  position: XYZ & { set: (x: number, y: number, z: number) => void };
+  matrixAutoUpdate: boolean;
+  view?: unknown;
+  fov?: number;
+  aspect?: number;
+  zoom: number;
+  near: number;
+  far: number;
+  left?: number;
+  right?: number;
+  top?: number;
+  bottom?: number;
+  lookAt: (x: number, y: number, z: number) => void;
+  updateProjectionMatrix: () => void;
+}
+
 interface Renderer {
   render: (scene: Obj, camera: Camera, ...rest: unknown[]) => unknown;
   domElement?: Element;
@@ -662,17 +680,26 @@ function hitsTriangle(from: Vec, to: Vec, a: Vec, b: Vec, c: Vec, side: number):
 /** The nearest mesh under a point of the picture (-1 to 1, y up). */
 export function meshAt(scene: Obj, camera: Camera, x: number, y: number): Obj | null {
   const ray = rayAt(camera, x, y);
-  if (!ray) return null;
+  return ray && (cast(scene, ray, camera.layers?.mask ?? 1)?.mesh ?? null);
+}
+
+/** The nearest mesh a ray meets, and how far away. `skip`: left out with everything in it. */
+function cast(
+  scene: Obj,
+  ray: { from: Vec; to: Vec; behind: boolean },
+  layers: number,
+  skip?: (o: Obj) => boolean,
+): { mesh: Obj; away: number } | null {
   let best: Obj | null = null;
   let nearest = Infinity;
   const open = [scene];
   while (open.length > 0) {
     const o = open.pop() as Obj;
-    if (o.visible === false) continue;
+    if (o.visible === false || skip?.(o)) continue;
     open.push(...kids(o));
     const g = o.geometry;
     if (!o.isMesh || !g?.attributes?.position) continue;
-    if (((o.layers?.mask ?? 1) & (camera.layers?.mask ?? 1)) === 0) continue;
+    if (((o.layers?.mask ?? 1) & layers) === 0) continue;
     const looks = materialsOf(o).filter(
       (m) => m.visible !== false && !(m.transparent && (m.opacity ?? 1) <= 0.01),
     );
@@ -686,6 +713,7 @@ export function meshAt(scene: Obj, camera: Camera, x: number, y: number): Obj | 
     for (const place of placesOf(o)) {
       const back = invert(place);
       if (!back) continue;
+      // Not made a length of 1 again, so a distance counts in the world.
       const from = apply(back, ray.from);
       const to = turn(back, ray.to);
       // A pose is boxed from some of its vertices only.
@@ -699,7 +727,99 @@ export function meshAt(scene: Obj, camera: Camera, x: number, y: number): Obj | 
       }
     }
   }
-  return best;
+  return best && { mesh: best, away: nearest };
+}
+
+// ----- What stands where, for the AI -----
+
+/** Closer than this to the ground counts as standing on it. */
+const STANDS = 0.15;
+/** Higher than this above the ground, or with none, counts as in the air. */
+const IN_AIR = 0.3;
+/** Something that moves is watched at least so long: a patrol goes to and fro. */
+const PATROL_MS = 4500;
+const MAX_THINGS = 300;
+const MAX_NOTES = 12;
+
+const metre = (n: number) => String(Math.round(finite(n) * 100) / 100 + 0);
+const middle = (b: Box): Vec => [
+  (b.low[0] + b.high[0]) / 2,
+  (b.low[1] + b.high[1]) / 2,
+  (b.low[2] + b.high[2]) / 2,
+];
+
+/** The things drawn for the entities of a scene file, by id: the largest one of each. */
+export function entityThings(roots: Obj[]): Map<string, { o: Obj; box: Box }> {
+  const out = new Map<string, { o: Obj; box: Box }>();
+  const large = (b: Box) => Math.hypot(...[0, 1, 2].map((i) => at(b.high, i) - at(b.low, i)));
+  const open = roots.filter((r) => r.visible !== false);
+  while (open.length > 0) {
+    const o = open.pop() as Obj;
+    if (o.visible === false) continue;
+    const entity = entityOf(o);
+    if (!entity) {
+      open.push(...kids(o));
+      continue;
+    }
+    const known = out.get(entity.id);
+    if (!known && out.size >= MAX_THINGS) continue;
+    const box = worldBox(o);
+    if (box && (!known || large(box) > large(known.box))) out.set(entity.id, { o, box });
+  }
+  return out;
+}
+
+interface Ground {
+  /** From its lowest point down to the ground; below 0 it is that deep in it. */
+  gap: number;
+  on: Obj;
+}
+
+/** What is straight under a thing's middle, from its top down (`null`: nothing). */
+export function groundUnder(scene: Obj, o: Obj, box: Box): Ground | null {
+  const [x, , z] = middle(box);
+  const id = entityOf(o)?.id;
+  const own = (p: Obj) => p === o || (id !== undefined && entityOf(p)?.id === id);
+  const ray = { from: [x, box.high[1], z] as Vec, to: [0, -1, 0] as Vec, behind: false };
+  const hit = cast(scene, ray, 0xffffffff, own);
+  return hit && { gap: box.low[1] - (box.high[1] - hit.away), on: hit.mesh };
+}
+
+interface Step {
+  middle: Vec;
+  low: number;
+  height: number;
+  /** `undefined`: not looked at then. */
+  ground: Ground | null | undefined;
+}
+
+/** What is wrong with how a thing moved: over an edge, or in the ground. */
+export function walkNotes(id: string, steps: Step[], nameOfGround: (o: Obj) => string): string[] {
+  const looked = steps.filter((s) => s.ground !== undefined);
+  const held = looked.filter((s) => s.ground && s.ground.gap <= STANDS);
+  const last = held[held.length - 1];
+  if (!last?.ground) return [];
+  const on = nameOfGround(last.ground.on);
+  const out: string[] = [];
+  // Still as high as where it stood: it didn't jump or fall, it goes on over nothing.
+  const lost = looked.filter(
+    (s) => (!s.ground || s.ground.gap > IN_AIR) && held.some((h) => Math.abs(h.low - s.low) < 0.05),
+  );
+  if (lost.length > 0) {
+    const span = (axis: 0 | 2) => {
+      const all = lost.map((s) => s.middle[axis]);
+      const [a, b] = [metre(Math.min(...all)), metre(Math.max(...all))];
+      return a === b ? a : `${a} to ${b}`;
+    };
+    out.push(
+      `${id} goes over the edge of ${on} and on through the air: with its middle at x ${span(0)}, z ${span(2)} nothing is under it. Its path is longer than what it stands on.`,
+    );
+  }
+  const deep = held.every((h) => h.ground && h.ground.gap < -Math.max(0.05, h.height * 0.1));
+  if (deep) {
+    out.push(`${id} is ${metre(-last.ground.gap)} m deep in ${on} instead of standing on it.`);
+  }
+  return out;
 }
 
 const stays = (o: Obj) =>
@@ -780,6 +900,39 @@ export function outline(box: Box, camera: Camera, view: DOMRect): string {
   return d;
 }
 
+/** A copy of the game's camera that looks the same way, but from close to a box. */
+function closeCamera(camera: Camera, box: Box): Camera | null {
+  const { clone } = camera as Camera & { clone?: (deep: boolean) => OwnCamera };
+  const own = clone?.call(camera, false);
+  if (!own) return null;
+  const m = camera.matrixWorld.elements;
+  // A camera looks along its -z.
+  const back: Vec = [at(m, 8), at(m, 9), at(m, 10)];
+  const long = Math.hypot(...back) || 1;
+  const size = [0, 1, 2].map((i) => at(box.high, i) - at(box.low, i));
+  const around = Math.max(Math.hypot(...size) / 2, 0.02) * 1.6;
+  let away = around * 4;
+  own.view = null;
+  if (camera.isOrthographicCamera) {
+    const wide = Math.abs((own.right ?? 1) - (own.left ?? -1));
+    const high = Math.abs((own.top ?? 1) - (own.bottom ?? -1));
+    own.zoom = Math.min(wide, high) / (2 * around);
+  } else {
+    own.zoom = 1;
+    const half = Math.tan((((own.fov ?? 50) / 2) * Math.PI) / 180) * Math.min(1, own.aspect ?? 1);
+    away = around / Math.sin(Math.atan(half));
+  }
+  own.near = away / 100;
+  own.far = away * 100;
+  own.matrixAutoUpdate = true;
+  const [x, y, z] = middle(box);
+  const from = (i: 0 | 1 | 2) => (back[i] / long) * away;
+  own.position.set(x + from(0), y + from(1), z + from(2));
+  own.lookAt(x, y, z);
+  own.updateProjectionMatrix();
+  return own;
+}
+
 export class SceneWatch {
   private readonly drawn = new Map<Obj, Drawn>();
   private announced: Array<WeakRef<Obj>> = [];
@@ -789,6 +942,8 @@ export class SceneWatch {
   /** The selected object's box, and when it was worked out. */
   private box: { box: Box | null; at: number; cost: number } | null = null;
   private readonly now = performance.now.bind(performance);
+  /** A close-up to make at the next drawing. */
+  private close: { target: Obj; done: (canvas: HTMLCanvasElement) => void } | null = null;
 
   constructor(readonly files: ModelFiles) {
     const w = window as unknown as { __THREE_DEVTOOLS__?: EventTarget };
@@ -810,7 +965,10 @@ export class SceneWatch {
     r.render = (scene, camera, ...rest) => {
       const out = original.call(r, scene, camera, ...rest);
       try {
-        if (scene?.isScene && camera?.projectionMatrix) this.draws(r, scene, camera);
+        if (scene?.isScene && camera?.projectionMatrix) {
+          this.draws(r, scene, camera);
+          this.shoot(r, scene, camera, (own) => original.call(r, scene, own, ...rest));
+        }
       } catch {
         // The game goes on without the Scene view.
       }
@@ -881,6 +1039,183 @@ export class SceneWatch {
       return null;
     }
     return describe(o, this.files);
+  }
+
+  /** Draws once more from close by, takes the picture, and draws the game's own view again. */
+  private shoot(r: Renderer, scene: Obj, camera: Camera, draw: (camera: Camera) => unknown) {
+    const { target, done } = this.close ?? {};
+    if (!target || !done || rootOf(target) !== scene || r.getRenderTarget?.()) return;
+    if (!(r.domElement instanceof HTMLCanvasElement)) return;
+    this.close = null;
+    const box = worldBox(target);
+    const own = box && closeCamera(camera, box);
+    if (!own) return;
+    try {
+      draw(own);
+      done(r.domElement);
+    } finally {
+      draw(camera);
+    }
+  }
+
+  /** What an AI means by a name: an entity's id, an object's name or a model file's. */
+  private named(name: string): { o: Obj; box: Box | null } | null {
+    const roots = this.scenes();
+    const things = entityThings(roots);
+    const wanted = name.trim().toLowerCase();
+    for (const [id, t] of things) if (id.toLowerCase() === wanted) return t;
+    const fits: Array<(o: Obj) => boolean> = [
+      (o) => entityOf(o)?.id.toLowerCase() === wanted,
+      (o) => String(o.name ?? "").toLowerCase() === wanted,
+      (o) => {
+        const file = typeof o.userData?.file === "string" ? o.userData.file.toLowerCase() : "";
+        return file !== "" && (file === wanted || file.endsWith(`/${wanted}.glb`));
+      },
+    ];
+    let mark: Obj | null = null;
+    for (const fit of fits) {
+      const open = [...roots];
+      while (open.length > 0) {
+        const o = open.shift() as Obj;
+        if (fit(o)) {
+          const box = worldBox(o);
+          if (box) return { o, box };
+          mark ??= o;
+        }
+        open.push(...kids(o));
+      }
+    }
+    return mark && { o: mark, box: null };
+  }
+
+  /**
+   * Watches the game for `ms`: what is wrong with how the entities move, and about `look` what
+   * it is, where, and on what it stands, with a picture from close by.
+   */
+  async study(
+    look: string | null,
+    ms: number,
+    wait: (ms: number) => Promise<unknown>,
+    picture: (canvas: HTMLCanvasElement) => string | null,
+  ): Promise<{ notes: string[]; data: string | null }> {
+    const steps = new Map<string, Step[]>();
+    const seen = new Map<string, Step[]>();
+    const ground = (o: Obj, box: Box) => groundUnder(rootOf(o), o, box);
+    const step = (o: Obj, box: Box, moved: boolean): Step => ({
+      middle: middle(box),
+      low: box.low[1],
+      height: box.high[1] - box.low[1],
+      ground: moved ? ground(o, box) : undefined,
+    });
+    const began = this.now();
+    let end = began + ms;
+    for (;;) {
+      const start = this.now();
+      for (const [id, { o, box }] of entityThings(this.scenes())) {
+        const all = steps.get(id) ?? [];
+        const was = all[all.length - 1]?.middle;
+        const [x, , z] = middle(box);
+        const moved = was !== undefined && Math.hypot(x - was[0], z - was[2]) > 0.01;
+        if (moved) seen.set(id, all);
+        all.push(step(o, box, moved));
+        steps.set(id, all);
+      }
+      if (seen.size > 0) end = Math.max(end, began + PATROL_MS);
+      if (this.now() >= end) break;
+      // A crowded scene is looked at less often, so the game keeps its speed.
+      await wait(Math.min(end - this.now(), Math.max(120, (this.now() - start) * 10)));
+    }
+    const label = (o: Obj) => nameOf(thingOf(o, this.files));
+    const notes: string[] = [];
+    const found = look?.trim() ? this.named(look) : null;
+    if (look?.trim()) {
+      notes.push(...this.about(look, found, label));
+      const way = found && steps.get(entityOf(found.o)?.id ?? "");
+      const [from, to] = [way?.[0]?.middle, way?.[way.length - 1]?.middle];
+      if (from && to && Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) > 0.02) {
+        const p = (v: Vec) => `(${v.map(metre).join(", ")})`;
+        notes.push(
+          `It moved from ${p(from)} to ${p(to)} in ${metre((this.now() - began) / 1000)} s.`,
+        );
+      }
+    }
+    for (const [id, all] of seen) notes.push(...walkNotes(id, all, label));
+    let data: string | null = null;
+    if (found?.box) {
+      const target = found.o;
+      await Promise.race([
+        new Promise<void>((resolve) => {
+          this.close = {
+            target,
+            done: (canvas) => {
+              data = picture(canvas);
+              resolve();
+            },
+          };
+        }),
+        wait(1500),
+      ]);
+      this.close = null;
+    }
+    return { notes: notes.slice(0, MAX_NOTES).map((n) => n.slice(0, 600)), data };
+  }
+
+  /** What a thing is, how large, where, and what it stands on. */
+  private about(
+    look: string,
+    found: { o: Obj; box: Box | null } | null,
+    label: (o: Obj) => string,
+  ): string[] {
+    if (!found) {
+      const ids = [...entityThings(this.scenes()).keys()].slice(0, 30);
+      return [
+        `Nothing in the running game is called “${look.slice(0, 100)}”.` +
+          (ids.length > 0 ? ` What is drawn for the scene file: ${ids.join(", ")}.` : ""),
+      ];
+    }
+    const { o, box } = found;
+    const name = nameOf(o);
+    if (!box) {
+      return [`“${name}” is there, but nothing is drawn for it: it has no model and no shape.`];
+    }
+    const size = [0, 1, 2].map((i) => metre(at(box.high, i) - at(box.low, i))).join(" × ");
+    const [x, y, z] = middle(box).map(metre);
+    const hidden = [...ancestors(o), o].find((p) => p.visible === false);
+    const under = groundUnder(rootOf(o), o, box);
+    const height = box.high[1] - box.low[1];
+    const stands = !under
+      ? "Nothing is under it."
+      : under.gap < -Math.max(0.05, height * 0.1)
+        ? `${metre(-under.gap)} m of it is inside ${label(under.on)}, which hides that part.`
+        : under.gap > STANDS
+          ? `It is ${metre(under.gap)} m above ${label(under.on)}.`
+          : `It stands on ${label(under.on)}.`;
+    return [
+      `“${name}” is ${size} m (along x, y and z), with its middle at x ${x}, y ${y}, z ${z}. ` +
+        (hidden ? `It isn't visible: “${nameOf(hidden)}” has visible = false. ` : "") +
+        `${stands} ${this.onScreen(o, box)}`,
+    ];
+  }
+
+  /** How large a thing is in the picture the player sees. */
+  private onScreen(o: Obj, box: Box): string {
+    const d = this.drawn.get(rootOf(o));
+    const view = d?.canvas?.getBoundingClientRect();
+    if (!d || !view) return "";
+    const m = multiply(d.camera.projectionMatrix.elements, d.camera.matrixWorldInverse.elements);
+    const points = corners(box).map((p) => {
+      const w = at(m, 3) * p[0] + at(m, 7) * p[1] + at(m, 11) * p[2] + at(m, 15);
+      const [px, py] = apply(m, p);
+      return { x: px / w, y: py / w, w };
+    });
+    if (points.some((p) => p.w <= 0)) return "The player doesn't see it now: it is off the screen.";
+    const xs = points.map((p) => p.x);
+    const ys = points.map((p) => p.y);
+    if (Math.min(...xs) > 1 || Math.max(...xs) < -1 || Math.min(...ys) > 1 || Math.max(...ys) < -1)
+      return "The player doesn't see it now: it is off the screen.";
+    const wide = Math.round(((Math.max(...xs) - Math.min(...xs)) / 2) * view.width);
+    const high = Math.round(((Math.max(...ys) - Math.min(...ys)) / 2) * view.height);
+    return `The player sees it about ${wide} × ${high} pixels large, in a view of ${Math.round(view.width)} × ${Math.round(view.height)}.`;
   }
 
   /** Selects what is at a point of the page. */

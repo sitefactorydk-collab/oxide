@@ -251,10 +251,16 @@ type Unsent = GameToHost extends infer M
 
   // --- Pictures ------------------------------------------------------------------------
 
-  const picture = (maxSide: number): { data: string | null; problem?: string } => {
-    let best: HTMLCanvasElement | null = null;
-    for (const c of document.querySelectorAll("canvas")) {
-      if (c.width * c.height > (best ? best.width * best.height : 0)) best = c;
+  /** Of `from`, else of the page's largest canvas. */
+  const picture = (
+    maxSide: number,
+    from?: HTMLCanvasElement,
+  ): { data: string | null; problem?: string } => {
+    let best: HTMLCanvasElement | null = from ?? null;
+    if (!best) {
+      for (const c of document.querySelectorAll("canvas")) {
+        if (c.width * c.height > (best ? best.width * best.height : 0)) best = c;
+      }
     }
     if (!best) return { data: null, problem: "The page has no canvas." };
     const scale = Math.min(1, maxSide / Math.max(best.width, best.height));
@@ -305,6 +311,20 @@ type Unsent = GameToHost extends infer M
       // Something in the game's objects isn't as three.js makes it.
     }
     post({ source: "oxide-game", type: "object", id, object });
+  };
+  const sendStudy = async (m: Extract<HostToGame, { type: "study" }>) => {
+    let seen: Awaited<ReturnType<SceneWatch["study"]>> = { notes: [], data: null };
+    try {
+      seen = await scene.study(
+        m.look,
+        m.ms,
+        (ms) => new Promise((r) => later(r, ms)),
+        (canvas) => picture(m.maxSide, canvas).data,
+      );
+    } catch {
+      // Something in the game's objects isn't as three.js makes it: the rest of the report stands.
+    }
+    post({ source: "oxide-game", type: "studied", id: m.id, ...seen });
   };
   let cursor: HTMLStyleElement | null = null;
   const setPicking = (on: boolean) => {
@@ -362,6 +382,7 @@ type Unsent = GameToHost extends infer M
     }
     if (m.nonce !== nonce) return;
     if (m.type === "scene") void sendTree(m.id);
+    if (m.type === "study") void sendStudy(m);
     if (m.type === "select") sendObject(m.id, () => scene.select(m.object));
     if (m.type === "pick") setPicking(m.on);
     if (m.type === "capture") {

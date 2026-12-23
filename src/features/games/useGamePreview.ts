@@ -5,8 +5,11 @@ import type { GameLink } from "./GameFrame";
 
 /** How long the reloaded game may take to draw something (or fail) before the report. */
 const DRAW_MS = 12_000;
+/** How long it may still take to draw after an error. */
+const DRAW_AFTER_ERROR_MS = 1_500;
 /** The longest side of the picture; Oxide checks it again. */
 const PICTURE_SIDE = 1280;
+const CLOSE_SIDE = 900;
 /** Console lines passed on; Oxide shows the model fewer. */
 const MAX_LINES = 100;
 
@@ -33,7 +36,7 @@ export function useGamePreview(
   onLooking: (looking: boolean) => void,
 ) {
   const check = useCallback(
-    async (waitMs: number): Promise<GamePreviewReport> => {
+    async (waitMs: number, lookAt: string | null): Promise<GamePreviewReport> => {
       const before = run.current.loads;
       reload();
       const started = () => run.current.loads > before;
@@ -42,7 +45,17 @@ export function useGamePreview(
       while (Date.now() < until && !(started() && (run.current.drawn || failed()))) {
         await sleep(100);
       }
-      if (started()) await sleep(waitMs);
+      // An error may come just before the first drawing (a missing sound): that ends the wait
+      // above, but the game still gets a moment to draw.
+      const grace = Date.now() + Math.max(waitMs, DRAW_AFTER_ERROR_MS);
+      while (started() && !run.current.drawn && Date.now() < grace) await sleep(50);
+      // While it runs, the bridge watches how things move.
+      const began = Date.now();
+      const seen =
+        started() && run.current.drawn && link.current
+          ? await link.current.study(lookAt, waitMs, CLOSE_SIDE)
+          : null;
+      if (run.current.drawn) await sleep(Math.max(0, waitMs - (Date.now() - began)));
       const { drawn, output } = run.current;
       const picture = drawn && link.current ? await link.current.capture(PICTURE_SIDE) : null;
       const why = picture && !picture.data ? (picture.why ?? "The picture failed.") : null;
@@ -62,6 +75,8 @@ export function useGamePreview(
             count: l.count,
           })),
         picture: picture?.data ?? null,
+        seen: seen?.notes ?? [],
+        closeUp: seen?.data ?? null,
         note: hidden ?? why,
       };
     },
@@ -83,7 +98,7 @@ export function useGamePreview(
           if (closed) return;
           latest.current.onLooking(true);
           const report = await latest.current
-            .check(payload.waitMs)
+            .check(payload.waitMs, payload.lookAt)
             .finally(() => latest.current.onLooking(false));
           await commands.answerGamePreview(payload.requestId, report).catch(() => {});
         });

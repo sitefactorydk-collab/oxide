@@ -33,6 +33,9 @@ Test like a player, then report like a tester. Every claim needs evidence you sa
      `{"click": "#inventory .slot[data-index='0']"}`.
    - **Cost:** while you tune moves use `"frames": {"max": 0}` (numbers only). Ask for frames
      when you need to see the page.
+   - **Something you can't find:** if a thing is small, hidden or not where you expect it, and
+     the chat has `game_preview`, call that with `look_at` set to its id: one call says its size,
+     its place and what it stands on, with a close-up. Don't read the game's objects one by one.
    - **A close look:** to see a character or an object up close (which way a sword swings,
      whether a door opens), use `"frames": {"around": "game.debug.screen(x, z)", "size": 320}`
      with the game's own screen-point helper or a CSS selector: each frame is a sharp square

@@ -467,8 +467,8 @@ struct Window {
 
 impl GameSink for Window {
     fn files_changed(&self, _: &str, _: &str, _: bool) {}
-    fn preview_request(&self, request_id: &str, _: &str, wait_ms: u32) {
-        assert_eq!(wait_ms, 200);
+    fn preview_request(&self, request_id: &str, _: &str, wait_ms: u32, look_at: Option<&str>) {
+        assert_eq!((wait_ms, look_at), (200, Some("troll")));
         if let Some(r) = self.report.clone() {
             assert!(!self.games.answer_preview("someone else's", r.clone()));
             assert!(self.games.answer_preview(request_id, r));
@@ -485,7 +485,7 @@ struct Painter {
 
 impl GameSink for Painter {
     fn files_changed(&self, _: &str, _: &str, _: bool) {}
-    fn preview_request(&self, _: &str, _: &str, _: u32) {}
+    fn preview_request(&self, _: &str, _: &str, _: u32, _: Option<&str>) {}
     fn model_request(&self, request_id: &str, _: &str, path: &str, modified_at: i64) {
         assert!(modified_at > 0);
         self.asked.lock().expect("asked").push(path.to_owned());
@@ -660,7 +660,9 @@ async fn game_preview_reports_a_good_page_a_broken_one_and_no_window() {
             games: f.games.clone(),
             report,
         }));
-        let out = turn.preview(&serde_json::json!({"wait_ms": 200})).await;
+        let out = turn
+            .preview(&serde_json::json!({"wait_ms": 200, "look_at": " troll "}))
+            .await;
         let text = match &out.content[0] {
             oxide_core::ContentBlock::Text { text } => text.clone(),
             other => panic!("{other:?}"),
@@ -686,10 +688,22 @@ async fn game_preview_reports_a_good_page_a_broken_one_and_no_window() {
             count: 1,
         }],
         picture: Some(format!("data:image/jpeg;base64,{}", STANDARD.encode(jpg))),
-        note: None,
+        ..GamePreviewReport::default()
     };
+    let near = GamePreviewReport {
+        seen: vec!["troll stands on bridge".into()],
+        close_up: good.picture.clone(),
+        ..good.clone()
+    };
+    let (text, blocks, _) = look(Some(near)).await;
+    assert!(
+        blocks == 3
+            && text.contains("Seen while it ran:\n- troll stands on bridge")
+            && text.contains("second picture is the close-up"),
+        "{text}"
+    );
     let (text, blocks, failed) = look(Some(good.clone())).await;
-    assert!(!failed && blocks == 2, "{text}");
+    assert!(!failed && blocks == 2 && !text.contains("Seen"), "{text}");
     assert!(text.contains("loaded and draws. No errors."), "{text}");
     assert!(text.contains("[log] ready"), "{text}");
     assert!(text.contains("HUD"), "{text}");

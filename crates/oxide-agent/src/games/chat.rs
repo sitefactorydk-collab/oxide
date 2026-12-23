@@ -30,13 +30,16 @@ const PICTURE_SIDE: u32 = 1_280;
 /// Console lines a model gets, and how much of each.
 const MAX_LINES: usize = 40;
 const MAX_LINE_CHARS: usize = 600;
+/// What the bridge saw while the game ran.
+const MAX_SEEN: usize = 12;
 
 /// What Oxide's window hears about games.
 pub trait GameSink: Send + Sync {
     /// Files in a game's folder changed during a chat's reply; `ended`: the reply is over.
     fn files_changed(&self, game_id: &str, conversation_id: &str, ended: bool);
     /// A model asks for `game_preview`; the window answers with [`Games::answer_preview`].
-    fn preview_request(&self, request_id: &str, game_id: &str, wait_ms: u32);
+    /// `look_at`: something in the game to show from close by.
+    fn preview_request(&self, request_id: &str, game_id: &str, wait_ms: u32, look_at: Option<&str>);
     /// Oxide wants a picture of one of the game's models; the window answers with
     /// [`Games::answer_look`].
     fn model_request(&self, request_id: &str, game_id: &str, path: &str, modified_at: i64);
@@ -46,7 +49,7 @@ pub struct NoGameSink;
 
 impl GameSink for NoGameSink {
     fn files_changed(&self, _: &str, _: &str, _: bool) {}
-    fn preview_request(&self, _: &str, _: &str, _: u32) {}
+    fn preview_request(&self, _: &str, _: &str, _: u32, _: Option<&str>) {}
     fn model_request(&self, _: &str, _: &str, _: &str, _: i64) {}
 }
 
@@ -98,7 +101,10 @@ pub fn preview_entry() -> ToolEntry {
              they are now, and returns errors (with file and line), the console and a picture of \
              the game's canvas. Use it after every change to see that the game starts and what \
              it looks like. The picture shows the canvas only: HTML over it (a HUD, menus) isn't \
-             in it. It presses no keys: to play the game or test a mechanic, use chrome__play on \
+             in it. While the game runs it also notices things of the scene file that walk over \
+             an edge or sink into the ground. If something can't be seen, is small or looks \
+             wrong, give its id as look_at instead of guessing with screenshots: you get a \
+             close-up, its size, where it is and what it stands on. It presses no keys: to play the game or test a mechanic, use chrome__play on \
              an open_preview address."
             .into(),
         schema: json!({
@@ -108,7 +114,12 @@ pub fn preview_entry() -> ToolEntry {
                     "type": "integer",
                     "description": "How long to let the game run before the picture, in \
                         milliseconds (default 1500, at most 15000). Raise it for a game with a \
-                        loading screen."
+                        loading screen or to see a whole patrol."
+                },
+                "look_at": {
+                    "type": "string",
+                    "description": "One thing to see from close by: the id of an entity in the \
+                        scene file (\"porcupine-1\"), or the name of an object or model."
                 }
             }
         }),
@@ -395,7 +406,15 @@ impl GameTurn {
             .and_then(Value::as_u64)
             .unwrap_or(DEFAULT_WAIT_MS)
             .min(MAX_WAIT_MS);
-        self.games.preview(&self.game.id, wait).await
+        let look = input
+            .get("look_at")
+            .and_then(Value::as_str)
+            .map(str::trim)
+            .filter(|l| !l.is_empty())
+            .map(|l| l.chars().take(200).collect::<String>());
+        self.games
+            .preview(&self.game.id, wait, look.as_deref())
+            .await
     }
 }
 
@@ -454,7 +473,7 @@ impl Games {
             .is_some_and(|open| open.iter().any(|s| s != BROWSER_SESSION))
     }
 
-    async fn preview(&self, id: &str, wait_ms: u64) -> ToolOutput {
+    async fn preview(&self, id: &str, wait_ms: u64, look_at: Option<&str>) -> ToolOutput {
         const CLOSED: &str = "The game isn't open in Creative Studio, so there is nothing to look \
              at. Ask the user to open it there (Creative Studio → Games), or check it in Chrome: \
              open_preview, then chrome__navigate and chrome__get_console.";
@@ -467,7 +486,7 @@ impl Games {
         // Also when the reply is stopped while waiting.
         let _forget = Forget(self, &request);
         self.sink()
-            .preview_request(&request, id, u32::try_from(wait_ms).unwrap_or(0));
+            .preview_request(&request, id, u32::try_from(wait_ms).unwrap_or(0), look_at);
         let limit = *self
             .0
             .preview_timeout
@@ -546,6 +565,13 @@ async fn report_output(report: GamePreviewReport) -> ToolOutput {
         t.push(' ');
         t.push_str(&cut(n));
     }
+    if !report.seen.is_empty() {
+        t.push_str("\n\nSeen while it ran:");
+        for s in report.seen.iter().take(MAX_SEEN) {
+            t.push_str("\n- ");
+            t.push_str(&cut(s));
+        }
+    }
     if !report.console.is_empty() {
         t.push_str("\n\nConsole (errors first):");
         for l in report.console.iter().take(MAX_LINES) {
@@ -569,8 +595,19 @@ async fn report_output(report: GamePreviewReport) -> ToolOutput {
     } else {
         t.push_str("\n\nThere is no picture.");
     }
+    let close = match report.close_up {
+        Some(url) => blocking(move || clean_jpeg(&url, PICTURE_SIDE)).await.ok(),
+        None => None,
+    };
+    if close.is_some() {
+        t.push_str(if picture.is_some() {
+            " The second picture is the close-up you asked for."
+        } else {
+            " The picture is the close-up you asked for."
+        });
+    }
     content.push(ContentBlock::text(t));
-    if let Some(bytes) = picture {
+    for bytes in [picture, close].into_iter().flatten() {
         use base64::Engine as _;
         content.push(ContentBlock::Image {
             media_type: "image/jpeg".into(),
