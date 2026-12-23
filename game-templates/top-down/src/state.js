@@ -4,7 +4,7 @@ export const game = {
   time: 0,
   /** "playing", "won" or "lost". */
   phase: "playing",
-  /** { x, z, facing, life, target, strikeIn, swing, mesh } */
+  /** { id, x, z, facing, life, target, strikeIn, swing, mesh } */
   player: null,
   /** Each { id, x, z, life, biteIn, chasing, mesh } */
   enemies: [],

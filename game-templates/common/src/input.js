@@ -15,6 +15,10 @@ export const isDown = (...codes) => codes.some((c) => held.has(c));
 /** Was any of these keys pressed since the last update? */
 export const wasPressed = (...codes) => codes.some((c) => pressed.has(c));
 
+/** Presses and lets go of a key, or holds one, as the player would: for commands and tests. */
+export const press = (code) => void pressed.add(code);
+export const hold = (code, on) => void (on ? held.add(code) : held.delete(code));
+
 /** What the mouse points at, among `objects`: the nearest hit, or undefined. */
 export function pick(game, objects) {
   const box = game.renderer.domElement.getBoundingClientRect();
@@ -22,6 +26,9 @@ export function pick(game, objects) {
     ((mouse.x - box.left) / box.width) * 2 - 1,
     1 - ((mouse.y - box.top) / box.height) * 2,
   );
+  // Not left to the drawing: tests run without it.
+  game.camera.updateMatrixWorld();
+  for (const o of objects) o.updateWorldMatrix(true, true);
   ray.setFromCamera(pointer, game.camera);
   return ray.intersectObjects(objects, true)[0];
 }

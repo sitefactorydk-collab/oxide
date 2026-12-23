@@ -5,11 +5,11 @@ export const game = {
   /** "playing" or "won". */
   phase: "playing",
   falls: 0,
-  /** { x, y, vx, vy, facing, grounded, coyote, buffer, mesh, collider } */
+  /** { id, x, y, vx, vy, facing, grounded, coyote, buffer, mesh, collider } */
   player: null,
   /** { x, y, entity } */
   start: null,
-  /** { x, y, mesh } */
+  /** { id, x, y, mesh } */
   goal: null,
   /** Rapier's module and world (physics.js). */
   RAPIER: null,

@@ -1,5 +1,6 @@
 // The player: runs and jumps on Rapier's character controller.
 import * as THREE from "three";
+import { note } from "oxide-game";
 import { config } from "../config.js";
 import { isDown, wasPressed } from "../input.js";
 import { standsFor } from "../scene.js";
@@ -26,7 +27,7 @@ export function init(game) {
   controller = world.createCharacterController(0.02);
   controller.enableSnapToGround(0.2);
   controller.setMaxSlopeClimbAngle(Math.PI / 4);
-  game.player = { mesh, body, collider };
+  game.player = { id: "player", mesh, body, collider };
   place(game, game.start.x, game.start.y);
   onStep((dt) => step(game, dt));
 }
@@ -63,6 +64,7 @@ function step(game, dt) {
   p.buffer = Math.max(0, p.buffer - dt);
   if (p.buffer > 0 && p.coyote > 0) {
     p.vy = c.jump;
+    note("jump", { x: p.x, y: p.y, vx: p.vx });
     p.buffer = p.coyote = 0;
   }
   p.vy = Math.max(p.vy - c.gravity * dt, -c.maxFall);
@@ -84,7 +86,6 @@ function step(game, dt) {
 
 export function update(game) {
   const p = game.player;
-  // Read here, not in step(): a slow frame may have several steps, a fast one none.
   if (game.phase === "playing" && wasPressed("Space", "KeyW", "ArrowUp")) p.buffer = c.buffer;
   p.mesh.position.set(p.x, p.y, 0);
   // From its front, +z, to +x or -x.

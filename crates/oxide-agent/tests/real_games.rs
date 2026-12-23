@@ -334,3 +334,142 @@ async fn the_scene_view_and_the_asset_viewer_see_a_running_game() {
         String::from_utf8_lossy(&out.stderr)
     );
 }
+
+/// A game to test the runtime with: bodies pushed by chance, keys, the mouse, a wheel, a button,
+/// a timer and a save. `?plant=…` puts in one fault for `check()` to find.
+const RUNTIME_PAGE: &str = r##"<!doctype html><title>Test</title><link rel="icon" href="data:," />
+<style>body { margin: 0 } canvas { display: block }</style>
+<script type="importmap">{ "imports": { "oxide-game": "./lib/oxide-game/oxide-game.js" } }</script>
+<canvas id="view" width="640" height="300"></canvas><div><button id="plus">+</button></div>
+<script type="module" src="test-runtime.js"></script>"##;
+
+const RUNTIME_GAME: &str = r##"import { createRuntime, note, after } from "oxide-game";
+const ask = new URLSearchParams(location.search);
+const plant = ask.get("plant");
+const config = { push: 3 };
+const game = (window.game = {
+  config, steps: 0, bodies: [], dice: [], heard: 0, wheel: 0, plus: 0, late: 0, best: 0,
+  clock: { last: 0, perSecond: 0 }, dts: new Set(), self: null,
+});
+game.self = game; // a loop
+let keys = {}, drag = null, rolls = 0, drawn = 0;
+const thing = (id, x, z) => ({ id, x, z, vx: 0, sight: Infinity });
+const canvas = document.getElementById("view");
+const standIn = { isObject3D: true, isMesh: true, userData: { placeholder: true }, traverse(f) { f(this); } };
+const rt = createRuntime({
+  state: game,
+  init() {
+    game.best = Number(localStorage.getItem("best") ?? 0);
+    game.bodies.push(thing("ball", Math.random(), 1), thing("stone", 4, 2), thing("exit", 9, 9));
+    if (plant === "off") game.bodies[1].x = 500;
+    if (plant === "wall") game.bodies[1].x = 15.5;
+    if (plant === "standin") game.bodies[1].mesh = standIn;
+    addEventListener("keydown", (e) => { keys[e.code] = true; game.heard += Math.random(); });
+    addEventListener("keyup", (e) => { keys[e.code] = false; });
+    canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); drag = e.offsetX; });
+    canvas.addEventListener("pointermove", (e) => {
+      if (drag !== null) { game.bodies[1].z += (e.offsetX - drag) / 1000; drag = e.offsetX; }
+    });
+    canvas.addEventListener("pointerup", () => (drag = null));
+    addEventListener("wheel", (e) => (game.wheel += e.deltaY));
+    document.getElementById("plus").addEventListener("click", () => game.plus++);
+  },
+  update(dt) {
+    game.steps++;
+    game.dts.add(dt);
+    const now = performance.now();
+    if (game.clock.last) game.clock.perSecond = Math.round((now - game.clock.last) * 60);
+    game.clock.last = now;
+    const [ball] = game.bodies;
+    ball.vx = Math.max(-1, Math.min(1, ball.vx + (Math.random() - 0.5) * dt * config.push));
+    ball.x = Math.max(0, Math.min(10, ball.x + (ball.vx + (keys.KeyD ? 2 : 0)) * dt));
+    if (rolls > 0) { rolls--; game.dice.push(Math.floor(Math.random() * 6)); }
+    if (game.steps % 30 === 0) note("push", { by: config.push, x: ball.x });
+    if (plant === "chance") ball.z = 1 + new Date().getMilliseconds() / 5000 + self.crypto.getRandomValues(new Uint8Array(1))[0] / 1e6;
+    if (plant === "drawing") ball.z = 1 + (drawn > 0 ? 0.5 : 0);
+    if (plant === "nan") game.bodies[1].x = NaN;
+  },
+  render() {
+    drawn++;
+    canvas.getContext("2d").fillRect(0, 0, 5, 5);
+  },
+  commands: {
+    throwDice: (n) => void (rolls = n * 20),
+    later: (ms) => void after(ms, () => game.late++),
+    save: (n) => localStorage.setItem("best", n),
+  },
+  entities: () => game.bodies,
+  walkable: (x, z) => x < 15 && !(plant === "closed" && z > 7 && z < 8),
+  bounds: () => [-1, -1, 20, 12],
+});
+if (plant === "model") await fetch("assets/none.glb");
+await rt.start({ dev: ask.get("dev") !== "false" });
+"##;
+
+/// The page the first example of GAME-RUNTIME.md runs in: what it takes for granted is here.
+const DOC_PAGE: &str = r##"<!doctype html><title>Test</title><link rel="icon" href="data:," />
+<script type="importmap">{ "imports": { "oxide-game": "./lib/oxide-game/oxide-game.js" } }</script>
+<canvas></canvas>
+<script>
+  const game = { player: null, enemies: [] };
+  const place = (g, x, z) => Object.assign(g.player, { x, z });
+  const startLevel = (g) => {
+    g.player = { id: "player", x: 0, z: 0, life: 100 };
+    g.enemies = [1, 2].map((id) => ({ id, x: 4 * id, z: 5, life: 30 }));
+  };
+  const strike = (g, id) => (g.player.target = id);
+  const moveEverything = (g) => {
+    const e = g.enemies.find((x) => x.id === g.player.target);
+    if (!e) return;
+    const distance = Math.hypot(e.x - g.player.x, e.z - g.player.z);
+    noteIt("attack", { target: e.id, result: distance < 2 ? "hit" : "missed", distance });
+    if (distance < 2) e.life -= Math.random();
+    if (e.life <= 0) g.enemies = g.enemies.filter((x) => x !== e);
+  };
+  const draw = () => document.querySelector("canvas").getContext("2d").fillRect(0, 0, 1, 1);
+  const loadModels = async () => {};
+  let noteIt = () => {};
+  import("oxide-game").then((m) => (noteIt = m.note));
+</script>
+<script type="module" src="test-doc.js"></script>"##;
+
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "needs Chrome and Python Playwright"]
+async fn the_game_runtime_repeats_runs_and_finds_faults() {
+    let tmp = tempfile::tempdir().expect("tmp");
+    let store = Store::open_in_memory().await.expect("store");
+    let previews = Previews::new(&[], false, Vec::new());
+    let games = Games::new(store, previews, tmp.path().join("oxide"));
+    let game = games
+        .create(CreateGame {
+            title: "Exact".into(),
+            place: tmp.path().to_string_lossy().into_owned(),
+            template: GameTemplate::Empty,
+        })
+        .await
+        .expect("creates");
+    let folder = Path::new(&game.folder);
+    for (path, text) in [
+        ("test-runtime.html", RUNTIME_PAGE),
+        ("test-runtime.js", RUNTIME_GAME),
+        ("test-doc.html", DOC_PAGE),
+    ] {
+        std::fs::write(folder.join(path), text).expect("writes");
+    }
+    let session = games.play(&game.id).await.expect("plays");
+    let chrome = std::env::var("OXIDE_TEST_CHROME").unwrap_or_else(|_| "google-chrome".into());
+    let python = std::env::var("OXIDE_TEST_PYTHON").unwrap_or_else(|_| "python3".into());
+    let out = tokio::process::Command::new(&python)
+        .arg(Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/drive_runtime.py"))
+        .args([&chrome, &session.base_url, &game.folder])
+        .arg(folder.join("lib/oxide-game/GAME-RUNTIME.md"))
+        .output()
+        .await
+        .expect("runs the driver");
+    println!("{}", String::from_utf8_lossy(&out.stdout));
+    assert!(
+        out.status.success(),
+        "{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+}

@@ -10,7 +10,12 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
   written in other code.
 - **State lives in `src/state.js`:** one object, `game`. Systems read and change it.
 - **A system is a module** in `src/systems/` with `init(game)` and, when it does something each
-  frame, `update(game, dt)`. `src/main.js` lists them in the order they run. `dt` is in seconds.
+  frame, `update(game, dt)`. `src/main.js` lists them in the order they run. `dt` is in seconds, always 1/60.
+- **Time belongs to the runtime** (`lib/oxide-game/`, how to use it: `GAME-RUNTIME.md` there).
+  `src/main.js` gives it `update(dt)`, which moves the game by exactly 1/60 s, and `render()`,
+  which only draws. Use `after(ms, fn)` from `"oxide-game"` instead of `setTimeout`, and
+  `note(what, {...})` wherever the code decides something (a hit, a miss and why). List what moves
+  in `smooth` in `src/main.js`.
 - **What stands where is in `scenes/level.json`,** not in code: see Scenes below.
 - **Models load before any `init`.** Put the files in `assets/models/`. The scene file's models load
   with it; list the ones the code places in `MODELS` in `src/assets.js` and get copies with
@@ -29,8 +34,8 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
   mechanic, add what a test needs to see it to `game.debug.state()`.
 - Leave `lib/` alone. It has three.js r188 with `OrbitControls`, `GLTFLoader`,
   `BufferGeometryUtils` and `SkeletonUtils`; other addons aren't there.
-- **Physics steps are fixed** (1/60 s). What moves by physics goes in a function given to
-  `onStep()` (`src/systems/physics.js`), not in `update()`. Read key presses in `update()`.
+- **What moves by physics** goes in a function given to `onStep()` (`src/systems/physics.js`); it
+  runs once in every step, before Rapier's own.
 - `lib/rapier/` has Rapier 0.21 (`@dimforge/rapier3d-compat`).
 
 ## Files
@@ -42,7 +47,7 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
 | `src/scene.js` | Loads it: `game.entities`, `entity(game, id)`, `tagged(game, tag)` |
 | `src/view.js` | Renderer, scene, lights, window size |
 | `src/input.js` | Keys and mouse: `isDown`, `wasPressed`, `mouse`, `pick` |
-| `src/systems/physics.js` | Rapier's world and its fixed steps |
+| `src/systems/physics.js` | Rapier's world and its steps |
 | `src/systems/level.js` | Colliders, the start and the goal from the scene |
 | `src/systems/player.js` | Running and jumping on Rapier's character controller |
 | `src/systems/rules.js` | Falling, winning, `restart` |
@@ -82,3 +87,8 @@ they can be told apart in Oxide's Scene view.
 `game.debug.state()` gives the phase, the falls and the player's position and speed.
 `game.debug.screen(x, y)` gives a point of the level in page pixels, `teleport(x, y)` moves the
 player, `restart()` starts again.
+
+`window.oxideGame` runs the game exactly, in no time and without touching the user's saves; use it
+for rules and numbers, and real keys and clicks for how it feels. `GAME-RUNTIME.md` has the
+examples. This game's commands: `run(1)`, `run(0)`, `jump()`, `teleport(x, y)`, `restart()`; its question: `toGoal()`. When you add a mechanic, add its
+command, and notes that say why things happen, in `src/debug.js` and where it is decided.

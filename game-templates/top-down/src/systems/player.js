@@ -1,5 +1,6 @@
 // The player: walks with the keys or to where the mouse points, and strikes.
 import * as THREE from "three";
+import { note } from "oxide-game";
 import { config } from "../config.js";
 import { isDown, mouse, pick, wasPressed } from "../input.js";
 import { standsFor } from "../scene.js";
@@ -40,7 +41,7 @@ export function init(game) {
   const mesh = body();
   standsFor(mesh, game.starts.player.entity);
   game.scene.add(mesh);
-  game.player = { mesh };
+  game.player = { id: "player", mesh };
   reset(game);
 }
 
@@ -58,17 +59,30 @@ export function reset(game) {
 }
 
 /** Hits every enemy in front of the player and within reach. */
-function swing(game) {
+export function swing(game) {
   const p = game.player;
   p.strikeIn = strike.every;
   p.swing = SWING;
   for (const e of [...game.enemies]) {
     const dx = e.x - p.x;
     const dz = e.z - p.z;
-    if (Math.hypot(dx, dz) > strike.reach + config.enemy.radius) continue;
+    const distance = Math.hypot(dx, dz);
+    const reach = strike.reach + config.enemy.radius;
+    if (distance > reach * 2) continue;
     let off = Math.atan2(dx, dz) - p.facing;
     off = Math.atan2(Math.sin(off), Math.cos(off));
-    if (Math.abs(off) <= strike.arc / 2) hurt(game, e, strike.damage, dx, dz);
+    // Every decision is noted with its reason, so "why didn't this hit?" can be looked up.
+    const missed =
+      distance > reach ? "too far" : Math.abs(off) > strike.arc / 2 ? "not in front" : "";
+    note("strike", {
+      target: e.id,
+      hit: !missed,
+      because: missed || "in reach",
+      distance,
+      reach,
+      off,
+    });
+    if (!missed) hurt(game, e, strike.damage, dx, dz);
   }
 }
 

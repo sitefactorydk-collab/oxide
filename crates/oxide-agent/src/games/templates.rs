@@ -24,7 +24,8 @@ macro_rules! files {
 type Files = &'static [(&'static str, &'static str)];
 
 const COMMON: Files = files!("common": "style.css", "src/assets.js", "src/input.js", "src/scene.js",
-    "src/view.js");
+    "src/view.js", "lib/oxide-game/oxide-game.js", "lib/oxide-game/oxide-game.d.ts",
+    "lib/oxide-game/GAME-RUNTIME.md", "lib/oxide-game/LICENSE");
 const EMPTY: Files = files!("empty":
     "index.html", "scenes/level.json", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js",
     "src/config.js",

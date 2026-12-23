@@ -1,7 +1,5 @@
 // Every number that shapes the game. Lengths are metres, times are seconds.
 export const config = {
-  /** The longest step one update may cover. */
-  maxStep: 0.05,
   view: {
     background: 0x9fc4d8,
     fov: 50,

@@ -1,9 +1,5 @@
 // Every number that shapes the game. Lengths are metres, times are seconds.
 export const config = {
-  /** The longest step one update may cover. */
-  maxStep: 0.05,
-  /** Physics runs in fixed steps, however fast the screen is. */
-  physicsStep: 1 / 60,
   view: {
     background: 0xa9cfe6,
     fov: 45,

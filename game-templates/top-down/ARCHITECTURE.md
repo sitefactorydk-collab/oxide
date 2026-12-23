@@ -11,7 +11,12 @@ chase him.
   written in other code.
 - **State lives in `src/state.js`:** one object, `game`. Systems read and change it.
 - **A system is a module** in `src/systems/` with `init(game)` and, when it does something each
-  frame, `update(game, dt)`. `src/main.js` lists them in the order they run. `dt` is in seconds.
+  frame, `update(game, dt)`. `src/main.js` lists them in the order they run. `dt` is in seconds, always 1/60.
+- **Time belongs to the runtime** (`lib/oxide-game/`, how to use it: `GAME-RUNTIME.md` there).
+  `src/main.js` gives it `update(dt)`, which moves the game by exactly 1/60 s, and `render()`,
+  which only draws. Use `after(ms, fn)` from `"oxide-game"` instead of `setTimeout`, and
+  `note(what, {...})` wherever the code decides something (a hit, a miss and why). List what moves
+  in `smooth` in `src/main.js`.
 - **What stands where is in `scenes/level.json`,** not in code: see Scenes below.
 - **Models load before any `init`.** Put the files in `assets/models/`. The scene file's models load
   with it; list the ones the code places in `MODELS` in `src/assets.js` and get copies with
@@ -79,3 +84,8 @@ they can be told apart in Oxide's Scene view.
 `game.debug.state()` gives the phase, the player and every enemy as numbers.
 `game.debug.screen(x, z)` gives a point on the floor in page pixels, `teleport(x, z)` moves the
 player, `restart()` starts again.
+
+`window.oxideGame` runs the game exactly, in no time and without touching the user's saves; use it
+for rules and numbers, and real keys and clicks for how it feels. `GAME-RUNTIME.md` has the
+examples. This game's commands: `walkTo(x, z)`, `strike(id)`, `teleport(x, z)`, `restart()`; its question: `sees(id)`. When you add a mechanic, add its
+command, and notes that say why things happen, in `src/debug.js` and where it is decided.

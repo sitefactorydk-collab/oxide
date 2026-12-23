@@ -27,6 +27,7 @@ Never copy Anthropic code, assets, icons, fonts or UI copy. Use Oxide's own logo
 | `src/gameframe/` | The game bridge (Phase 50; `scene.ts` for the Scene view, Phase 51b): `bridge.ts` is built with what it imports to `crates/oxide-agent/src/games/bridge.js` with `npm run game-bridge` (run it after changing the bridge). |
 | `crates/oxide-agent/src/games/viewer/` | The page that shows a game's models (Phase 51b); its messages are in `src/gameframe/viewer.ts`. |
 | `game-templates/` | What new games start from (Phase 51), compiled into `oxide-agent` (`games/templates.rs` lists every file). `libs.zip` holds three.js and Rapier; `npm run game-libs` rebuilds it for other versions. After a change run `cargo test -p oxide-agent --test real_games -- --ignored` (needs Chrome and Python Playwright). |
+| `game-runtime/` | The Oxide Game Runtime (Phase 52), a library that ships inside new games: built to `game-templates/common/lib/oxide-game/` with `npm run game-runtime` (run it after changing the runtime or `GAME-RUNTIME.md`), then the same `real_games` tests. |
 | `.github/workflows/` | CI (checks on Windows, macOS, Linux) and the release matrix (Phase 17; see `docs/RELEASING.md`). |
 
 Library crates must not depend on `tauri`. Only `src-tauri` does.

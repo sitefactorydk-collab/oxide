@@ -31,7 +31,7 @@ export function init(game) {
   );
   goal.object.add(mesh);
   game.start = { x: player.object.position.x, y: player.object.position.y, entity: player };
-  game.goal = { x: goal.object.position.x, y: goal.object.position.y, mesh };
+  game.goal = { id: "goal", x: goal.object.position.x, y: goal.object.position.y, mesh };
 }
 
 export function update(game, dt) {

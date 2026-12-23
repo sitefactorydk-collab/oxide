@@ -1,4 +1,5 @@
 // Falling, reaching the goal and starting again.
+import { note } from "oxide-game";
 import { config } from "../config.js";
 import { wasPressed } from "../input.js";
 import { place } from "./player.js";
@@ -16,6 +17,7 @@ export function update(game) {
   const { player, goal } = game;
   if (player.y < config.bottom) {
     game.falls += 1;
+    note("fall", { x: player.x, falls: game.falls });
     toStart(game);
   }
   if (
@@ -23,5 +25,6 @@ export function update(game) {
     Math.hypot(player.x - goal.x, player.y - goal.y) < config.goal.reach
   ) {
     game.phase = "won";
+    note("won", { time: game.time });
   }
 }

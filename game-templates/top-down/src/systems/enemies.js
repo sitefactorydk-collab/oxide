@@ -1,5 +1,6 @@
 // Enemies: they stand still until they see the player, then chase and bite.
 import * as THREE from "three";
+import { note } from "oxide-game";
 import { config } from "../config.js";
 import { standsFor } from "../scene.js";
 import { clearLine, move } from "./map.js";
@@ -35,6 +36,7 @@ export function hurt(game, e, damage, dx, dz) {
   const { push } = config.player.strike;
   move(e, (dx / far) * push, (dz / far) * push, radius);
   if (e.life <= 0) {
+    note("death", { of: e.id });
     remove(game, e);
     game.enemies = game.enemies.filter((x) => x !== e);
   }
@@ -55,6 +57,7 @@ export function update(game, dt) {
       if (far <= bite.reach && e.biteIn === 0) {
         e.biteIn = bite.every;
         p.life = Math.max(0, p.life - bite.damage);
+        note("bite", { by: e.id, damage: bite.damage, lifeLeft: p.life });
       }
       // Enemies don't stand inside each other.
       for (const o of game.enemies) {

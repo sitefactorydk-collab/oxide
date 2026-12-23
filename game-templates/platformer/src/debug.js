@@ -1,4 +1,5 @@
 // window.game, for the console and for tests. Nothing in the game itself uses these helpers.
+import { hold, press } from "./input.js";
 import { place } from "./systems/player.js";
 import { restart } from "./systems/rules.js";
 import { toScreen } from "./view.js";
@@ -25,3 +26,22 @@ export function installDebug(game) {
   };
   window.game = game;
 }
+
+/** What `oxideGame` can tell and ask the game (lib/oxide-game/GAME-RUNTIME.md). */
+export const testing = (game) => ({
+  commands: {
+    /** Runs to the right (1), to the left (-1) or stops (0), as the keys do. */
+    run(way) {
+      hold("KeyD", way > 0);
+      hold("KeyA", way < 0);
+    },
+    jump: () => press("Space"),
+    teleport: (x, y) => place(game, x, y),
+    restart: () => restart(game),
+  },
+  questions: {
+    /** How far the player is from the goal. */
+    toGoal: () => Math.hypot(game.goal.x - game.player.x, game.goal.y - game.player.y),
+  },
+  entities: () => [game.player, game.goal],
+});

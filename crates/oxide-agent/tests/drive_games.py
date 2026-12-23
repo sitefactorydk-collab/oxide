@@ -124,5 +124,43 @@ with sync_playwright() as p:
         page.evaluate("game.debug.teleport(14, 5)")
         until("game.falls === 1 && game.player.x < 0")
 
-    assert not problems, problems
     print(f"{template}: {state()}")
+    # What is played with real keys and mouse can be repeated, and the level has no faults. (Above,
+    # the console changed the game, which can't.)
+    page.goto(url)
+    page.wait_for_function("window.game?.debug && game.time > 0.3")
+    page.keyboard.down("KeyD")
+    page.wait_for_timeout(400)
+    page.keyboard.press("Space")
+    page.keyboard.up("KeyD")
+    page.mouse.move(350, 180)
+    page.mouse.down()
+    page.mouse.move(420, 230, steps=4)
+    page.mouse.up()
+    page.mouse.wheel(0, 120)
+    page.wait_for_timeout(900)
+    checked = page.evaluate("oxideGame.check()")
+    assert checked["ok"] and "repeating the run" in checked["checked"], checked
+    if template == "top-down":
+        fight = page.evaluate(
+            """oxideGame.run({ seeds: [1, 2] }, async (rt) => {
+                 const id = game.enemies[0].id;
+                 rt.do("teleport", game.enemies[0].x - 1.5, game.enemies[0].z);
+                 rt.do("strike", id);
+                 return [rt.ask("sees", id), rt.notes("strike", 1)[0].hit, rt.look("enemies.0.life")];
+               })"""
+        )
+        assert [r["result"] for r in fight] == [[True, True, 25]] * 2, fight
+    if template == "platformer":
+        jump = page.evaluate(
+            """oxideGame.run({}, async (rt) => {
+                 await rt.runUntil(() => game.player.grounded);
+                 const from = game.player.y;
+                 rt.do("run", 1);
+                 rt.do("jump");
+                 const up = await rt.runUntil(() => game.player.vy < 0);
+                 return [up.met, game.player.y - from, rt.notes("jump").length];
+               })"""
+        )
+        assert jump["result"][0] and close(jump["result"][1], 2.9, 0.2), jump
+    assert not problems, problems

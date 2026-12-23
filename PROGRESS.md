@@ -117,6 +117,7 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Release v1.0.26** (**published** 2026-12-23, `b2546b5`; the user installed it first and checked that it starts with his chats, Emberfall plays and New game → Platformer works): Phase 51 and its follow-up (`d230636`, `c81476f`): Game Creator, fewer checks around playtests. Version bump 1.0.25 → 1.0.26 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16); the README's Games section came with Phase 51. `scripts\win\release-1.0.26.cmd` commits the bump with `logs\commit-msg-release-1.0.26.txt`, pushes `main` and the tag `v1.0.26`; release notes in `logs\release-notes-1.0.26.md`.
 - **Phase 51b** — Scene tree, scenes as data and a Blender asset library: **done** (2026-12-23). Committed `b4048a8` with follow-ups `5e2b216`, `836cf8f`, `d4d8332`, `a231d8c`, `61f187e` and `a66ab58` (every check green on Windows); the user passed the manual exit checks at 18:22. The follow-ups came from his tests with Qwen 4 35B: the AI sees every model it makes from the front, `game_preview` shows one thing from close by and notices what walks over an edge or doesn't move, and Auto checks only commands and scripts that could do harm. Next: Phase 52. Details in Phase 51b's section below.
 - **Release v1.0.27** (2026-12-23, prepared): Phase 51b and its six follow-ups (`b4048a8` … `a66ab58`): the Scene and Assets tabs, levels as data, Blender models shown to the AI, fewer checks in Auto. Version bump 1.0.26 → 1.0.27 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16, no new migration); the README came with Phase 51b. `scripts\win\release-1.0.27.cmd` unpacks the bump (`logs\release-1.0.27.tgz`), commits it with `logs\commit-msg-release-1.0.27.txt`, pushes `main` and the tag `v1.0.27`; release notes in `logs\release-notes-1.0.27.md`.
+- **Phase 52** — The Oxide Game Runtime, and a trial on Emberfall (2026-12-23): **built**; every check green in the cloud container. Waiting for `scripts\win\phase52.cmd` on Windows, the manual exit checks and the trial (`logs\trial52\trial52.cmd`, 12 runs). Phase 52b only after the trial and the user's decision. Details in Phase 52's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -147,6 +148,50 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Linux harness after Phase 18** (Phase 19): `logs\linux-vendor.tgz` has no `dbus-secret-service`, so in `~/oxide-linux` `crates/oxide-store` is a folder with symlinked `src` and `migrations` and a `Cargo.toml` whose `secret-service` feature is `[]`. Start without the repo's `Cargo.lock` (cargo resolves offline from the vendor folder). Mirror tarball: exclude `src-tauri/binaries`, `docs/ui-parity`, `docs/*.json` and `extension/dist` too (they are large). `src-tauri` files are formatted with `rustfmt --edition 2024 --config-path rustfmt.toml <files>`.
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
+
+## Phase 52 — The Oxide Game Runtime, and a trial on Emberfall — 2026-12-23
+Status: **built; waiting for the Windows run, the manual exit checks and the trial.** `scripts\win\phase52.cmd` runs every check and commits with `logs\commit-msg-phase52.txt`. Phase 52b waits for the trial's table and the user's decision.
+
+Done:
+- **The library** (`game-runtime/`, TypeScript, no dependencies, MIT): built by `npm run game-runtime` to `game-templates/common/lib/oxide-game/` (`oxide-game.js`, readable, 42 KB; types; `GAME-RUNTIME.md`; licence). A Vitest test fails when the built files are stale.
+  - **Time:** steps of exactly 1/60 s, at most 0.1 s of catching up, a frame within 1 ms of a step counts as one. `hold`, `go`, `step(n)`, `runUntil(test, ms)` (gives the page a turn every 60 steps, because `chrome__play` stops code that runs longer than 2 s), `after(ms, fn)`.
+  - **Chance and clock** (`clock.ts`, `random.ts`): `Math.random`, `Date.now` and `performance.now` belong to the run only while a step, an input or a command runs. Each of those gets numbers of its own from the seed, so one more roll in changed code doesn't move every later one.
+  - **Input** (`input.ts`): keys, mouse, pointer and wheel events are written down with their step and element, and sent again in a repeat.
+  - **Moments:** seed, saves, page size and log, kept in a database of the runtime's own (IndexedDB). The state's values are kept every half second as changes, so a repeat after a code change can say from where on the runs differ, which values, and which note was the first to differ.
+  - **`run({ seeds | from }, fn)`:** a test in a hidden copy of the page. The game on the screen isn't touched, and several seeds take one call. `goTo` and `restart` do it in the page itself.
+  - **Answers and `check()`** as planned. Changes from outside (`game.player.life = 5` in the console) are noticed while the game is held, and warned about.
+  - **`smooth`:** three.js objects are drawn between two steps (only their matrices, only while drawing), so 60 steps look smooth on a faster screen.
+- **Templates** use it: `src/main.js` hands over `update` and `render`; commands, questions and the floor are in `src/debug.js`; strikes, bites, jumps and falls are noted with their reason. `config.maxStep` and `config.physicsStep` are gone. `pick()` works out the matrices itself (it had relied on drawing).
+- **Emberfall, copy B:** `main.js` (41 lines added, 33 removed), `debug.js` (36), `combat.js` (13), `ARCHITECTURE.md` (14), `perf.js` (5), `cloak.js` (3), `index.html` (2), `state.js` (1): 115 lines added, 41 removed, under the plan's 150. Things the plan didn't foresee: F3's timings need `realNow()`, and the cape has to be drawn along with the hero.
+- **The trial's kit** is in `logs\trial52\` (not in git: it has the user's game code). `trial52.cmd` sets up each of the 12 runs from the original (which it only reads), puts the prompt on the clipboard, keeps what the run left, and counts from Oxide's database.
+
+What was measured (cloud container, real Chrome, software drawing):
+- The *Measure* answer from 20 scripted runs with different seeds: the hero wins with **72 of 100 life**, 2.5 s from the first hit to the death, the same in all 20 (nothing in this fight is left to chance). Copy A, played live with a click, gives 72 and 2.7 s. The 20 runs took 17 s together.
+- The planted bug for *Find*: enemies on one whole side (180° to 360°) are never hit, in both copies.
+- Exit 2 and 3, scripted on copy B: after real clicks and keys, going back three times ends the fight each time at the same step with 72 life; with the skeleton's damage changed from 14 to 20 the answer names the number, the span (1 to 1.5 s) and the first other hit.
+- `check()` finds nothing wrong in Emberfall or in the templates, after real input.
+
+Deviations from PLAN.md (and why):
+- **No test address** (`g-<id>-test.localhost`). Tests keep `localStorage` and `sessionStorage` in memory everywhere, as the plan has it for Chrome. That protects the saves without a second address, and lets a hidden copy run beside the game. IndexedDB and cookies would still be shared; `GAME-RUNTIME.md` says so.
+- **No `save`/`load` hooks**, and so no Rapier snapshots: repeating is fast (about 0.3 ms a step in Emberfall), and hooks would miss what Emberfall keeps outside `game`.
+- `run()` (tests in a copy), `restart()` and `smooth` are additions.
+- `rt.look(path)` and the others are as planned; `questions` are asked with `ask(name)`.
+
+Known issues / TODO carried forward:
+- `new Date()`, `setTimeout` and loads during play aren't part of a run; `check()` notices when that matters.
+- A run longer than 30 minutes can't be repeated any more (its log is let go).
+- Text typed into input fields and touch events aren't repeated (touch arrives as pointer events).
+- A copy with sound would play it.
+- A click in `run()` isn't possible, only events sent by a script; real clicks need `chrome__play`.
+- Games made before keep their own loop.
+
+**Manual exit check:** PLAN.md's Phase 52 Exit 1–4.
+
+Notes for Phase 52b:
+- `run()` already does what `game_run` was planned for, in the page. The tools can be thin: the bridge calls `window.oxideGame`.
+- `SceneWatch.study` (51b) and `look`/`near`/`notes` together are `game_look`.
+
+Checked in the cloud container: fmt; clippy `-D warnings` (workspace); 1,013 Rust tests; typecheck, lint, Prettier, Vitest 666. Real Chrome (`cargo test -p oxide-agent --test real_games -- --ignored`): the three templates with real input, repeated exactly; `drive_runtime.py` (the plan's test list, and every example of `GAME-RUNTIME.md` run as `chrome__play` runs an eval step). **Not tried:** WebView2, a real graphics card (how smooth it looks), and a real model using the runtime: that is the trial.
 
 ## Phase 51b — Scene tree, scenes as data and a Blender asset library — 2026-12-23
 Status: **done.** Committed `b4048a8` and six follow-ups (below), every check green on Windows; the user passed the manual exit checks on 2026-12-23 18:22 (2–4 reported by name; 1, Emberfall's Scene tab, wasn't mentioned).

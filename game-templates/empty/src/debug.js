@@ -10,3 +10,15 @@ export function installDebug(game) {
   };
   window.game = game;
 }
+
+/** What `oxideGame` can tell and ask the game (lib/oxide-game/GAME-RUNTIME.md). */
+export const testing = (game) => ({
+  commands: {
+    /** Turns the cube to an angle in degrees. */
+    turn: (degrees) => void (game.cube.rotation.y = (degrees * Math.PI) / 180),
+  },
+  questions: {
+    /** How far the cube is turned, in degrees. */
+    turned: () => (game.cube.rotation.y * 180) / Math.PI,
+  },
+});

@@ -37,7 +37,7 @@ export default tseslint.config(
   },
   {
     // Test files and helpers are never hot-reloaded.
-    files: ["src/**/*.test.{ts,tsx}", "src/test/**"],
+    files: ["src/**/*.test.{ts,tsx}", "src/test/**", "game-runtime/**"],
     rules: { "react-refresh/only-export-components": "off" },
   },
 );

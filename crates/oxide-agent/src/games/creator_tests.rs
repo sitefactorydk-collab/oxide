@@ -70,6 +70,7 @@ async fn each_template_makes_a_whole_game() {
         assert_eq!((g.title.as_str(), g.template), ("Fire & <Ice>", Some(t)));
         assert_eq!(g.problem, None);
         let page = read(&g.folder, "index.html");
+        assert!(page.contains(r#""oxide-game": "./lib/oxide-game/oxide-game.js""#));
         assert!(page.contains("<title>Fire &amp; &lt;Ice&gt;</title>"));
         assert!(read(&g.folder, "MILESTONES.md").starts_with("# Fire & <Ice>: milestones"));
         // Everything the page and the modules name is there.
@@ -77,6 +78,9 @@ async fn each_template_makes_a_whole_game() {
             "style.css",
             "lib/three/three.module.js",
             "lib/three/three.core.js",
+            "lib/oxide-game/oxide-game.js",
+            "lib/oxide-game/GAME-RUNTIME.md",
+            "lib/oxide-game/LICENSE",
         ] {
             assert!(there(&g.folder, file), "{file}");
         }

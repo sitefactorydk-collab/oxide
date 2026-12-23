@@ -8,7 +8,7 @@
     "build": "npm run typecheck && vite build",
     "preview": "vite preview",
     "tauri": "tauri",
-    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p extension/tsconfig.json && tsc --noEmit -p utility-apps/tsconfig.json",
+    "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json && tsc --noEmit -p extension/tsconfig.json && tsc --noEmit -p utility-apps/tsconfig.json && tsc --noEmit -p game-runtime/tsconfig.json",
     "lint": "eslint . --max-warnings 0",
     "format": "prettier --write .",
     "format:check": "prettier --check .",
@@ -17,6 +17,7 @@
     "sdk-types": "node scripts/sdk-dts.mjs",
     "game-bridge": "node scripts/build-game-bridge.mjs",
     "game-libs": "node scripts/build-game-libs.mjs",
+    "game-runtime": "node scripts/build-game-runtime.mjs",
     "fetch-uv": "node scripts/fetch-uv.mjs",
     "extension": "node scripts/build-extension.mjs"
   },
