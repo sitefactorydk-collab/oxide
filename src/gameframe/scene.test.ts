@@ -3,6 +3,7 @@ import { isGameToHost } from "./protocol";
 import {
   describe as about,
   invert,
+  leftBehind,
   meshAt,
   ModelFiles,
   readModel,
@@ -366,4 +367,19 @@ it("says when a thing walks on over nothing, and when it is in the ground", () =
   expect(say(step(10, 1.3, -0.2), step(11, 1.3, -0.2))).toEqual([
     "hedgehog is 0.2 m deep in platform-1 instead of standing on it.",
   ]);
+});
+
+it("says when the game moves something else than what is drawn", () => {
+  const still: Array<[number, number, number]> = [
+    [10.5, 1.7, 0],
+    [10.6, 1.7, 0],
+  ];
+  const walks: Array<[number, number, number]> = [
+    [10.5, 1.5, 0],
+    [12, 1.5, 0],
+  ];
+  expect(leftBehind("hedgehog", walks, still)).toContain("hedgehog stays where it is");
+  // Both move, or neither does.
+  expect(leftBehind("hedgehog", walks, walks)).toBeNull();
+  expect(leftBehind("hedgehog", still, still)).toBeNull();
 });

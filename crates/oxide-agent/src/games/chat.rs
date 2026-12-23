@@ -104,7 +104,7 @@ pub fn preview_entry() -> ToolEntry {
              in it. While the game runs it also notices things of the scene file that walk over \
              an edge or sink into the ground. If something can't be seen, is small or looks \
              wrong, give its id as look_at instead of guessing with screenshots: you get a \
-             close-up, its size, where it is and what it stands on. It presses no keys: to play the game or test a mechanic, use chrome__play on \
+             close-up, its size, where it is, what it stands on and whether it moves. It presses no keys: to play the game or test a mechanic, use chrome__play on \
              an open_preview address."
             .into(),
         schema: json!({

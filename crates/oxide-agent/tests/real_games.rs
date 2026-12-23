@@ -264,7 +264,13 @@ scene.add(mark);
 const good = add("good", [0.4, 0.4, 0.4], 0, 0.2, "#999999");
 const over = add("over", [0.4, 0.4, 0.4], 0, 0.2, "#ff2010");
 const deep = add("deep", [0.4, 0.4, 0.4], 0, 0, "#999999");
+// Its code moves the mark, not the model.
+const stuckMark = new THREE.Group();
+stuckMark.userData.entity = { scene: "scenes/level.json", id: "stuck" };
+scene.add(stuckMark);
+add("stuck", [0.4, 0.4, 0.4], 1.7, 0.2, "#999999");
 setInterval(() => {
+  stuckMark.position.x = Math.sin(performance.now() / 300);
   const t = performance.now() / 300;
   good.position.x = Math.sin(t) * 1.5;
   deep.position.x = Math.cos(t) * 1.5;

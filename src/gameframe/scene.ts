@@ -769,6 +769,42 @@ export function entityThings(roots: Obj[]): Map<string, { o: Obj; box: Box }> {
   return out;
 }
 
+/** Where the empty objects are that only mark the place of an entity, by its id. */
+export function entityMarks(roots: Obj[]): Map<string, Vec> {
+  const out = new Map<string, Vec>();
+  const open = [...roots];
+  while (open.length > 0 && out.size < MAX_THINGS) {
+    const o = open.pop() as Obj;
+    const entity = entityOf(o);
+    if (!entity) {
+      open.push(...kids(o));
+    } else if (!worldBox(o)) {
+      const e = o.matrixWorld.elements;
+      out.set(entity.id, [at(e, 12), at(e, 13), at(e, 14)]);
+    }
+  }
+  return out;
+}
+
+/** How far apart the places something was at are. */
+function reach(places: Vec[]): number {
+  const box = noBox();
+  for (const p of places) grow(box, p);
+  return isBox(box) ? Math.hypot(...[0, 1, 2].map((i) => at(box.high, i) - at(box.low, i))) : 0;
+}
+
+/** Says when the game moves an entity's empty mark, and not what is drawn for it. */
+export function leftBehind(id: string, mark: Vec[], drawn: Vec[]): string | null {
+  // Turning on the spot shifts the middle of a lopsided model a little.
+  if (reach(mark) < 0.2 || reach(drawn) > reach(mark) * 0.3) return null;
+  const [x, y, z] = (drawn[0] ?? [0, 0, 0]).map(metre);
+  return (
+    `${id} stays where it is, though the game moves it: the code changes the position of an ` +
+    `empty object (the entity's own), while the model is in another object that stays at about ` +
+    `x ${x}, y ${y}, z ${z}. Move the object that holds the model.`
+  );
+}
+
 interface Ground {
   /** From its lowest point down to the ground; below 0 it is that deep in it. */
   gap: number;
@@ -1107,6 +1143,8 @@ export class SceneWatch {
       height: box.high[1] - box.low[1],
       ground: moved ? ground(o, box) : undefined,
     });
+    const marks = new Map<string, Vec[]>();
+    let marksMove = false;
     const began = this.now();
     let end = began + ms;
     for (;;) {
@@ -1120,7 +1158,13 @@ export class SceneWatch {
         all.push(step(o, box, moved));
         steps.set(id, all);
       }
-      if (seen.size > 0) end = Math.max(end, began + PATROL_MS);
+      for (const [id, place] of entityMarks(this.scenes())) {
+        const all = marks.get(id) ?? [];
+        all.push(place);
+        marks.set(id, all);
+        marksMove ||= reach(all) > 0.02;
+      }
+      if (seen.size > 0 || marksMove) end = Math.max(end, began + PATROL_MS);
       if (this.now() >= end) break;
       // A crowded scene is looked at less often, so the game keeps its speed.
       await wait(Math.min(end - this.now(), Math.max(120, (this.now() - start) * 10)));
@@ -1131,13 +1175,26 @@ export class SceneWatch {
     if (look?.trim()) {
       notes.push(...this.about(look, found, label));
       const way = found && steps.get(entityOf(found.o)?.id ?? "");
-      const [from, to] = [way?.[0]?.middle, way?.[way.length - 1]?.middle];
-      if (from && to && Math.hypot(to[0] - from[0], to[1] - from[1], to[2] - from[2]) > 0.02) {
-        const p = (v: Vec) => `(${v.map(metre).join(", ")})`;
+      if (way && way.length > 1) {
+        // Over the whole time: a patrol may be back where it began.
+        const box = noBox();
+        for (const s of way) grow(box, s.middle);
+        const seconds = metre((this.now() - began) / 1000);
+        const span = (["x", "y", "z"] as const).flatMap((axis, i) => {
+          const [a, b] = [at(box.low, i), at(box.high, i)];
+          return b - a > 0.02 ? [`${axis} ${metre(a)} and ${metre(b)}`] : [];
+        });
         notes.push(
-          `It moved from ${p(from)} to ${p(to)} in ${metre((this.now() - began) / 1000)} s.`,
+          span.length > 0
+            ? `In ${seconds} s it moved between ${span.join(", ")}.`
+            : `It didn't move from its place in ${seconds} s.`,
         );
       }
+    }
+    for (const [id, places] of marks) {
+      const drawn = steps.get(id)?.map((s) => s.middle);
+      const note = drawn && leftBehind(id, places, drawn);
+      if (note) notes.push(note);
     }
     for (const [id, all] of seen) notes.push(...walkNotes(id, all, label));
     let data: string | null = null;

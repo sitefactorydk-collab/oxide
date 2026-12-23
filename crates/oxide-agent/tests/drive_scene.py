@@ -187,9 +187,12 @@ with sync_playwright() as p:
 
     seen = study("over", 300)
     said_ = " ".join(seen["notes"])
-    assert "“over” is 0.4 × 0.4 × 0.4 m" in said_ and "It moved from" in said_, said_
+    assert "“over” is 0.4 × 0.4 × 0.4 m" in said_ and "it moved between x -3." in said_, said_
     assert "over goes over the edge of platform" in said_, said_
     assert "deep is 0.2 m deep in platform" in said_ and "good goes" not in said_, said_
+    assert "stuck stays where it is, though the game moves it" in said_, said_
+    assert "over stays" not in said_ and "nobody stays" not in said_, said_
+    assert "didn't move from its place" in " ".join(study("stuck", 100)["notes"])
     # It fills a good part of the close-up, from a camera 17 m away; the game's view is back.
     red = page.evaluate(
         """async (url) => {
