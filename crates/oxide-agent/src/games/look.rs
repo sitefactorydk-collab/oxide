@@ -37,29 +37,50 @@ fn models_in(folder: &str) -> Models {
         .collect()
 }
 
-/// What the numbers of one model say.
-fn measured(path: &str, file: &Path) -> String {
+/// What Oxide told the model about the files it wrote in this reply.
+#[derive(Default)]
+pub(super) struct Told {
+    /// The height each one had last, by path.
+    heights: HashMap<String, f64>,
+    /// The last one it wrote, until a script ran that wrote none.
+    fresh: Option<String>,
+}
+
+/// What the numbers of one model say, and its height. `was`: its height when Oxide last looked.
+fn measured(path: &str, file: &Path, was: Option<f64>) -> (String, Option<f64>) {
     let facts = match gltf::gltf_json(file).and_then(|j| gltf::facts(&j)) {
         Ok(f) => f,
-        Err(e) => return format!("{path}: {e}"),
+        Err(e) => return (format!("{path}: {e}"), None),
     };
     let Some((low, high)) = facts.bounds else {
-        return format!("{path} has nothing in it that has a size.");
+        return (format!("{path} has nothing in it that has a size."), None);
     };
+    let height = high[1] - low[1];
     let mut t = format!(
         "{path} is {} × {} × {} m (width × height × depth) in the game, its lowest point is at \
          y = {}, and it has {} triangles. That is the size it loads with, whatever a script \
          measures on one of its parts.",
         trim(high[0] - low[0]),
-        trim(high[1] - low[1]),
+        trim(height),
         trim(high[2] - low[2]),
         trim(low[1]),
         facts.triangles,
     );
+    if let Some(was) = was
+        && (height - was).abs() > was.abs() * 0.02
+    {
+        t.push_str(&format!(
+            " Before this call it was {} m high: if you didn't mean to change its size, the \
+             script did.",
+            trim(was)
+        ));
+    }
     if let Some(s) = facts.left_scale {
         t.push_str(&format!(
-            " Its object still has a scale of {}: it was scaled but the scale wasn't applied. \
-             Apply it (transform_apply(scale=True)) and export again.",
+            " The size is right, but its object still carries a scale of {} that wasn't applied. \
+             To apply it, select the object and run bpy.ops.object.transform_apply(\
+             location=False, rotation=True, scale=True), then export again. Don't set obj.scale \
+             to 1 yourself: that undoes the scaling and the model comes out in another size.",
             if s[0] == s[1] && s[1] == s[2] {
                 trim(s[0])
             } else {
@@ -67,7 +88,7 @@ fn measured(path: &str, file: &Path) -> String {
             }
         ));
     }
-    t
+    (t, Some(height))
 }
 
 impl GameTurn {
@@ -102,9 +123,17 @@ impl GameTurn {
         for (path, at) in new.iter().take(MAX_SHOWN) {
             let file = Path::new(&self.game().folder).join(path);
             let p = path.clone();
-            let mut text = blocking(move || Ok(measured(&p, &file)))
+            let was = self.told().heights.get(path).copied();
+            let (mut text, height) = blocking(move || Ok(measured(&p, &file, was)))
                 .await
                 .unwrap_or_default();
+            {
+                let mut told = self.told();
+                if let Some(h) = height {
+                    told.heights.insert(path.clone(), h);
+                }
+                told.fresh = Some(path.clone());
+            }
             let picture = self.games.look_at(&self.game().id, path, *at).await;
             text = format!("Oxide looked at the model this call wrote. {text}");
             if picture.is_some() {
@@ -115,7 +144,8 @@ impl GameTurn {
                      or a vehicle, answer for yourself before you go on: is its face in the left \
                      picture, and does it look to the right in the right one? If not, it is \
                      backwards and would walk backwards: turn the model 180° around Z in \
-                     Blender, apply the rotation, and export it again; don't turn it in the \
+                     Blender (obj.rotation_euler.z += math.pi, leave obj.scale alone, then \
+                     transform_apply), and export it again; don't turn it in the \
                      game's code. Look for parts that float or sink in, too.",
                 );
             } else {
@@ -143,6 +173,20 @@ impl GameTurn {
             )));
         }
         out
+    }
+
+    /// After a script that wrote no model, the first one since a model was written: the file is
+    /// still the old one, so numbers from Blender and from the game may differ.
+    pub fn unexported(&self) -> Option<ContentBlock> {
+        let path = self.told().fresh.take()?;
+        Some(ContentBlock::text(format!(
+            "This script wrote no model file: {path} is still as Oxide last saw it. If you \
+             changed the model in Blender, export it again before you measure or judge the file."
+        )))
+    }
+
+    fn told(&self) -> std::sync::MutexGuard<'_, Told> {
+        self.told.lock().unwrap_or_else(|e| e.into_inner())
     }
 }
 

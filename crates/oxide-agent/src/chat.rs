@@ -4041,11 +4041,14 @@ impl ChatService {
                 );
                 // A game's chat (Phase 51): the folder is kept before the reply's first change,
                 // and in a new game the plan comes before code.
+                let connector_script = matches!(r.entry.kind, ToolKind::Mcp { .. })
+                    && crate::full_access::connector_code(&r.input, sandbox).is_some();
                 let refused = match (&r.entry.kind, game_turn) {
                     (ToolKind::Builtin(Builtin::File(op)), Some(t)) => {
                         t.refuse(*op, &r.input, sandbox)
                     }
                     (ToolKind::Builtin(Builtin::SceneEdit), Some(t)) => t.refuse_code(),
+                    (ToolKind::Mcp { .. }, Some(t)) if connector_script => t.refuse_code(),
                     _ => None,
                 };
                 let writes = game_turn.filter(|_| refused.is_none() && may_write(&r.entry));
@@ -4218,7 +4221,11 @@ impl ChatService {
                         ToolKind::Mcp { .. }
                             | ToolKind::Builtin(Builtin::RunCommand | Builtin::RunPython)
                     );
-                    out.content.extend(t.new_models(made).await);
+                    let looked = t.new_models(made).await;
+                    if looked.is_empty() && connector_script && !out.is_error {
+                        out.content.extend(t.unexported());
+                    }
+                    out.content.extend(looked);
                 }
                 // The hints for refused browser calls (Phase 44: they used to be added only to
                 // calls that failed before running).
@@ -11111,7 +11118,7 @@ class Agent:
                 secrets.clone(),
                 fake_connector(f.fake.clone()),
             ));
-            let tools = Tools::new(None, secrets, None)
+            let tools = Tools::new(Some(fs_mcp()), secrets, None)
                 .with_skills(skills)
                 .with_games(games.clone());
             f.service = ChatService::new(f.store.clone(), registry, f.sink.clone(), tools);
@@ -11225,6 +11232,36 @@ class Agent:
         let turn = g.games.turn(&g.f.chat.id, false).await.expect("a turn");
         assert!(!turn.prompt().contains("Write no code"));
         assert!(turn.prompt().contains("DESIGN.md"));
+    }
+
+    #[tokio::test]
+    async fn a_new_game_has_a_plan_before_models_are_made() {
+        let script = |id: &str| call(id, "fs__write", r#"{"code":"import bpy"}"#);
+        // Looking around with a connector is fine, and so is the plan itself.
+        let mut first = call("c1", "fs__write", r#"{"path":"view"}"#);
+        first.extend(script("c2"));
+        let plan = json!({"path": "DESIGN.md", "content": "# Swamp"}).to_string();
+        let g = GameFixture::new(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(call("c3", "write_file", &plan), StopReason::ToolUse),
+                turn(script("c4"), StopReason::ToolUse),
+                turn(vec![text("Shall I start?")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "a troll in a swamp",
+            None,
+        )
+        .await;
+        let m = g.run().await;
+        assert!(!result_of(&m, "c1").1);
+        let (why, failed) = result_of(&m, "c2");
+        assert!(
+            failed && why.contains("DESIGN.md and MILESTONES.md first"),
+            "{why}"
+        );
+        let (why, failed) = result_of(&m, "c4");
+        assert!(failed && why.contains("End your reply now"), "{why}");
     }
 
     #[tokio::test]

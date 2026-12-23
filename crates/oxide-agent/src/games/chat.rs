@@ -134,6 +134,7 @@ pub struct GameTurn {
     changed: AtomicBool,
     /// The game's models as they were after the last call ([`super::look`]).
     pub(super) models: Mutex<super::look::Models>,
+    pub(super) told: Mutex<super::look::Told>,
     /// The scene files there were at the start (`scene_edit` is offered when there are any).
     scenes: Vec<String>,
 }
@@ -186,7 +187,8 @@ impl GameTurn {
                  sentences, the controls, how it is won and lost, what is in it, how it looks) \
                  and replace MILESTONES.md with 3 to 6 small milestones that each end in \
                  something playable. Then stop: sum up the plan in a few lines and ask whether \
-                 to start with milestone 1. Write no code before the user says yes."
+                 to start with milestone 1. Write no code before the user says yes, and make or export nothing in \
+                 Blender: looking is fine."
             ));
         } else if docs.contains(&"MILESTONES.md") {
             s.push_str(
@@ -220,7 +222,8 @@ impl GameTurn {
         !self.scenes.is_empty()
     }
 
-    /// Whether the game itself may be changed now, also by `scene_edit`.
+    /// Whether the game itself may be changed now, also by `scene_edit` and by a script for a
+    /// connector (Blender makes models for a game nobody has agreed on yet).
     pub fn refuse_code(&self) -> Option<String> {
         if !self.plan_first {
             return None;
@@ -238,8 +241,8 @@ impl GameTurn {
         Some(format!(
             "Nothing was changed. This new game has no {DESIGN_FILE} yet. If the user described a \
              game to make, write {DESIGN_FILE} and MILESTONES.md first, then stop and ask for \
-             their yes. If they only asked for a small change to the game as it is, make this \
-             call again."
+             their yes. If they only asked for a small change to the game as it is, or for one \
+             model, make this call again."
         ))
     }
 
@@ -438,6 +441,7 @@ impl Games {
             started: AtomicBool::new(false),
             changed: AtomicBool::new(false),
             models: Mutex::new(Default::default()),
+            told: Mutex::new(Default::default()),
             scenes,
             game,
         })

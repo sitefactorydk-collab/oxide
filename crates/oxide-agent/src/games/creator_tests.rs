@@ -571,7 +571,8 @@ async fn a_model_the_ai_wrote_is_measured_and_shown_from_its_front() {
     assert_eq!(kinds.len(), 3, "{kinds:?}");
     assert!(
         kinds[0].contains("0.5 × 0.9 × 0.25 m")
-            && kinds[0].contains("still has a scale of 0.5")
+            && kinds[0].contains("still carries a scale of 0.5")
+            && kinds[0].contains("Don't set obj.scale")
             && kinds[0].contains("turn the model 180° around Z"),
         "{}",
         kinds[0]
@@ -582,6 +583,25 @@ async fn a_model_the_ai_wrote_is_measured_and_shown_from_its_front() {
         *painter.asked.lock().expect("asked"),
         ["assets/one.gltf", "assets/two.glb"]
     );
+    // A script that wrote none: said once, until the next export.
+    let unexported = || match turn.unexported() {
+        Some(ContentBlock::Text { text }) => text,
+        _ => String::new(),
+    };
+    assert!(unexported().contains("assets/two.glb is still as Oxide last saw it"));
+    assert_eq!(unexported(), "");
+    // Another size than last time is pointed out.
+    left["nodes"][1] = serde_json::json!({"mesh": 0});
+    put("assets/one.gltf", left.to_string().as_bytes());
+    let said = turn.new_models(true).await;
+    let Some(ContentBlock::Text { text }) = said.first() else {
+        panic!("{said:?}")
+    };
+    assert!(
+        text.contains("Before this call it was 0.9 m high"),
+        "{text}"
+    );
+    assert!(!text.contains("carries a scale"), "{text}");
     // A file tool's change is only remembered.
     put("assets/three.glb", &glb);
     assert!(turn.new_models(false).await.is_empty());

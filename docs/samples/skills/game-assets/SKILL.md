@@ -60,8 +60,8 @@ for o in list(coll.objects):            # only this asset's old objects
   `origin_set(type='ORIGIN_CURSOR')`), then apply all transforms
   (`transform_apply(location=True, rotation=True, scale=True)`).
 - **Size:** decide the height in metres before you model, and check the printed box against it. If
-  you resize later (`obj.scale = …`), apply the scale again before you export: a scale left on the
-  object makes every measurement in the game confusing.
+  you resize later (`obj.scale = …`), run `transform_apply` with that scale still set, before you
+  export. Never set `obj.scale` back to 1 by hand: that undoes the resize.
 - **Materials:** Principled BSDF with Base Color and Roughness, one material per surface type.
   Textures are embedded in the GLB. Poly Haven textures at 1k or 2k only (larger ones freeze Blender).
 - Print the triangle count and bounding box at the end of the script, and read them.
