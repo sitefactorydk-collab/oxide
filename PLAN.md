@@ -1929,7 +1929,7 @@ Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the U
 3. Change the barrel in Blender: Compare shows both versions, and the checkpoint brings the old one back.
 4. With Blender closed, the tab says so.
 
-*Built 2026-12-23* (see PROGRESS.md; the manual checks on Windows are open). Deviations: the list of models has still pictures, and the selected one turns; the box around an object is drawn over the page, not into the scene, so nothing in the game changes; a model's file is found by the vertex counts and bounds of its meshes, because three.js doesn't keep it; an entity without a model or a shape marks a place (starts, spawn points); colours of shapes are in `props`; a model exported by hand while the game runs shows at once in Assets, but in the game only after Reload.
+*Done 2026-12-23* (see PROGRESS.md, also for six follow-ups from the user's tests). Deviations: the list of models has still pictures, and the selected one turns; the box around an object is drawn over the page, not into the scene, so nothing in the game changes; a model's file is found by the vertex counts and bounds of its meshes, because three.js doesn't keep it; an entity without a model or a shape marks a place (starts, spawn points); colours of shapes are in `props`; a model exported by hand while the game runs shows at once in Assets, but in the game only after Reload.
 
 ### Phase 52 — The Oxide Game Runtime, and a trial on Emberfall
 **Goal:** a small library that gives a game exact time, repeatable runs and answers to questions, then a measurement of whether it helps a local model. **Phase 52b starts only if the trial passes.**

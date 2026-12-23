@@ -195,6 +195,7 @@ describe("the scene of a game", () => {
     const p = within(await pane());
     fireEvent.click(await p.findByRole("button", { name: /^crate-1/ }));
     const x = await p.findByRole("textbox", { name: "Position x" });
+    for (const axis of ["x", "y", "z"]) expect(p.getByText(axis)).toBeVisible();
     const y = p.getByRole("textbox", { name: "Position y" });
     expect(x).toHaveValue("4");
     x.focus();
@@ -321,6 +322,8 @@ describe("the models of a game", () => {
     expect(dialog.getByRole("textbox", { name: "Id" })).toHaveValue("rock-1");
     // It stands on the ground whatever its origin.
     expect(dialog.getByRole("textbox", { name: "Position y" })).toHaveValue("0.6");
+    // The letters are on the screen too, not only in the labels.
+    for (const axis of ["x", "y", "z"]) expect(dialog.getByText(axis)).toBeVisible();
     fireEvent.change(dialog.getByRole("textbox", { name: "Position x" }), {
       target: { value: "3" },
     });

@@ -78,16 +78,18 @@ export function PlaceAssetDialog({
           Position in metres (y is up)
           <div className="flex gap-2">
             {(["x", "y", "z"] as const).map((axis, i) => (
-              <input
-                key={axis}
-                inputMode="decimal"
-                aria-label={`Position ${axis}`}
-                value={position[i]}
-                onChange={(e) =>
-                  setPosition((p) => p.map((v, k) => (k === i ? e.target.value : v)))
-                }
-                className={FIELD}
-              />
+              <div key={axis} className="flex min-w-0 flex-1 items-center gap-1.5">
+                <span aria-hidden>{axis}</span>
+                <input
+                  inputMode="decimal"
+                  aria-label={`Position ${axis}`}
+                  value={position[i]}
+                  onChange={(e) =>
+                    setPosition((p) => p.map((v, k) => (k === i ? e.target.value : v)))
+                  }
+                  className={FIELD}
+                />
+              </div>
             ))}
           </div>
         </div>

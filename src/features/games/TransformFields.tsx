@@ -86,6 +86,15 @@ export function TransformFields({
       }}
     >
       <legend className="sr-only">Where it stands</legend>
+      <div aria-hidden className="flex items-center gap-1.5 text-center text-xs text-fg-subtle">
+        <span className="w-16 shrink-0" />
+        {AXES.map((axis) => (
+          <span key={axis} className="min-w-0 flex-1">
+            {axis}
+          </span>
+        ))}
+        <span className="w-4 shrink-0" />
+      </div>
       {ROWS.map(([field, label, unit]) => (
         <div key={field} className="flex items-center gap-1.5">
           <span className="w-16 shrink-0 text-sm text-fg-muted">{label}</span>
