@@ -120,6 +120,8 @@ pub struct GameSession {
     pub session: String,
     /// The page's address.
     pub url: String,
+    /// The address of the game's folder (ends with `/`).
+    pub base_url: String,
     /// The game has an origin of its own, so its saves are kept apart from other games'.
     /// `false` where this system can't open `*.localhost` addresses.
     pub own_origin: bool,

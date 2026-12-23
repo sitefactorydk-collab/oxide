@@ -3,6 +3,8 @@ export const game = {
   /** Seconds played. */
   time: 0,
   cube: null,
+  /** What the scene file placed (scene.js): each as in the file, with its `object`. */
+  entities: [],
   // Filled in by view.js.
   renderer: null,
   scene: null,

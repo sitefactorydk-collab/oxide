@@ -28,6 +28,7 @@ import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { inTauri } from "@/lib/platform";
 import { toast } from "@/lib/toast";
+import { useInserts } from "./inserts";
 import { ModelPicker } from "./ModelPicker";
 import { PlusMenu } from "./PlusMenu";
 import { PermissionModeMenu } from "@/features/permissions/PermissionModeMenu";
@@ -59,6 +60,7 @@ export function Composer({
   onStop,
   placeholder,
   autoFocus,
+  takesInserts = false,
   conversationId,
   projectId = null,
   leafId = null,
@@ -74,6 +76,8 @@ export function Composer({
   onStop?: () => void;
   placeholder?: string;
   autoFocus?: boolean;
+  /** Text inserted from a workspace (`useInserts`) goes into this box. */
+  takesInserts?: boolean;
   /** The chat this composer writes in (`undefined` on the new chat screens). */
   conversationId?: string;
   /** The project a new chat starts in (its linked folders show as chips; Phase 33). */
@@ -150,6 +154,21 @@ export function Composer({
     // `files` and `onChange` change identity on every render; only a new note matters.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [returned, conversationId]);
+
+  // Text the scene or the models beside this chat put into its box.
+  const waiting = useInserts((x) => (takesInserts ? x.waiting : null));
+  useEffect(() => {
+    if (waiting === null) return;
+    const text = useInserts.getState().take();
+    if (text === null) return;
+    const current = valueRef.current.trimEnd();
+    onChange(current ? `${current}\n${text}` : text);
+    const ta = textareaRef.current;
+    ta?.focus();
+    // After the new text is in the box: the user goes on writing behind it.
+    requestAnimationFrame(() => ta?.setSelectionRange(ta.value.length, ta.value.length));
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- as above
+  }, [waiting]);
 
   const queueNote = (cid: string, text: string) => {
     const attachments = files.ready;

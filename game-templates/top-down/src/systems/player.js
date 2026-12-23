@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { config } from "../config.js";
 import { isDown, mouse, pick, wasPressed } from "../input.js";
+import { standsFor } from "../scene.js";
 import { hurt } from "./enemies.js";
 import { move } from "./map.js";
 
@@ -37,6 +38,7 @@ function body() {
 
 export function init(game) {
   const mesh = body();
+  standsFor(mesh, game.starts.player.entity);
   game.scene.add(mesh);
   game.player = { mesh };
   reset(game);

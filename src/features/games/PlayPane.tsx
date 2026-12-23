@@ -11,11 +11,12 @@ import {
   type ConsoleState,
 } from "./consoleLines";
 import { GameConsole } from "./GameConsole";
-import { GameFrame, type CapturePicture, type GameEvents } from "./GameFrame";
+import { GameFrame, type GameEvents, type GameLink } from "./GameFrame";
 import type { GameOutput } from "./gameOutput";
 import { gameKeys } from "./queries";
 import { useGamePreview, type PageRun } from "./useGamePreview";
 import type { GameReload } from "./useGameReload";
+import type { SceneView } from "./useSceneView";
 
 /**
  * WebKit (macOS, Linux) forgets what a framed page of another origin stored when the app
@@ -32,27 +33,31 @@ export function PlayPane({
   onLooking,
   stageRef,
   frameRef,
+  linkRef,
+  scene,
   onFix,
 }: {
   session: GameSession;
   play: GameReload;
   output: GameOutput;
-  /** The Play view is showing. */
+  /** The game is showing. */
   inView: boolean;
   /** The AI looks at the game (`game_preview`): it has to be drawn, whatever is showing. */
   onLooking: (looking: boolean) => void;
   /** What full screen shows. */
   stageRef: RefObject<HTMLDivElement | null>;
   frameRef: RefObject<HTMLIFrameElement | null>;
+  linkRef: RefObject<GameLink | null>;
+  scene: Pick<SceneView, "onStart" | "onDrawn" | "onPicked">;
   onFix: (message: string) => void;
 }) {
   const id = session.game.id;
   const qc = useQueryClient();
   const run = useRef<PageRun>({ loads: 0, drawn: false, output: EMPTY_CONSOLE });
-  const capture = useRef<CapturePicture | null>(null);
   /** The console opened because the game failed to start. */
   const openedItself = useRef(false);
   const { set, setOpen } = output;
+  const { onStart, onDrawn, onPicked } = scene;
   const show = useCallback(
     (next: ConsoleState) => {
       run.current.output = next;
@@ -66,6 +71,7 @@ export function PlayPane({
         run.current.loads += 1;
         run.current.drawn = false;
         show(EMPTY_CONSOLE);
+        onStart();
       },
       onLog: (entries, dropped) => {
         show(addLines(run.current.output, entries, dropped));
@@ -80,16 +86,18 @@ export function PlayPane({
         // It works again: the drawer goes as it came.
         if (openedItself.current && errorCount(run.current.output) === 0) setOpen(false);
         openedItself.current = false;
+        onDrawn();
       },
+      onPicked,
       onPicture: (data) => {
         void unwrap(commands.saveGamePicture(id, data))
           .then(() => qc.invalidateQueries({ queryKey: gameKeys.list() }))
           .catch(() => {});
       },
     }),
-    [id, qc, setOpen, show],
+    [id, qc, setOpen, show, onStart, onDrawn, onPicked],
   );
-  useGamePreview(id, run, capture, play.refresh, onLooking);
+  useGamePreview(id, run, linkRef, play.refresh, onLooking);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
@@ -120,7 +128,7 @@ export function PlayPane({
           frameRef={frameRef}
           events={events}
           mayFocus={() => inView && play.mayFocus()}
-          captureRef={capture}
+          linkRef={linkRef}
         />
       </div>
       {output.open && (

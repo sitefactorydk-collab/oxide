@@ -1,8 +1,9 @@
-// Starts the game: the view, every model, then each system's init(), then the loop.
+// Starts the game: the view, the models and the scene, then each system's init(), then the loop.
 import { loadAll } from "./assets.js";
 import { config } from "./config.js";
 import { installDebug } from "./debug.js";
 import * as input from "./input.js";
+import { loadScene } from "./scene.js";
 import { game } from "./state.js";
 import { createView } from "./view.js";
 import * as camera from "./systems/camera.js";
@@ -18,6 +19,7 @@ const systems = [input, physics, level, player, rules, camera, hud];
 createView(game);
 try {
   await loadAll();
+  await loadScene(game, "scenes/level.json");
   for (const s of systems) await s.init?.(game);
 } catch (e) {
   document.getElementById("message").textContent = "The game couldn't start.";

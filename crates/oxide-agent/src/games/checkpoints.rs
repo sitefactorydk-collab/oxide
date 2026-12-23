@@ -14,8 +14,8 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use oxide_core::{
-    FileChangeKind, GameChange, GameCheckpoint, GameCheckpointSummary, GameCheckpoints, GameFile,
-    GameLeftOut, GameLeftOutReason, GameRestorePlan,
+    FileChangeKind, GameAssetVersion, GameChange, GameCheckpoint, GameCheckpointSummary,
+    GameCheckpoints, GameFile, GameLeftOut, GameLeftOutReason, GameRestorePlan,
 };
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -118,13 +118,21 @@ impl Manifest {
 }
 
 /// Where a content is kept.
-fn blob(store: &Path, hash: &str) -> PathBuf {
+pub(crate) fn blob(store: &Path, hash: &str) -> PathBuf {
     store.join(&hash[..2]).join(hash)
 }
 
 /// A hash from a manifest is only ever used as a file name when it looks like one.
-fn valid_hash(h: &str) -> bool {
+pub(crate) fn valid_hash(h: &str) -> bool {
     h.len() == 64 && h.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+/// The hash a checkpoint would give a file's content.
+pub(super) fn hash_of(file: &Path) -> std::io::Result<String> {
+    let mut from = std::fs::File::open(file)?;
+    let mut hash = Sha256::new();
+    std::io::copy(&mut from, &mut hash)?;
+    Ok(hash.finalize().iter().map(|b| format!("{b:02x}")).collect())
 }
 
 /// Copies a file into the store under its content's hash. What is hashed is what is kept,
@@ -304,7 +312,46 @@ fn bring_back(root: &Path, store: &Path, path: &str, hash: &str) -> Result<(), S
 }
 
 impl Games {
-    fn checkpoint_store(&self, id: &str) -> Result<PathBuf, AgentError> {
+    /// The contents a file had in the checkpoints, newest first; `now`: the hash of the one it
+    /// has, which is left out. Only those Oxide still has.
+    pub(super) async fn versions_of(
+        &self,
+        id: &str,
+        path: &str,
+        now: Option<&str>,
+    ) -> Result<Vec<GameAssetVersion>, AgentError> {
+        let list = self.0.store.list_game_checkpoints(id).await?;
+        let mut manifests: HashMap<String, String> =
+            self.0.store.game_manifests(id).await?.into_iter().collect();
+        let store = self.checkpoint_store(id)?;
+        let (path, now) = (path.to_owned(), now.map(str::to_owned));
+        blocking(move || {
+            let mut seen: HashSet<String> = now.into_iter().collect();
+            let mut out = Vec::new();
+            for c in list {
+                let Some(e) = manifests
+                    .remove(&c.id)
+                    .and_then(|m| Manifest::parse(&m).ok())
+                    .and_then(|mut m| m.files.remove(&path))
+                else {
+                    continue;
+                };
+                if valid_hash(&e.h) && seen.insert(e.h.clone()) && blob(&store, &e.h).is_file() {
+                    out.push(GameAssetVersion {
+                        hash: e.h,
+                        size: e.s,
+                        checkpoint: c.label,
+                        created_at: c.created_at,
+                    });
+                }
+            }
+            Ok(out)
+        })
+        .await
+    }
+
+    /// Where the contents of a game's checkpoints are kept.
+    pub(super) fn checkpoint_store(&self, id: &str) -> Result<PathBuf, AgentError> {
         Ok(self
             .dir_of(id)
             .ok_or(AgentError::NotFound("game"))?

@@ -352,6 +352,7 @@ export function ChatView({
             value={draft}
             onChange={setDraft}
             autoFocus={autoFocus}
+            takesInserts={embedded}
             streaming={isLive}
             onStop={() => stop.mutate(id)}
             modelId={convo.model}

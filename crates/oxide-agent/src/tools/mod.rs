@@ -122,6 +122,9 @@ pub enum Builtin {
     /// Reload the chat's game in Creative Studio and look at it (Phase 51; run by the chat
     /// service, which knows the chat's game).
     GamePreview,
+    /// Change a scene file of the chat's game by entity id (Phase 51b; run by the chat
+    /// service, like the game preview).
+    SceneEdit,
     /// Ask the user to turn on a capability that is off (Phase 49; always shows a card; run
     /// by the chat service, which knows the chat's capabilities).
     RequestCapability,
@@ -148,6 +151,7 @@ impl Builtin {
             Builtin::ReportIssue => oxide_core::REPORT_ISSUE,
             Builtin::Preview => oxide_core::workspace::OPEN_PREVIEW,
             Builtin::GamePreview => crate::games::chat::GAME_PREVIEW,
+            Builtin::SceneEdit => oxide_core::SCENE_EDIT,
             Builtin::RequestCapability => oxide_core::REQUEST_CAPABILITY,
         }
     }
@@ -236,7 +240,9 @@ impl ToolEntry {
             ToolKind::Builtin(Builtin::ProjectSearch) => ToolUsageKind::ProjectSearch,
             ToolKind::Builtin(Builtin::Artifact) => ToolUsageKind::Artifact,
             ToolKind::Builtin(Builtin::LoadSkill | Builtin::SaveSkill) => ToolUsageKind::Skill,
-            ToolKind::Builtin(Builtin::File(_) | Builtin::AppBuild(_)) => ToolUsageKind::File,
+            ToolKind::Builtin(Builtin::File(_) | Builtin::AppBuild(_) | Builtin::SceneEdit) => {
+                ToolUsageKind::File
+            }
             ToolKind::Builtin(Builtin::TaskList) => ToolUsageKind::Tasks,
             ToolKind::Builtin(Builtin::RunCommand) => ToolUsageKind::Shell,
             ToolKind::Builtin(Builtin::RunPython) => ToolUsageKind::Python,
@@ -672,6 +678,7 @@ impl Tools {
                 | Builtin::ReportIssue
                 | Builtin::Preview
                 | Builtin::GamePreview
+                | Builtin::SceneEdit
                 | Builtin::RequestCapability,
             )
             | ToolKind::SandboxFile { .. }
@@ -937,6 +944,7 @@ pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
         Builtin::ReportIssue => return crate::reports::report_entry(oxide_core::ISSUES_REPO),
         Builtin::Preview => return crate::preview::preview_entry(),
         Builtin::GamePreview => return crate::games::chat::preview_entry(),
+        Builtin::SceneEdit => return crate::games::scenes::scene_edit_entry(),
         Builtin::RequestCapability => {
             return crate::capabilities::request_entry(&oxide_core::Capability::ALL);
         }
@@ -1122,6 +1130,7 @@ pub fn usage_label(entry_tool: &str, input: &Value) -> Option<String> {
             Some(k) => Some(format!("Updated {k}")),
             None => s("name").map(|n| format!("Created {}", oxide_core::extension::skill_slug(&n))),
         },
+        oxide_core::SCENE_EDIT => crate::games::scenes::label(input),
         _ => [
             "path", "file", "filename", "url", "uri", "query", "q", "name", "title", "command",
             "repoName",

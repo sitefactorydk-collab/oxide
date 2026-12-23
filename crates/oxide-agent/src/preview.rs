@@ -18,6 +18,7 @@
 //!   every other page's. Its HTML pages (as sent, not the files) start with Oxide's game
 //!   bridge (`src/gameframe/bridge.ts`). The server takes the first free port of
 //!   [`GAME_PORTS`]: a page's saves belong to its address, port included.
+//! - Under a game's `__oxide/` is the asset viewer (Phase 51b, [`crate::games::viewer`]).
 //! - The files each mount served are noted with their modification times (Phase 46b), so a
 //!   playtest of a page whose files changed since it loaded them says to reload it.
 
@@ -33,6 +34,8 @@ use rand::RngCore as _;
 use tokio::io::{AsyncReadExt as _, AsyncSeekExt as _, AsyncWriteExt as _};
 use tokio::net::{TcpListener, TcpStream};
 use tokio::sync::OnceCell;
+
+use crate::games::viewer;
 
 /// The most bytes a request's head may have.
 const MAX_HEAD: usize = 16 * 1024;
@@ -50,6 +53,8 @@ struct Mount {
     conversation_id: String,
     /// The game it serves (then `conversation_id` is empty).
     game: Option<String>,
+    /// Where the game's checkpoints keep contents, for the asset viewer (Phase 51b).
+    versions: Option<PathBuf>,
 }
 
 /// A game's addresses while it is open (both end with `/`).
@@ -272,6 +277,7 @@ impl Previews {
                         root,
                         conversation_id: String::new(),
                         game: Some(game_id.to_owned()),
+                        versions: None,
                     },
                 );
                 t
@@ -281,6 +287,15 @@ impl Previews {
             own_url: format!("http://g-{game_id}.localhost:{port}/"),
             shared_url: format!("http://127.0.0.1:{port}/p/{token}/"),
         })
+    }
+
+    /// Lets the asset viewer of an open game show what its checkpoints keep in `store`.
+    pub fn set_versions(&self, game_id: &str, store: PathBuf) {
+        for m in lock(&self.0.mounts).values_mut() {
+            if m.game.as_deref() == Some(game_id) {
+                m.versions = Some(store.clone());
+            }
+        }
     }
 
     /// Stops serving a game.
@@ -383,6 +398,7 @@ impl Previews {
                             root: root.clone(),
                             conversation_id: conversation_id.to_owned(),
                             game: None,
+                            versions: None,
                         },
                     );
                     t
@@ -512,9 +528,31 @@ impl Previews {
             } else {
                 return respond(&mut stream, 400, "Bad host", head_only).await;
             };
-        let bridged = lock(&self.0.mounts)
+        let game = lock(&self.0.mounts)
             .get(&token)
-            .is_some_and(|m| m.game.is_some());
+            .filter(|m| m.game.is_some())
+            .map(|m| m.versions.clone());
+        let bridged = game.is_some();
+        // The asset viewer's own files.
+        if let Some(versions) = game
+            && let Some(own) = tail.trim_start_matches('/').strip_prefix(viewer::PREFIX)
+        {
+            let own = own.to_owned();
+            let found =
+                tokio::task::spawn_blocking(move || viewer::find(&own, versions.as_deref()))
+                    .await
+                    .unwrap_or(None);
+            return match found {
+                Some(viewer::Own::Text(name, body)) => {
+                    let kind = content_type(Path::new(name));
+                    send(&mut stream, 200, "OK", kind, body, head_only).await
+                }
+                Some(viewer::Own::File(file)) => {
+                    serve_file(&mut stream, &file, req.header("range"), head_only).await
+                }
+                None => respond(&mut stream, 404, "Not found", head_only).await,
+            };
+        }
         let (this, t, path) = (self.clone(), token.clone(), url_path.to_owned());
         let resolved = tokio::task::spawn_blocking(move || this.resolve(&t, &tail, &path))
             .await
@@ -1231,4 +1269,4 @@ pub(crate) async fn with_stale_code_hint(
 
 #[cfg(test)]
 #[path = "preview_tests.rs"]
-mod tests;
+pub(crate) mod tests;

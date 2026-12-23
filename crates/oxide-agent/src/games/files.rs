@@ -71,7 +71,7 @@ fn modified(meta: &std::fs::Metadata) -> i64 {
 }
 
 /// The file tools on the game's folder alone. Deleting moves to `_to_delete`.
-fn sandbox(folder: &str) -> Result<Sandbox, AgentError> {
+pub(super) fn sandbox(folder: &str) -> Result<Sandbox, AgentError> {
     let s = Sandbox::from_folders(
         &[ChatFolder {
             path: folder.to_owned(),
@@ -89,7 +89,7 @@ fn sandbox(folder: &str) -> Result<Sandbox, AgentError> {
 }
 
 /// A path the window sent, as one inside the game's folder.
-fn relative(path: &str) -> Result<&str, AgentError> {
+pub(super) fn relative(path: &str) -> Result<&str, AgentError> {
     let path = path.trim();
     let bad = path.is_empty()
         || path.ends_with('/')
@@ -106,12 +106,12 @@ fn relative(path: &str) -> Result<&str, AgentError> {
 const BOM: char = '\u{feff}';
 
 /// The text as the editor shows it: no byte order mark, `\n` line endings.
-fn shown(raw: &str) -> String {
+pub(super) fn shown(raw: &str) -> String {
     raw.strip_prefix(BOM).unwrap_or(raw).replace("\r\n", "\n")
 }
 
 /// `text` from the editor in the style `old` had on disk.
-fn like(old: &str, text: &str) -> String {
+pub(super) fn like(old: &str, text: &str) -> String {
     let crlf = old.matches("\r\n").count() * 2 > old.matches('\n').count();
     let body = text.replace("\r\n", "\n");
     let body = if crlf {

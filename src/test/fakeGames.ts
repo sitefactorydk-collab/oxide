@@ -1,11 +1,18 @@
 import type {
+  BlenderStatus,
   CommandError,
   Game,
+  GameAsset,
+  GameAssets,
+  GameAssetVersion,
   GameCheckpoint,
   GameFolderInfo,
   GamePreviewReport,
   GameRestorePlan,
+  GameScene,
   Result,
+  SceneChange,
+  SceneEntity,
   commands as RealCommands,
 } from "@/bindings";
 
@@ -36,6 +43,14 @@ interface FakeGamesState {
   chats: Map<string, string[]>;
   linked: Array<[string, string]>;
   answers: Array<{ requestId: string; report: GamePreviewReport }>;
+  scenes: GameScene[];
+  /** Changes made in the Scene and Assets views. */
+  changes: Array<{ path: string; change: SceneChange }>;
+  /** Refuses the next change with this. */
+  refuse: string | null;
+  assets: GameAssets;
+  versions: Map<string, GameAssetVersion[]>;
+  blender: BlenderStatus;
   next: number;
 }
 
@@ -63,6 +78,12 @@ export function resetFakeGames(): void {
     chats: new Map(),
     linked: [],
     answers: [],
+    scenes: [],
+    changes: [],
+    refuse: null,
+    assets: { assets: [], missing: [], more: false },
+    versions: new Map(),
+    blender: { state: "ready", server: "3d", problem: null },
     next: 1,
   };
 }
@@ -86,6 +107,36 @@ export function fakeGame(change: Partial<Game> = {}): Game {
     pictureAt: null,
     template: null,
     problem: null,
+    ...change,
+  };
+}
+
+/** An entity of a scene file. */
+export function fakeEntity(id: string, change: Partial<SceneEntity> = {}): SceneEntity {
+  return {
+    id,
+    model: null,
+    shape: "box",
+    position: [0, 0, 0],
+    rotation: [0, 0, 0],
+    scale: [1, 1, 1],
+    solid: false,
+    tags: [],
+    ...change,
+  };
+}
+
+/** A model of 1 × 1.2 × 1 m that stands on its origin. */
+export function fakeAsset(path: string, change: Partial<GameAsset> = {}): GameAsset {
+  return {
+    path,
+    size: 20_480,
+    modifiedAt: 1,
+    triangles: 412,
+    low: [-0.5, 0, -0.5],
+    dimensions: [1, 1.2, 1],
+    animations: [],
+    warnings: [],
     ...change,
   };
 }
@@ -160,7 +211,8 @@ export function fakeGameCommands(
       game.lastPlayedAt = Date.now();
       const session = `s${g.next++}`;
       g.open.push(session);
-      return ok({ game, session, url: fakeGameUrl(id), ownOrigin: g.ownOrigin });
+      const url = fakeGameUrl(id);
+      return ok({ game, session, url, baseUrl: url, ownOrigin: g.ownOrigin });
     },
     stopGame: (_id, session) => {
       g.open = g.open.filter((s) => s !== session);
@@ -262,5 +314,24 @@ export function fakeGameCommands(
       g.answers.push({ requestId, report });
       return ok(true);
     },
+    gameScenes: () => ok(g.scenes),
+    changeGameScene: (_id, path, change) => {
+      if (g.refuse) return fail("invalid", g.refuse);
+      g.changes.push({ path, change });
+      const scene = g.scenes.find((s) => s.path === path);
+      if (!scene) return fail("invalid", `${path} isn't there.`);
+      if (change.kind === "place") {
+        const { id, model, position, solid } = change;
+        scene.entities.push(fakeEntity(id, { model, shape: null, position, solid }));
+      } else {
+        const { position, rotation, scale } = change;
+        const entity = scene.entities.find((e) => e.id === change.id);
+        Object.assign(entity ?? {}, { position, rotation, scale });
+      }
+      return ok(null);
+    },
+    gameAssets: () => ok(g.assets),
+    gameAssetVersions: (_id, path) => ok(g.versions.get(path) ?? []),
+    blenderStatus: () => ok(g.blender),
   } satisfies Partial<C>;
 }

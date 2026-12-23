@@ -1,6 +1,13 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import type { GameSession } from "@/bindings";
-import { isGameToHost, type GameLogEntry, type HostToGame } from "@/gameframe/protocol";
+import {
+  isGameToHost,
+  type GameLogEntry,
+  type GameToHost,
+  type HostToGame,
+  type SceneNode,
+  type SceneObject,
+} from "@/gameframe/protocol";
 
 /**
  * What a game's frame may do. `allow-same-origin` keeps the game's own origin (its saves);
@@ -24,13 +31,24 @@ export interface GameEvents {
   /** The game drew something for the first time since `onStart`. */
   onDrawn: () => void;
   onPicture: (dataUrl: string) => void;
+  /** The user clicked something while picking (`null`: nothing was there). */
+  onPicked: (object: SceneObject | null) => void;
 }
 
-/** Asks the running game for a picture of its canvas, or why there is none. */
-export type CapturePicture = (maxSide: number) => Promise<{ data: string | null; why?: string }>;
+/** What can be asked of the running game. */
+export interface GameLink {
+  /** A picture of its canvas, or why there is none. */
+  capture: (maxSide: number) => Promise<{ data: string | null; why?: string }>;
+  /** What is in its scene (`null`: it didn't answer). */
+  scene: () => Promise<{ nodes: SceneNode[]; problem?: string } | null>;
+  /** Boxes an object in the game and tells about it (`null`: it isn't there). */
+  select: (object: number | null) => Promise<SceneObject | null>;
+  /** While on, a click in the game selects instead of playing. */
+  pick: (on: boolean) => void;
+}
 
-/** How long the game may take to answer a picture asked for. */
-const CAPTURE_MS = 5_000;
+/** How long the game may take to answer. */
+const ANSWER_MS = 5_000;
 
 /**
  * Runs a game in a frame with an origin of its own and talks to the bridge the preview
@@ -42,7 +60,7 @@ export function GameFrame({
   frameRef,
   events,
   mayFocus,
-  captureRef,
+  linkRef,
 }: {
   session: GameSession;
   reloadKey: number;
@@ -51,7 +69,7 @@ export function GameFrame({
   /** Whether a game that starts may have the keyboard. */
   mayFocus: () => boolean;
   /** Filled in while the frame is there. */
-  captureRef?: RefObject<CapturePicture | null>;
+  linkRef?: RefObject<GameLink | null>;
 }) {
   const [silent, setSilent] = useState(false);
   const handlers = useRef(events);
@@ -74,8 +92,8 @@ export function GameFrame({
     let first: number | undefined;
     const quiet = window.setTimeout(() => setSilent(true), SILENT_MS);
 
-    // Pictures asked for through `captureRef`, by id.
-    const wanted = new Map<number, (r: { data: string | null; why?: string }) => void>();
+    // What was asked through `linkRef`, by id; `null` is no answer in time.
+    const wanted = new Map<number, (m: GameToHost | null) => void>();
     const send = (m: HostToGame) => frameRef.current?.contentWindow?.postMessage(m, origin);
     const capture = () => {
       if (!nonce || !drawn) return;
@@ -85,24 +103,53 @@ export function GameFrame({
       send({ source: "oxide-host", type: "capture", nonce, id: card, maxSide: PICTURE_SIDE });
     };
 
-    const onDemand: CapturePicture = (maxSide) =>
-      new Promise((resolve) => {
-        if (!nonce) return resolve({ data: null, why: "The game isn't running." });
+    const ask = (what: (id: number, nonce: string) => HostToGame) =>
+      new Promise<GameToHost | null>((resolve) => {
+        if (!nonce) return resolve(null);
         asked += 1;
         const id = asked;
-        const done = (r: { data: string | null; why?: string }) => {
+        const done = (m: GameToHost | null) => {
           wanted.delete(id);
           window.clearTimeout(late);
-          resolve(r);
+          resolve(m);
         };
-        const late = window.setTimeout(
-          () => done({ data: null, why: "The game didn't answer when asked for a picture." }),
-          CAPTURE_MS,
-        );
+        const late = window.setTimeout(() => done(null), ANSWER_MS);
         wanted.set(id, done);
-        send({ source: "oxide-host", type: "capture", nonce, id, maxSide });
+        send(what(id, nonce));
       });
-    if (captureRef) captureRef.current = onDemand;
+    const link: GameLink = {
+      capture: async (maxSide) => {
+        if (!nonce) return { data: null, why: "The game isn't running." };
+        const m = await ask((id, n) => ({
+          source: "oxide-host",
+          type: "capture",
+          nonce: n,
+          id,
+          maxSide,
+        }));
+        return m?.type === "picture"
+          ? { data: m.data, why: m.problem }
+          : { data: null, why: "The game didn't answer when asked for a picture." };
+      },
+      scene: async () => {
+        const m = await ask((id, n) => ({ source: "oxide-host", type: "scene", nonce: n, id }));
+        return m?.type === "scene" ? { nodes: m.nodes, problem: m.problem } : null;
+      },
+      select: async (object) => {
+        const m = await ask((id, n) => ({
+          source: "oxide-host",
+          type: "select",
+          nonce: n,
+          id,
+          object,
+        }));
+        return m?.type === "object" ? m.object : null;
+      },
+      pick: (on) => {
+        if (nonce) send({ source: "oxide-host", type: "pick", nonce, on });
+      },
+    };
+    if (linkRef) linkRef.current = link;
 
     const onMessage = (e: MessageEvent<unknown>) => {
       if (e.origin !== origin || !e.source || e.source !== frameRef.current?.contentWindow) return;
@@ -137,12 +184,17 @@ export function GameFrame({
           handlers.current.onDrawn();
           first = window.setTimeout(capture, FIRST_PICTURE_MS);
           break;
-        case "picture": {
-          const waiting = wanted.get(m.id);
-          if (waiting) waiting({ data: m.data, why: m.problem });
-          else if (m.data && m.id === card) handlers.current.onPicture(m.data);
+        case "picture":
+          if (m.id !== card) wanted.get(m.id)?.(m);
+          else if (m.data) handlers.current.onPicture(m.data);
           break;
-        }
+        case "scene":
+          wanted.get(m.id)?.(m);
+          break;
+        case "object":
+          if (m.id === 0) handlers.current.onPicked(m.object);
+          else wanted.get(m.id)?.(m);
+          break;
       }
     };
     // The window gets the focus back when the player clicks outside the game, often on the
@@ -154,8 +206,8 @@ export function GameFrame({
     window.addEventListener("message", onMessage);
     window.addEventListener("focus", onFocus);
     return () => {
-      if (captureRef?.current === onDemand) captureRef.current = null;
-      for (const done of [...wanted.values()]) done({ data: null, why: "The game was reloaded." });
+      if (linkRef?.current === link) linkRef.current = null;
+      for (const done of [...wanted.values()]) done(null);
       window.clearTimeout(quiet);
       window.clearTimeout(first);
       window.clearInterval(regular);
@@ -163,7 +215,7 @@ export function GameFrame({
       window.removeEventListener("focus", onFocus);
       setSilent(false);
     };
-  }, [session.url, reloadKey, frameRef, captureRef]);
+  }, [session.url, reloadKey, frameRef, linkRef]);
 
   return (
     <div className="relative flex min-h-0 flex-1 flex-col">

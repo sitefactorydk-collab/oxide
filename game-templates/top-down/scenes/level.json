@@ -1,0 +1,107 @@
+{
+  "version": 1,
+  "entities": [
+    { "id": "floor", "shape": "plane", "scale": [32, 1, 26], "props": { "color": "#5a6350" } },
+    { "id": "player", "position": [-11, 0, -8], "tags": ["player"] },
+    {
+      "id": "wall-1",
+      "shape": "box",
+      "position": [0, 0.8, -12],
+      "scale": [32, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-2",
+      "shape": "box",
+      "position": [0, 0.8, 12],
+      "scale": [32, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-3",
+      "shape": "box",
+      "position": [-15, 0.8, 0],
+      "scale": [2, 1.6, 22],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-4",
+      "shape": "box",
+      "position": [15, 0.8, 0],
+      "scale": [2, 1.6, 22],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-5",
+      "shape": "box",
+      "position": [-1, 0.8, -8],
+      "scale": [2, 1.6, 6],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-6",
+      "shape": "box",
+      "position": [8, 0.8, -4],
+      "scale": [4, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-7",
+      "shape": "box",
+      "position": [-8, 0.8, -2],
+      "scale": [4, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-8",
+      "shape": "box",
+      "position": [7, 0.8, -2],
+      "scale": [2, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-9",
+      "shape": "box",
+      "position": [-7, 0.8, 1],
+      "scale": [2, 1.6, 4],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-10",
+      "shape": "box",
+      "position": [7, 0.8, 5],
+      "scale": [2, 1.6, 4],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-11",
+      "shape": "box",
+      "position": [-11, 0.8, 6],
+      "scale": [6, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    {
+      "id": "wall-12",
+      "shape": "box",
+      "position": [1, 0.8, 6],
+      "scale": [10, 1.6, 2],
+      "collider": "box",
+      "props": { "color": "#7d8790" }
+    },
+    { "id": "enemy-1", "position": [9, 0, -8], "tags": ["enemy"] },
+    { "id": "enemy-2", "position": [3, 0, 2], "tags": ["enemy"] },
+    { "id": "enemy-3", "position": [11, 0, 6], "tags": ["enemy"] },
+    { "id": "enemy-4", "position": [-5, 0, 10], "tags": ["enemy"] }
+  ]
+}

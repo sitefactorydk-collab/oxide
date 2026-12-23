@@ -174,6 +174,16 @@ and the data folder anyway.
   recorded, and deletes only files the user ticked that the checkpoint made just before holds.
 - `game_preview` runs without a card: it reloads the user's own game in its own frame. What comes
   back (console lines, a picture) is the game's word; the picture is decoded and written anew.
+- **Scene and Assets (Phase 51b).** The scene tree and the selected object come from the game's own
+  page: every message is checked for its shape and size and only shown as text. What the user sends
+  on with **Ask about this** is put into the message box, so he sees it before the model does.
+  `scene_edit` and typed numbers write only `scenes/*.json` in the game's folder, through the file
+  tools' sandbox; `scene_edit` asks like any file change.
+- The asset viewer is a page of Oxide's served under `__oxide/` at an open game's address, in the
+  same kind of frame as the game and with no more rights. It can read earlier contents of the game's
+  models from its checkpoints, by the content's SHA-256, and nothing else of Oxide's.
+- The Assets view calls one tool of the user's Blender connector by itself, `get_scene_info`, which
+  only reads, to say whether Blender is open. Not while a reply runs.
 
 ## Known limitations
 - `run_python` runs with the user's rights (it asks first, every time).

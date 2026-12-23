@@ -10,6 +10,5 @@ export const config = {
     sunLight: 2.4,
     shadowReach: 15,
   },
-  ground: { size: 40, color: 0x7c9a6d },
-  cube: { size: 1.5, color: 0xd98b4a, turnSpeed: 0.8 },
+  cube: { turnSpeed: 0.8 },
 };

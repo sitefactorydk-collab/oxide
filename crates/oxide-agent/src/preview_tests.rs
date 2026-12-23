@@ -604,6 +604,12 @@ async fn get_host(port: u16, host: &str, path: &str) -> Resp {
     .await
 }
 
+/// A file through a game's own address, for the tests of games: its status and text.
+pub(crate) async fn fetch(port: u16, host: &str, path: &str) -> (u16, String) {
+    let r = get_host(port, host, path).await;
+    (r.status, r.text())
+}
+
 const GAME_PAGE: &str = "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
                          <script type=\"importmap\">{}</script>\n</head></html>";
 

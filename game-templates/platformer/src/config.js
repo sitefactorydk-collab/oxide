@@ -13,7 +13,7 @@ export const config = {
     shadowReach: 20,
   },
   camera: { distance: 17, height: 2.5, follow: 5 },
-  level: { depth: 3, platform: 0x6f8f5a, goal: 0xf2c14e },
+  goal: { color: 0xf2c14e, reach: 1, turnSpeed: 2 },
   player: {
     radius: 0.4,
     /** Half the height of the straight part of the capsule. */

@@ -1,0 +1,13 @@
+{
+  "version": 1,
+  "entities": [
+    { "id": "ground", "shape": "plane", "scale": [40, 1, 40], "props": { "color": "#7c9a6d" } },
+    {
+      "id": "cube",
+      "shape": "box",
+      "position": [0, 0.75, 0],
+      "scale": [1.5, 1.5, 1.5],
+      "props": { "color": "#d98b4a" }
+    }
+  ]
+}

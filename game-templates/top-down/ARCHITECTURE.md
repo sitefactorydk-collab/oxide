@@ -7,12 +7,15 @@ chase him.
 
 - **No build step.** Plain ES modules, loaded by `index.html`. The import map there names the
   libraries; both `import * as THREE from "three"` and `three/addons/…` work.
-- **Numbers live in `src/config.js`.** No speed, size, time or colour is written anywhere else.
+- **Numbers live in `src/config.js`,** except where things stand: no speed, size, time or colour is
+  written in other code.
 - **State lives in `src/state.js`:** one object, `game`. Systems read and change it.
 - **A system is a module** in `src/systems/` with `init(game)` and, when it does something each
   frame, `update(game, dt)`. `src/main.js` lists them in the order they run. `dt` is in seconds.
-- **Models load before any `init`.** List them in `MODELS` in `src/assets.js`, put the files in
-  `assets/models/`, and get copies with `model(name)`.
+- **What stands where is in `scenes/level.json`,** not in code: see Scenes below.
+- **Models load before any `init`.** Put the files in `assets/models/`. The scene file's models load
+  with it; list the ones the code places in `MODELS` in `src/assets.js` and get copies with
+  `model(name)`.
 - **The HUD is HTML** over the canvas. Change the page only when what it shows has changed.
 - **`window.game`** is the state, with helpers in `game.debug` (`src/debug.js`). When you add a
   mechanic, add what a test needs to see it to `game.debug.state()`.
@@ -24,17 +27,44 @@ chase him.
 | File | What it does |
 |---|---|
 | `src/main.js` | Starts everything; the loop |
+| `scenes/level.json` | What stands where |
+| `src/scene.js` | Loads it: `game.entities`, `entity(game, id)`, `tagged(game, tag)` |
 | `src/view.js` | Renderer, scene, lights, window size |
 | `src/input.js` | Keys and mouse: `isDown`, `wasPressed`, `mouse`, `pick` |
-| `src/systems/map.js` | The map as letters; `move`, `blocked` and `clearLine` for walls |
+| `src/systems/map.js` | The walls and the starts from the scene; `move`, `blocked` and `clearLine` for walls |
 | `src/systems/player.js` | Walking, turning, striking |
 | `src/systems/enemies.js` | Seeing, chasing, biting; `hurt` |
 | `src/systems/rules.js` | Winning, losing, `restart` |
 | `src/systems/camera.js`, `src/systems/hud.js` | The camera; life, count and messages |
 
 - The floor is the plane y = 0; positions are `x` and `z`. The map's middle is at 0, 0.
-- Bodies are round and collide with whole tiles. Use `move()` for everything that walks.
+- Bodies are round and stop at the box of every solid entity. Use `move()` for everything that walks.
 - Nothing finds its way around walls: the player and the enemies walk straight.
+
+## Scenes
+
+`scenes/level.json` lists entities. `src/scene.js` loads their models, puts them into the world and
+fills `game.entities`.
+
+```json
+{ "id": "crate-1", "model": "assets/models/crate.glb", "position": [4, 0, -2], "collider": "box" }
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Its name, once in the file |
+| `model` or `shape` | A `.glb` file, or `box`, `sphere`, `cylinder`, `cone`, `plane`. With neither it only marks a place |
+| `position` | `[x, y, z]` in metres, y up. A shape's middle is there, a model's origin |
+| `rotation`, `scale` | `[x, y, z]` in degrees; 1 is the size as made. A shape is 1 m large, so its scale is its size |
+| `collider` | `"box"`: bodies stop at the box around it |
+| `tags` | Words the code looks for |
+| `props` | The game's own values. `color` is a shape's colour |
+
+The player starts at the entity tagged `player`, an enemy at each one tagged `enemy`, and `floor` is
+what a click walks on.
+
+Things the code makes for an entity (a character, an enemy) call `standsFor(object, entity)`, so
+they can be told apart in Oxide's Scene view.
 
 ## Testing
 

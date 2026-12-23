@@ -315,6 +315,7 @@ export function callDetail(call: Pick<ToolCallView, "tool" | "server" | "inputJs
   if (call.server === null && call.tool === "search_files") {
     return str("text") ?? str("query") ?? str("name") ?? "";
   }
+  if (call.server === null && call.tool === "scene_edit") return sceneDetail(input);
   if (call.server === null && call.tool === "task_list") return taskDetail(input);
   if (call.server === null && call.tool === "run_python") return codeLabel(str("code") ?? "");
   if (call.server === null && call.tool === "sandbox_exec") return codeLabel(str("command") ?? "");
@@ -433,6 +434,7 @@ export const FILE_TOOL_VERBS: Record<string, [string, string]> = {
   move_file: ["Moving", "Moved"],
   copy_file: ["Copying", "Copied"],
   delete_file: ["Deleting", "Deleted"],
+  scene_edit: ["Changing the scene:", "Changed the scene:"],
 };
 
 export type ToolKind =
@@ -758,6 +760,20 @@ export function filedUrl(call: Pick<ToolCallView, "result" | "isError">): string
     if (m?.[1]) return m[1];
   }
   return null;
+}
+
+/** The entities a `scene_edit` call names (Phase 51b): "barrel-1, barrel-2 and 3 more". */
+function sceneDetail(input: Record<string, unknown>): string {
+  const list = Array.isArray(input.operations) ? (input.operations as unknown[]) : [input];
+  const ids = list.flatMap((o) => {
+    if (typeof o !== "object" || o === null) return [];
+    const op = o as Record<string, unknown>;
+    const id = op.op === "duplicate" ? op.new_id : op.id;
+    return typeof id === "string" ? [id] : [];
+  });
+  const named = [...new Set(ids)];
+  const more = named.length - 3;
+  return named.slice(0, 3).join(", ") + (more > 0 ? ` and ${more} more` : "");
 }
 
 /** Reloads the chat's game and looks at it (Phase 51). */

@@ -8,8 +8,10 @@ export const game = {
   player: null,
   /** Each { id, x, z, life, biteIn, chasing, mesh } */
   enemies: [],
-  /** Where the map starts the player and the enemies: { player: {x, z}, enemies: [{x, z}] } */
+  /** Where the scene starts them: { player: {x, z, entity}, enemies: [{x, z, entity}] } */
   starts: null,
+  /** What the scene file placed (scene.js): each as in the file, with its `object`. */
+  entities: [],
   // Filled in by view.js.
   renderer: null,
   scene: null,

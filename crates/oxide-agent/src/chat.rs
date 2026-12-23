@@ -487,6 +487,7 @@ fn restrict_chat_tools(chat: &mut oxide_core::ChatTools, only: &[String]) {
         RUN_PYTHON,
         OPEN_PREVIEW,
         GAME_PREVIEW,
+        oxide_core::SCENE_EDIT,
         SANDBOX_SWITCH,
         BROWSER_SWITCH,
         CHROME_SWITCH,
@@ -1600,6 +1601,11 @@ impl ChatService {
             }
             if game_turn.is_some() && chat_tools.allows_builtin(GAME_PREVIEW) {
                 own.push(crate::games::chat::preview_entry());
+            }
+            if game_turn.as_ref().is_some_and(|t| t.has_scenes())
+                && chat_tools.allows_builtin(oxide_core::SCENE_EDIT)
+            {
+                own.push(crate::games::scenes::scene_edit_entry());
             }
             if cap_on(oxide_core::Capability::Shell)
                 && !sandbox.is_empty()
@@ -3199,6 +3205,7 @@ impl ChatService {
             ) => true,
             // The user granted the folder: looking is fine, changing asks.
             ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
+            ToolKind::Builtin(Builtin::SceneEdit) => true,
             // Python code runs as the user, unsandboxed: each run asks until "Allow always".
             ToolKind::Builtin(Builtin::RunPython) => true,
             // Generating costs money (video a lot): each call asks until "Allow always".
@@ -4038,19 +4045,28 @@ impl ChatService {
                     (ToolKind::Builtin(Builtin::File(op)), Some(t)) => {
                         t.refuse(*op, &r.input, sandbox)
                     }
+                    (ToolKind::Builtin(Builtin::SceneEdit), Some(t)) => t.refuse_code(),
                     _ => None,
                 };
                 let writes = game_turn.filter(|_| refused.is_none() && may_write(&r.entry));
                 if let Some(t) = writes {
                     t.before_change().await;
                 }
-                let out = if let Some(why) = refused {
+                let mut out = if let Some(why) = refused {
                     ToolOutput::error(why)
                 } else if let (ToolKind::Builtin(Builtin::GamePreview), Some(t)) =
                     (&r.entry.kind, game_turn)
                 {
                     let started = Instant::now();
                     let mut out = t.preview(&r.input).await;
+                    out.duration_ms =
+                        u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    out
+                } else if let (ToolKind::Builtin(Builtin::SceneEdit), Some(t)) =
+                    (&r.entry.kind, game_turn)
+                {
+                    let started = Instant::now();
+                    let mut out = t.edit_scene(&r.input).await;
                     out.duration_ms =
                         u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
                     out
@@ -4191,6 +4207,9 @@ impl ChatService {
                         && !out.is_error
                     {
                         t.ran(op, &r.input, sandbox);
+                        if let Some(note) = t.scene_note(op, &r.input, sandbox).await {
+                            out.content.push(ContentBlock::text(note));
+                        }
                     }
                     t.after_change().await;
                 }
@@ -5568,9 +5587,9 @@ fn play_records(input_json: &str) -> bool {
 fn may_write(entry: &ToolEntry) -> bool {
     match &entry.kind {
         ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
-        ToolKind::Builtin(Builtin::RunCommand | Builtin::RunPython | Builtin::SandboxCopyOut) => {
-            true
-        }
+        ToolKind::Builtin(
+            Builtin::RunCommand | Builtin::RunPython | Builtin::SandboxCopyOut | Builtin::SceneEdit,
+        ) => true,
         // Blender's exporter, for one.
         ToolKind::Mcp { .. } => !entry.read_only,
         _ => false,
@@ -5580,9 +5599,10 @@ fn may_write(entry: &ToolEntry) -> bool {
 /// Whether a tool changes the shared folders' files (a successful call ends a run of
 /// playtests without a change).
 fn changes_files(name: &str) -> bool {
-    FileOp::ALL
-        .iter()
-        .any(|op| !op.read_only() && op.name() == name)
+    name == oxide_core::SCENE_EDIT
+        || FileOp::ALL
+            .iter()
+            .any(|op| !op.read_only() && op.name() == name)
 }
 
 /// The reminder after `n` playtests in one reply.
@@ -11245,6 +11265,63 @@ class Agent:
         let system = g.f.fake.requests()[0].system.clone().unwrap_or_default();
         assert_eq!(system.matches("- playtest:").count(), 1);
         assert!(system.contains("- playtest: The user's own."));
+    }
+
+    #[tokio::test]
+    async fn a_scene_is_changed_by_id_after_the_plan() {
+        let edit = |id: &str, entity: &str| {
+            let op = json!({"op": "change", "id": entity, "position": [1, 0.8, 1]});
+            call(id, "scene_edit", &json!({"operations": [op]}).to_string())
+        };
+        let scene = json!({"path": "scenes/level.json", "content":
+            r#"{"version":1,"entities":[{"id":"a","model":"no.glb"}]}"#});
+        let g = GameFixture::new(
+            vec![
+                turn(edit("c1", "wall-5"), StopReason::ToolUse),
+                turn(edit("c2", "wall-5"), StopReason::ToolUse),
+                turn(edit("c3", "wall-99"), StopReason::ToolUse),
+                turn(
+                    call("c4", "write_file", &scene.to_string()),
+                    StopReason::ToolUse,
+                ),
+                turn(vec![text("Done.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "move that wall",
+            None,
+        )
+        .await;
+        let m = g.run().await;
+        // Like any other code: once refused in a game without a plan.
+        let (why, failed) = result_of(&m, "c1");
+        assert!(failed && why.contains("DESIGN.md"), "{why}");
+        let (done, failed) = result_of(&m, "c2");
+        assert!(
+            !failed && done.contains("Changed scenes/level.json: changed wall-5."),
+            "{done}"
+        );
+        let (why, failed) = result_of(&m, "c3");
+        assert!(failed && why.contains("no entity with this id"), "{why}");
+        // A scene written by hand is looked over.
+        let (note, failed) = result_of(&m, "c4");
+        assert!(
+            !failed && note.contains("the model “no.glb” isn't there"),
+            "{note}"
+        );
+        assert_eq!(g.labels().await, ["After: move that wall", "The new game"]);
+        let req = &g.f.fake.requests()[0];
+        assert!(req.tools.iter().any(|t| t.name == "scene_edit"));
+        let system = req.system.clone().unwrap_or_default();
+        assert!(
+            system.contains("in scenes/level.json: use scene_edit"),
+            "{system}"
+        );
+
+        // A game without scene files doesn't hear about them.
+        let scenes = std::path::Path::new(&g.game.folder).join("scenes");
+        std::fs::remove_dir_all(scenes).expect("removes");
+        let turn = g.games.turn(&g.f.chat.id, false).await.expect("a turn");
+        assert!(!turn.has_scenes() && !turn.prompt().contains("scene_edit"));
     }
 
     #[tokio::test]

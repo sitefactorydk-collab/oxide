@@ -1,0 +1,55 @@
+{
+  "version": 1,
+  "entities": [
+    { "id": "player", "position": [-3, 1, 0], "tags": ["player"] },
+    { "id": "goal", "position": [40, 3.5, 0], "tags": ["goal"] },
+    {
+      "id": "ground",
+      "shape": "box",
+      "position": [0, -0.5, 0],
+      "scale": [12, 1, 3],
+      "collider": "box",
+      "props": { "color": "#6f8f5a" }
+    },
+    {
+      "id": "platform-1",
+      "shape": "box",
+      "position": [10.5, 1.2, 0],
+      "scale": [4, 0.6, 3],
+      "collider": "box",
+      "props": { "color": "#6f8f5a" }
+    },
+    {
+      "id": "platform-2",
+      "shape": "box",
+      "position": [17, 2.7, 0],
+      "scale": [4, 0.6, 3],
+      "collider": "box",
+      "props": { "color": "#6f8f5a" }
+    },
+    {
+      "id": "platform-3",
+      "shape": "box",
+      "position": [23, 0.7, 0],
+      "scale": [3, 0.6, 3],
+      "collider": "box",
+      "props": { "color": "#6f8f5a" }
+    },
+    {
+      "id": "platform-4",
+      "shape": "box",
+      "position": [29, 2.2, 0],
+      "scale": [4, 0.6, 3],
+      "collider": "box",
+      "props": { "color": "#6f8f5a" }
+    },
+    {
+      "id": "platform-5",
+      "shape": "box",
+      "position": [38, 2, 0],
+      "scale": [8, 1, 3],
+      "collider": "box",
+      "props": { "color": "#6f8f5a" }
+    }
+  ]
+}

@@ -21,6 +21,7 @@ pub mod desktop;
 pub mod edit;
 pub mod extension;
 pub mod game;
+pub mod game_scene;
 pub mod generation;
 pub mod github;
 pub mod grants;
@@ -102,6 +103,11 @@ pub use game::{
     GameConsoleLine, GameFile, GameFileText, GameFiles, GameFolderInfo, GameLeftOut,
     GameLeftOutReason, GamePreviewReport, GameProblem, GameProject, GameRestorePlan, GameSession,
     GameTemplate, MAX_GAME_TITLE_CHARS, NewGame, NewGameFolder,
+};
+pub use game_scene::{
+    BlenderState, BlenderStatus, GameAsset, GameAssetVersion, GameAssetWarning,
+    GameAssetWarningKind, GameAssets, GameMissingAsset, GameScene, SCENE_EDIT, SceneChange,
+    SceneEntity, SceneShape,
 };
 pub use generation::{
     GENERATE_IMAGE, GENERATE_MUSIC, GENERATE_VIDEO, GENERATION_SWITCH, GenerationEndpoint,

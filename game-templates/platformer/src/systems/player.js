@@ -2,6 +2,7 @@
 import * as THREE from "three";
 import { config } from "../config.js";
 import { isDown, wasPressed } from "../input.js";
+import { standsFor } from "../scene.js";
 import { onStep } from "./physics.js";
 
 const c = config.player;
@@ -16,6 +17,7 @@ export function init(game) {
   nose.position.set(c.radius, 0.35, 0);
   torso.castShadow = nose.castShadow = true;
   mesh.add(torso, nose);
+  standsFor(mesh, game.start.entity);
   game.scene.add(mesh);
 
   const body = world.createRigidBody(RAPIER.RigidBodyDesc.kinematicPositionBased());

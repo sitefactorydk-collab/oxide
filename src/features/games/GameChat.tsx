@@ -166,6 +166,7 @@ function NewChat({
           value={draft}
           onChange={setDraft}
           autoFocus={takesFocus}
+          takesInserts
           placeholder={plans ? "Describe your game…" : `Ask about ${game.title}…`}
           projectId={game.projectId}
           modelId={model}

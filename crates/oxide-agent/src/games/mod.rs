@@ -1,16 +1,22 @@
 //! Games on the shelf of Creative Studio (Phase 50) and the Game Creator (Phase 51):
 //! [`templates`] makes new games, [`files`] is the Code view, [`checkpoints`] keeps versions of
-//! a game's folder, [`chat`] is what a game's chats get.
+//! a game's folder, [`chat`] is what a game's chats get. Phase 51b added [`scenes`] (levels as
+//! data), [`assets`] (the 3D models), [`blender`] (whether Blender can be used) and [`viewer`]
+//! (the page that shows a model).
 //!
 //! A game is an ordinary folder of the user's with a page that starts it. Oxide keeps where
 //! it is and the project it belongs to (`oxide-store`'s `games`), and serves it while it is
 //! played ([`crate::preview::Previews::mount_game`]). Only the Code view, a restore and a new game write in a
 //! game's folder.
 
+pub mod assets;
+pub mod blender;
 pub mod chat;
 pub mod checkpoints;
 pub mod files;
+pub mod scenes;
 pub mod templates;
+pub mod viewer;
 
 use std::collections::HashMap;
 use std::io::Cursor;
@@ -60,6 +66,10 @@ struct Inner {
     /// Why a game's last checkpoint couldn't be made.
     checkpoint_problems: Mutex<HashMap<String, String>>,
     limits: checkpoints::Limits,
+    /// One scene file changes at a time.
+    scene_editing: tokio::sync::Mutex<()>,
+    /// What was read from the files of the games whose models were listed.
+    seen_assets: Mutex<HashMap<String, HashMap<String, assets::Seen>>>,
 }
 
 /// The shelf. Cheap to clone.
@@ -100,6 +110,8 @@ impl Games {
             checkpointing: Mutex::new(HashMap::new()),
             checkpoint_problems: Mutex::new(HashMap::new()),
             limits,
+            scene_editing: tokio::sync::Mutex::new(()),
+            seen_assets: Mutex::new(HashMap::new()),
         }))
     }
 
@@ -249,6 +261,7 @@ impl Games {
     /// Stops serving a game and removes what Oxide kept about it.
     async fn forget(&self, id: &str) {
         self.sessions().remove(id);
+        self.seen_assets().remove(id);
         self.0.previews.unmount_game(id);
         if let Some(dir) = self.dir_of(id)
             && let Err(e) = tokio::fs::remove_dir_all(&dir).await
@@ -324,6 +337,9 @@ impl Games {
                 return Err(AgentError::Invalid(e));
             }
         };
+        if let Ok(kept) = self.checkpoint_store(id) {
+            self.0.previews.set_versions(id, kept);
+        }
         let own_origin = self.0.previews.own_hosts().await;
         let base = if own_origin {
             mount.own_url
@@ -342,6 +358,7 @@ impl Games {
             game,
             session,
             url,
+            base_url: base,
             own_origin,
         })
     }

@@ -563,6 +563,7 @@ const TOOL_NAMES: &[&str] = &[
     oxide_core::workspace::TASK_LIST,
     oxide_core::RUN_PYTHON,
     crate::games::chat::GAME_PREVIEW,
+    oxide_core::SCENE_EDIT,
     "web_search",
     "web_fetch",
     "load_skill",

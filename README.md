@@ -76,6 +76,8 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 
 - **The chat** sits beside the game; a menu lists the game's chats. In a new game the model writes `DESIGN.md` and `MILESTONES.md` first and waits for your yes.
 - **Play | Code:** the game loads again when a reply that changed files ends. The model can look at it too (`game_preview`: errors, the console and a picture), and **Fix with AI** sends it the console's errors.
+- **Scene** lists what is in a running three.js game, beside the game. Select something in the list, or turn on **Pick** and click it in the game: Oxide boxes it and shows its place, size, materials and model file. **Ask about this** puts a reference to it into your message. In games made from a template the level is a file, `scenes/level.json`: type a new position, rotation or scale and it is saved, with a checkpoint. Models change it with `scene_edit`.
+- **Assets** shows the game's 3D models (`.glb`, `.gltf`) turning, with their size, triangles and animations, and says what looks wrong: missing, not used, heavy, an odd size, an origin that isn't at the bottom. With a connector for Blender (MCP for Blender), **Make an asset…** and **Change this one…** write the request for the AI, **Compare** shows a model beside its earlier version, and **Place in scene…** puts it into the level.
 - **Checkpoints:** one after every reply that changed files. Restoring one shows first what will change, keeps files made since unless you tick them, and can be undone. They take at most 2 GB per game; files over 50 MB aren't in them. Removing a game from the shelf deletes its checkpoints, never its files.
 
 ## Local models, first-class

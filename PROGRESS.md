@@ -114,7 +114,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Release v1.0.25** (2026-12-22, prepared): Phases 50 and 50b (`ceaee66`, `6598a33`): Creative Studio and the shelf of games. Version bump 1.0.24 → 1.0.25 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16); the README's Games section came with Phase 50. `scripts\win\release-1.0.25.cmd` commits the bump with `logs\commit-msg-release-1.0.25.txt`, pushes `main` and the tag `v1.0.25`; release notes in `logs\release-notes-1.0.25.md`. The user installed it and Emberfall plays (16:14).
 - **Phase 51** — Game Creator: a chat beside the running game (2026-12-22): **done**: committed `d230636` (every check green on Windows; the first run failed only in Prettier and ESLint on `Claude outputs`, which both ignore now); the user passed all five manual checks at 21:56. Details in Phase 51's section below.
 - **Fewer checks around playtests** (2026-12-22, the user's request after Phase 51's exit check): Auto opens and plays the chat's own pages in Chrome without a safety check, and claim checks are off unless a claim reviewer is chosen. **Done:** committed `c81476f` (every check green on Windows); the user playtested in Chrome without a safety check at 22:26. Details at the end of Phase 51's section.
-- **Release v1.0.26** (2026-12-22, prepared): Phase 51 and its follow-up (`d230636`, `c81476f`): Game Creator, fewer checks around playtests. Version bump 1.0.25 → 1.0.26 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16); the README's Games section came with Phase 51. `scripts\win\release-1.0.26.cmd` commits the bump with `logs\commit-msg-release-1.0.26.txt`, pushes `main` and the tag `v1.0.26`; release notes in `logs\release-notes-1.0.26.md`.
+- **Release v1.0.26** (**published** 2026-12-23, `b2546b5`; the user installed it first and checked that it starts with his chats, Emberfall plays and New game → Platformer works): Phase 51 and its follow-up (`d230636`, `c81476f`): Game Creator, fewer checks around playtests. Version bump 1.0.25 → 1.0.26 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16); the README's Games section came with Phase 51. `scripts\win\release-1.0.26.cmd` commits the bump with `logs\commit-msg-release-1.0.26.txt`, pushes `main` and the tag `v1.0.26`; release notes in `logs\release-notes-1.0.26.md`.
+- **Phase 51b** — Scene tree, scenes as data and a Blender asset library (2026-12-23): **built**, every check green in the cloud container. Next: the user runs `scripts\win\phase51b.cmd` (every check, commit with `logs\commit-msg-phase51b.txt`), then the manual exit check. Details in Phase 51b's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -146,6 +147,46 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 51b — Scene tree, scenes as data and a Blender asset library — 2026-12-23
+Status: **built**; every check is green in the cloud container. Waiting for `scripts\win\phase51b.cmd` (checks on Windows, commit) and the user's manual exit check.
+
+Done:
+- **Scene tree** (`src/gameframe/scene.ts`, part of the bridge): a listener at `window.__THREE_DEVTOOLS__` learns of every scene and renderer; the renderer's `render` is wrapped to know which scene and camera are on screen. The tree is sent when asked, level by level up to 2,000 nodes, five or more equal siblings as one group (its members can still be selected). `npm run game-bridge` bundles now (`vite build`, target es2022; the script refuses a bridge that leaves a global in the page).
+  - Model files: three.js doesn't keep where a model came from. The bridge reads the JSON part of each `.glb` the page loaded (with ranges) and finds a mesh's file by its vertex count and bounds. A game can say it itself with `userData.file`.
+  - Picking is Oxide's own ray test (no three.js classes are reachable from outside): bones, instances, hidden and see-through things, orthographic cameras. A click means the entity, else the model, else the thing made of parts. While Pick is on, no click reaches the game.
+  - The box is an SVG over the page. Nothing in the game's scene is added or changed; bounds of skinned meshes are worked out apart, because three.js' own raycasts would use them.
+- **Scene view** (`ScenePane.tsx`, `useSceneView.ts`): beside the running game, read every 1.5 s while shown; search, breadcrumbs, details; a selection survives a reload. **Ask about this** puts a line “[In the game: …]” into the message box (`features/composer/inserts.ts`).
+- **Scenes as data** (`games/scenes.rs`): `scenes/*.json`, checks (ids, models, numbers, unknown fields), `scene_edit` (add, change, remove, duplicate; all or nothing; refused only for problems a change adds), a note when a file tool writes a scene with problems. The tool and its paragraph in the prompt are there only when the game has a scene file; in a game without a plan it is held back like code. Typed numbers are saved on Enter or on leaving the fields, with a checkpoint (and one of the user's own changes before it).
+- **Templates:** levels in `scenes/level.json`, loaded by `src/scene.js` (`entity`, `tagged`, `standsFor`). The top-down map is boxes instead of letters; bodies are round now, so they slide around corners, and walls can be turned.
+- **Assets** (`games/assets.rs`, `AssetsPane.tsx`): triangles, size, animations, warnings (broken, not used, heavy: over 50,000 triangles or 10 MB, origin off the lowest point, longest side over 100 m or under 2 cm), and models named but missing. Read again every 4 s, from memory unless a file changed.
+  - The viewer (`games/viewer/`, `viewer.rs`) is served at `__oxide/` of the open game's address with three.js from `libs.zip`, so the installer grows only by a few KB and Oxide's window needs no three.js and no wider policy. It shows earlier versions by their content's hash.
+- **Blender** (`games/blender.rs`): the connector is the one with `execute_blender_code`; one that doesn't run is found by "blender" in its command or name. `get_scene_info` says whether Blender is open (6 s; not asked while a reply runs).
+- The `game-assets` skill says to place models with `scene_edit` when the level is data.
+
+Deviations from PLAN.md (and why):
+- The list of models has still pictures; the selected model turns. One frame does both (with a second WebGL context for the pictures).
+- An entity without a model or a shape marks a place (starts, spawn points). Shapes have their colour in `props.color`.
+- `collider` is "box" or "none", what the templates can do.
+
+Known issues / TODO carried forward:
+- A model exported by hand (not in a chat) shows at once in Assets; the running game shows it after **Reload**.
+- Draco, Meshopt and KTX2 models can't be previewed (the row and its numbers are still there).
+- A model whose meshes were merged or changed by the game's code has no file in the tree.
+- For the player and the enemies of the templates, only the position in the scene file counts.
+- Each typed change is a checkpoint; 200 per game are kept, the oldest go first.
+- Existing games made from a v1.0.26 template have no scene file and go on as they are. A project's own copy of the `game-assets` skill doesn't get the new paragraph.
+- New UI text is English (the tool line has Danish).
+
+Checked in the cloud container: fmt; clippy `-D warnings` (workspace); 1,005 Rust tests; bindings; typecheck, lint, Prettier, Vitest 647. Real Chrome (`cargo test -p oxide-agent --test real_games -- --ignored`): the three templates with real input, and `drive_scene.py` (tree, groups, the cap, a swapped scene, no three.js, picking, bones, instances, model files, viewer, old version). The real app on Linux (WebKitGTK, production policy) with a top-down game: picked and boxed the player and a wall, typed a rotation, placed a barrel, swapped its file, compared. **Not tried:** WebView2, Emberfall (r187), a real model using `scene_edit`, and the real Blender connector (only stand-ins).
+
+**Manual exit check (Windows):** PLAN.md's Phase 51b Exit 1–4.
+
+Notes for Phase 52:
+- `SceneWatch` in `src/gameframe/scene.ts` knows the scene on screen and its camera; `userData.entity` ties objects to scene entities, useful for `rt.entities()`.
+- `GameLink` (`GameFrame.tsx`) is how the window asks the game something and waits; `game_look` and the like fit there.
+
+Verified: fmt ✅ clippy ✅ tests ✅ typecheck ✅ lint ✅ (cloud container) · Windows ⏳ · manual exit check ⏳
+
 ## Phase 51 — Game Creator: a chat beside the running game — 2026-12-22
 Status: **done.** Committed `d230636` (every check green on Windows); the user passed all five manual checks on 2026-12-22 21:56.
 
@@ -172,7 +213,7 @@ Known issues / TODO carried forward:
 - Restoring is refused while a reply runs in one of the game's chats. A reply started in the moment of a restore isn't held back.
 - `game_preview` needs the game open in Oxide's window; minimized, the game may not draw (the result says so). Phase 52b plans a hidden frame.
 - Plan first holds back the file tools only, not the shell or Python.
-- Migration 24: once this build has opened the database, the installed v1.0.25 doesn't start any more until the next release is installed.
+- Migration 24: v1.0.25 and older can't open the database afterwards (v1.0.26 has it).
 - New UI text is English.
 
 Checked in the cloud container: cargo fmt; clippy `-D warnings` on the whole workspace; every workspace test (oxide-agent 484, oxide-store 76, oxide-core 180); bindings; typecheck, lint, Prettier, Vitest 618. The templates in real Chrome with real keys and mouse (`cargo test -p oxide-agent --test real_games -- --ignored`; needs Python Playwright): each starts with a clean console; the platformer is played to its goal. The real app on Linux (WebKitGTK) with a stand-in model: New game, plan first, "yes", a change seen by `game_preview`, a syntax error, Fix with AI, restore, Code. **Not tried:** a real model, and WebView2.

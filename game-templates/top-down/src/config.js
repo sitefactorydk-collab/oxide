@@ -11,7 +11,8 @@ export const config = {
     shadowReach: 18,
   },
   camera: { height: 15, back: 9, follow: 6 },
-  map: { tile: 2, wallHeight: 1.6, floor: 0x5a6350, wall: 0x7d8790 },
+  /** Solid things between these heights are in the way of a walking body. */
+  map: { low: 0.1, high: 1.4 },
   player: {
     radius: 0.45,
     speed: 5.5,

@@ -1,10 +1,12 @@
 //! Creative Studio's shelf of games (Phase 50): adding a folder, playing it inside Oxide or
 //! in the browser, and the pictures on the cards; and the Game Creator (Phase 51): new games,
-//! the Code view, a game's chats and checkpoints. The logic is in `oxide_agent::games`.
+//! the Code view, a game's chats and checkpoints; its scenes, models and the Blender connector
+//! (Phase 51b). The logic is in `oxide_agent::games`.
 
 use oxide_core::{
-    CreateGame, Game, GameCheckpoints, GameFileText, GameFiles, GameFolderInfo, GamePreviewReport,
-    GameRestorePlan, GameSession, NewGame, NewGameFolder,
+    BlenderStatus, CreateGame, Game, GameAssetVersion, GameAssets, GameCheckpoints, GameFileText,
+    GameFiles, GameFolderInfo, GamePreviewReport, GameRestorePlan, GameScene, GameSession, NewGame,
+    NewGameFolder, SceneChange,
 };
 use tauri::{AppHandle, State};
 use tauri_plugin_opener::OpenerExt;
@@ -275,4 +277,52 @@ pub async fn answer_game_preview(
     report: GamePreviewReport,
 ) -> CmdResult<bool> {
     Ok(state.games.answer_preview(&request_id, report))
+}
+
+// ----- Scenes and models (Phase 51b) -----
+
+/// The game's scene files, what is in them and what is wrong with them.
+#[tauri::command]
+#[specta::specta]
+pub async fn game_scenes(state: State<'_, AppState>, id: String) -> CmdResult<Vec<GameScene>> {
+    Ok(state.games.scenes(&id).await?)
+}
+
+/// Changes an entity of a scene file, or places a model in one. Makes a checkpoint.
+#[tauri::command]
+#[specta::specta]
+pub async fn change_game_scene(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+    change: SceneChange,
+) -> CmdResult<()> {
+    Ok(state.games.change_scene(&id, &path, change).await?)
+}
+
+/// The game's 3D models with what looks wrong about them.
+#[tauri::command]
+#[specta::specta]
+pub async fn game_assets(state: State<'_, AppState>, id: String) -> CmdResult<GameAssets> {
+    Ok(state.games.assets(&id).await?)
+}
+
+/// Earlier contents of a model in the game's checkpoints, newest first.
+#[tauri::command]
+#[specta::specta]
+pub async fn game_asset_versions(
+    state: State<'_, AppState>,
+    id: String,
+    path: String,
+) -> CmdResult<Vec<GameAssetVersion>> {
+    Ok(state.games.asset_versions(&id, &path).await?)
+}
+
+/// Whether models can be made in Blender now. While a reply runs, Blender itself isn't asked:
+/// the reply may be using it.
+#[tauri::command]
+#[specta::specta]
+pub async fn blender_status(state: State<'_, AppState>) -> CmdResult<BlenderStatus> {
+    let busy = !state.chat.running_chats().is_empty();
+    Ok(oxide_agent::games::blender::status(&state.mcp.states(), &state.mcp, busy, None).await)
 }

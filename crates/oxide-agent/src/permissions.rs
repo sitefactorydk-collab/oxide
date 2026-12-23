@@ -210,7 +210,9 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
 
     // 3. Inside the shared folders, or the sandbox without network.
     match &entry.kind {
-        ToolKind::Builtin(Builtin::File(_)) => return Route::Run(Some(AutoMark::InFolder)),
+        ToolKind::Builtin(Builtin::File(_) | Builtin::SceneEdit) => {
+            return Route::Run(Some(AutoMark::InFolder));
+        }
         ToolKind::Builtin(Builtin::SandboxCopyIn | Builtin::SandboxCopyOut) => {
             return Route::Run(Some(AutoMark::InFolder));
         }

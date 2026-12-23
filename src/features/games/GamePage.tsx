@@ -1,20 +1,29 @@
 import { useQueryClient } from "@tanstack/react-query";
 import {
+  Box,
   Code2,
   Globe,
+  ListTree,
   Maximize2,
   MessagesSquare,
   Play,
   RotateCw,
   SquareTerminal,
 } from "lucide-react";
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  type PointerEvent as ReactPointerEvent,
+  type ReactNode,
+} from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { commands, type Game, type GameSession } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { CodePane } from "@/features/builder/CodePane";
 import { ViewTabs } from "@/features/builder/ViewTabs";
 import { errorMessage, unwrap } from "@/lib/api";
+import { useInserts } from "@/features/composer/inserts";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { GAME_CHAT_DEFAULT, useUi } from "@/stores/ui";
@@ -22,21 +31,28 @@ import { errorCount } from "./consoleLines";
 import { GameChat } from "./GameChat";
 import { useAskAboutGame, useGameChats } from "./gameChats";
 import { GameCheckpoints } from "./GameCheckpoints";
+import type { GameLink } from "./GameFrame";
 import { useGameSource } from "./gameSource";
 import { useGameOutput, type GameOutput } from "./gameOutput";
 import { PlayPane } from "./PlayPane";
+import { AssetsPane } from "./AssetsPane";
+import { ScenePane } from "./ScenePane";
 import { gameKeys, useGames, useOpenGameInBrowser } from "./queries";
 import { useGameReload, type GameReload } from "./useGameReload";
+import { useSceneView } from "./useSceneView";
 
 const TABS = [
   ["play", "Play", Play],
+  ["scene", "Scene", ListTree],
   ["code", "Code", Code2],
+  ["assets", "Assets", Box],
 ] as const;
 type Tab = (typeof TABS)[number][0];
 
 /**
- * A game in Creative Studio (`/studio/games/:id`): its chats on the left, the running game and
- * its code on the right (Phases 50 and 51).
+ * A game in Creative Studio (`/studio/games/:id`): its chats on the left; on the right the
+ * running game, by itself or with its scene beside it, its code and its models (Phases 50 to
+ * 51b).
  */
 export function GamePage() {
   const { id = "" } = useParams();
@@ -126,6 +142,16 @@ function Studio({ game }: { game: Game }) {
     if (!chatOpen) toggleChat();
     ask(message);
   };
+  /** Into the message box, for the user to go on with. */
+  const insert = useInserts((s) => s.insert);
+  const write = (text: string) => {
+    if (!chatOpen) toggleChat();
+    insert(text);
+  };
+  const link = useRef<GameLink | null>(null);
+  const scene = useSceneView(link, tab === "scene" && session !== null);
+  /** The game is showing. */
+  const playing = tab === "play" || tab === "scene";
   const stage = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLIFrameElement>(null);
 
@@ -177,7 +203,7 @@ function Studio({ game }: { game: Game }) {
           <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
             <ViewTabs tabs={TABS} value={tab} onChange={setTab} />
             <span className="flex-1" />
-            {tab === "play" && session && (
+            {playing && session && (
               <PlayActions
                 id={game.id}
                 play={play}
@@ -187,17 +213,14 @@ function Studio({ game }: { game: Game }) {
             )}
           </div>
           <div className="relative flex min-h-0 flex-1">
-            {/* The game stays mounted behind Code. Invisible, it gets no frames in Chromium, which
+            {/* The game stays mounted behind Code and Assets. Invisible, it gets no frames in Chromium, which
                 pauses it; while the AI looks at it, it is drawn under the code instead. */}
             <div
               role="tabpanel"
               aria-label="Play"
-              aria-hidden={tab !== "play"}
-              inert={tab !== "play"}
-              className={cn(
-                "absolute inset-0 flex flex-col",
-                tab !== "play" && !looking && "invisible",
-              )}
+              aria-hidden={!playing}
+              inert={!playing}
+              className={cn("absolute inset-0 flex", !playing && !looking && "invisible")}
             >
               {session ? (
                 <PlayPane
@@ -205,10 +228,12 @@ function Studio({ game }: { game: Game }) {
                   session={session}
                   play={play}
                   output={output}
-                  inView={tab === "play"}
+                  inView={playing}
                   onLooking={setLooking}
                   stageRef={stage}
                   frameRef={frame}
+                  linkRef={link}
+                  scene={scene}
                   onFix={fix}
                 />
               ) : (
@@ -228,6 +253,15 @@ function Studio({ game }: { game: Game }) {
                   </div>
                 )
               )}
+              {tab === "scene" && session && (
+                <ScenePane
+                  game={game}
+                  view={scene}
+                  onChanged={() => void play.changed()}
+                  onAsk={write}
+                  onFix={fix}
+                />
+              )}
             </div>
             {/* Edits that aren't saved survive a look at the game. */}
             <div
@@ -235,8 +269,32 @@ function Studio({ game }: { game: Game }) {
               aria-label="Code"
               className={cn("absolute inset-0 flex bg-app", tab !== "code" && "hidden")}
             >
-              <GameCode game={game} play={play} shown={tab === "code"} />
+              <Opened shown={tab === "code"}>
+                <GameFiles game={game} play={play} />
+              </Opened>
             </div>
+            {session && (
+              <div
+                role="tabpanel"
+                aria-label="Assets"
+                className={cn("absolute inset-0 flex bg-app", tab !== "assets" && "hidden")}
+              >
+                <Opened shown={tab === "assets"}>
+                  <AssetsPane
+                    key={session.session}
+                    game={game}
+                    session={session}
+                    shown={tab === "assets"}
+                    onMessage={write}
+                    onChanged={() => void play.changed()}
+                    onPlaced={(entity) => {
+                      scene.selectEntity(entity);
+                      setTab("scene");
+                    }}
+                  />
+                </Opened>
+              </div>
+            )}
           </div>
         </section>
       </div>
@@ -244,13 +302,13 @@ function Studio({ game }: { game: Game }) {
   );
 }
 
-/** The Code view, made when it is first opened. */
-function GameCode({ game, play, shown }: { game: Game; play: GameReload; shown: boolean }) {
+/** A view that is made when it is first opened, and stays. */
+function Opened({ shown, children }: { shown: boolean; children: ReactNode }) {
   const [opened, setOpened] = useState(shown);
   useEffect(() => {
     if (shown) setOpened(true);
   }, [shown]);
-  return opened ? <GameFiles game={game} play={play} /> : null;
+  return opened ? children : null;
 }
 
 function GameFiles({ game, play }: { game: Game; play: GameReload }) {

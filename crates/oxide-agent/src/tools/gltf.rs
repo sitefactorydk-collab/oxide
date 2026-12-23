@@ -139,19 +139,7 @@ pub fn summary(json: &str) -> Result<String, String> {
             .map(|s| format!("“{s}”"))
             .unwrap_or_else(|| format!("node {i}"))
     };
-    let scenes = arr("scenes");
-    let scene_i = g.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
-    let roots: Vec<usize> = match scenes.get(scene_i) {
-        Some(s) => indices(s.get("nodes")),
-        // No scene: the nodes no other node holds.
-        None => {
-            let held: Vec<usize> = nodes
-                .iter()
-                .flat_map(|n| indices(n.get("children")))
-                .collect();
-            (0..nodes.len()).filter(|i| !held.contains(i)).collect()
-        }
-    };
+    let roots = scene_roots(&g, &nodes);
     // Where the scene's meshes are, in world units (Phase 48 follow-up): the whole scene
     // and, with several roots, each root.
     let bounds = |root: usize| world_bounds(root, &nodes, &meshes, &accessors);
@@ -394,6 +382,110 @@ pub fn summary(json: &str) -> Result<String, String> {
     out.push(String::new());
     out.push("(raw: true gives the model's JSON itself.)".into());
     Ok(out.join("\n"))
+}
+
+/// What the Assets view shows about a model (Phase 51b).
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Facts {
+    /// Of everything in its scene, each copy counted.
+    pub triangles: u64,
+    /// The scene's lowest and highest corner (`None`: nothing in it has a size).
+    pub bounds: Option<([f64; 3], [f64; 3])>,
+    /// The animations' names.
+    pub animations: Vec<String>,
+}
+
+/// Reads them from the model's JSON.
+pub fn facts(json: &str) -> Result<Facts, String> {
+    let g: Value = serde_json::from_str(json).map_err(|e| broken(&format!("bad JSON ({e})")))?;
+    let arr = |k: &str| {
+        g.get(k)
+            .and_then(Value::as_array)
+            .map_or(&[][..], Vec::as_slice)
+    };
+    let (nodes, meshes, accessors) = (arr("nodes"), arr("meshes"), arr("accessors"));
+    let count = |a: Option<&Value>| {
+        a.and_then(Value::as_u64)
+            .and_then(|a| accessors.get(a as usize))
+            .and_then(|a| a.get("count"))
+            .and_then(Value::as_u64)
+            .unwrap_or(0)
+    };
+    let triangles = |mesh: &Value| -> u64 {
+        mesh.get("primitives")
+            .and_then(Value::as_array)
+            .into_iter()
+            .flatten()
+            .map(|p| {
+                let corners = match p.get("indices") {
+                    Some(i) => count(Some(i)),
+                    None => count(p.pointer("/attributes/POSITION")),
+                };
+                match p.get("mode").and_then(Value::as_u64).unwrap_or(4) {
+                    4 => corners / 3,
+                    // Strips and fans.
+                    5 | 6 => corners.saturating_sub(2),
+                    _ => 0,
+                }
+            })
+            .sum()
+    };
+    let mut out = Facts::default();
+    let mut all = Aabb::EMPTY;
+    let mut seen = vec![false; nodes.len()];
+    let roots = scene_roots(&g, nodes);
+    for r in &roots {
+        all.union(&world_bounds(*r, nodes, meshes, accessors));
+    }
+    let mut open = roots;
+    while let Some(i) = open.pop() {
+        let Some(n) = nodes.get(i) else { continue };
+        if std::mem::replace(&mut seen[i], true) {
+            continue;
+        }
+        if let Some(m) = n
+            .get("mesh")
+            .and_then(Value::as_u64)
+            .and_then(|m| meshes.get(m as usize))
+        {
+            out.triangles += triangles(m);
+        }
+        open.extend(indices(n.get("children")));
+    }
+    if all.lo.iter().chain(&all.hi).all(|x| x.is_finite()) {
+        out.bounds = Some((all.lo, all.hi));
+    }
+    out.animations = arr("animations")
+        .iter()
+        .enumerate()
+        .take(MAX_ITEMS)
+        .map(|(i, a)| {
+            a.get("name")
+                .and_then(Value::as_str)
+                .map_or_else(|| format!("animation {i}"), str::to_owned)
+        })
+        .collect();
+    Ok(out)
+}
+
+/// The nodes at the top of the model's scene.
+fn scene_roots(g: &Value, nodes: &[Value]) -> Vec<usize> {
+    let at = g.get("scene").and_then(Value::as_u64).unwrap_or(0) as usize;
+    match g
+        .get("scenes")
+        .and_then(Value::as_array)
+        .and_then(|s| s.get(at))
+    {
+        Some(s) => indices(s.get("nodes")),
+        // No scene: the nodes no other node holds.
+        None => {
+            let held: Vec<usize> = nodes
+                .iter()
+                .flat_map(|n| indices(n.get("children")))
+                .collect();
+            (0..nodes.len()).filter(|i| !held.contains(i)).collect()
+        }
+    }
 }
 
 /// An axis-aligned box.
@@ -726,6 +818,38 @@ pub(crate) mod tests {
         assert!(s.contains("Materials: 0 “Skin”"), "{s}");
         let raw = pretty(&gltf_json(&p).expect("json")).expect("raw");
         assert!(raw.contains("\"name\": \"BodyMesh\""), "{raw}");
+    }
+
+    #[test]
+    fn facts_count_copies_and_measure_the_scene() {
+        let mut g = sample_json();
+        g["nodes"][0]["translation"] = json!([0.0, 0.5, 0.0]);
+        // Not skinned, so it follows its parent; drawn twice, once by index.
+        g["nodes"][1] = json!({"name": "Body", "mesh": 0});
+        g["nodes"][3]["mesh"] = json!(1);
+        let add = |list: &mut Value, item: Value| list.as_array_mut().expect("list").push(item);
+        add(
+            &mut g["meshes"],
+            json!({"primitives": [
+                {"attributes": {"POSITION": 0}, "indices": 3},
+                {"attributes": {"POSITION": 0}, "mode": 1}
+            ]}),
+        );
+        add(&mut g["accessors"], json!({"count": 36}));
+        add(&mut g["animations"], json!({}));
+        let f = facts(&g.to_string()).expect("facts");
+        assert_eq!(f.triangles, 24 / 3 + 36 / 3);
+        assert_eq!(f.animations, ["Swing", "animation 1"]);
+        let (low, high) = f.bounds.expect("bounds");
+        assert!(
+            (low[1] - 0.5).abs() < 1e-9 && high[1] > 2.3,
+            "{low:?} {high:?}"
+        );
+        assert_eq!(
+            facts(r#"{"asset":{"version":"2.0"}}"#).expect("empty"),
+            Facts::default()
+        );
+        assert!(facts("nope").is_err());
     }
 
     #[test]

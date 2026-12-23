@@ -134,6 +134,7 @@ type SumKind =
   | "moveFile"
   | "copyFile"
   | "deleteFile"
+  | "scene"
   | "command"
   | "python"
   | "webSearch"
@@ -165,6 +166,7 @@ const FILE_KINDS: Record<string, SumKind> = {
   move_file: "moveFile",
   copy_file: "copyFile",
   delete_file: "deleteFile",
+  scene_edit: "scene",
 };
 
 function sumKind(call: ToolCallView): SumKind {

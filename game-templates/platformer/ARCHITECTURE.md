@@ -6,12 +6,15 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
 
 - **No build step.** Plain ES modules, loaded by `index.html`. The import map there names the
   libraries; both `import * as THREE from "three"` and `three/addons/…` work.
-- **Numbers live in `src/config.js`.** No speed, size, time or colour is written anywhere else.
+- **Numbers live in `src/config.js`,** except where things stand: no speed, size, time or colour is
+  written in other code.
 - **State lives in `src/state.js`:** one object, `game`. Systems read and change it.
 - **A system is a module** in `src/systems/` with `init(game)` and, when it does something each
   frame, `update(game, dt)`. `src/main.js` lists them in the order they run. `dt` is in seconds.
-- **Models load before any `init`.** List them in `MODELS` in `src/assets.js`, put the files in
-  `assets/models/`, and get copies with `model(name)`.
+- **What stands where is in `scenes/level.json`,** not in code: see Scenes below.
+- **Models load before any `init`.** Put the files in `assets/models/`. The scene file's models load
+  with it; list the ones the code places in `MODELS` in `src/assets.js` and get copies with
+  `model(name)`.
 - **The HUD is HTML** over the canvas. Change the page only when what it shows has changed.
 - **`window.game`** is the state, with helpers in `game.debug` (`src/debug.js`). When you add a
   mechanic, add what a test needs to see it to `game.debug.state()`.
@@ -26,10 +29,12 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
 | File | What it does |
 |---|---|
 | `src/main.js` | Starts everything; the loop |
+| `scenes/level.json` | What stands where |
+| `src/scene.js` | Loads it: `game.entities`, `entity(game, id)`, `tagged(game, tag)` |
 | `src/view.js` | Renderer, scene, lights, window size |
 | `src/input.js` | Keys and mouse: `isDown`, `wasPressed`, `mouse`, `pick` |
 | `src/systems/physics.js` | Rapier's world and its fixed steps |
-| `src/systems/level.js` | The platforms, the start and the goal |
+| `src/systems/level.js` | Colliders, the start and the goal from the scene |
 | `src/systems/player.js` | Running and jumping on Rapier's character controller |
 | `src/systems/rules.js` | Falling, winning, `restart` |
 | `src/systems/camera.js`, `src/systems/hud.js` | The camera; falls and messages |
@@ -37,6 +42,31 @@ A platformer in three.js with Rapier for the physics: run, jump, reach the goal.
 - The game is played in the plane z = 0; y is up. `player.x` and `player.y` are its middle, so
   standing on a platform its `y` is the platform's top plus 0.85 (and a gap of about 0.02).
 - A jump is about 3 m high and 6 m wide. Keep gaps between platforms smaller than that.
+
+## Scenes
+
+`scenes/level.json` lists entities. `src/scene.js` loads their models, puts them into the world and
+fills `game.entities`.
+
+```json
+{ "id": "crate-1", "model": "assets/models/crate.glb", "position": [4, 0, -2], "collider": "box" }
+```
+
+| Field | Meaning |
+|---|---|
+| `id` | Its name, once in the file |
+| `model` or `shape` | A `.glb` file, or `box`, `sphere`, `cylinder`, `cone`, `plane`. With neither it only marks a place |
+| `position` | `[x, y, z]` in metres, y up. A shape's middle is there, a model's origin |
+| `rotation`, `scale` | `[x, y, z]` in degrees; 1 is the size as made. A shape is 1 m large, so its scale is its size |
+| `collider` | `"box"`: bodies stop at the box around it |
+| `tags` | Words the code looks for |
+| `props` | The game's own values. `color` is a shape's colour |
+
+The player starts at the entity tagged `player` (its middle), and the goal is at the one tagged
+`goal`. Every solid entity is a fixed collider in Rapier.
+
+Things the code makes for an entity (a character, an enemy) call `standsFor(object, entity)`, so
+they can be told apart in Oxide's Scene view.
 
 ## Testing
 

@@ -7,13 +7,15 @@ export const game = {
   falls: 0,
   /** { x, y, vx, vy, facing, grounded, coyote, buffer, mesh, collider } */
   player: null,
-  /** { x, y } */
+  /** { x, y, entity } */
   start: null,
   /** { x, y, mesh } */
   goal: null,
   /** Rapier's module and world (physics.js). */
   RAPIER: null,
   world: null,
+  /** What the scene file placed (scene.js): each as in the file, with its `object`. */
+  entities: [],
   // Filled in by view.js.
   renderer: null,
   scene: null,

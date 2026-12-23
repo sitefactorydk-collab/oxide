@@ -2904,6 +2904,62 @@ async answerGamePreview(requestId: string, report: GamePreviewReport) : Promise<
 }
 },
 /**
+ * The game's scene files, what is in them and what is wrong with them.
+ */
+async gameScenes(id: string) : Promise<Result<GameScene[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_scenes", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Changes an entity of a scene file, or places a model in one. Makes a checkpoint.
+ */
+async changeGameScene(id: string, path: string, change: SceneChange) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("change_game_scene", { id, path, change }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * The game's 3D models with what looks wrong about them.
+ */
+async gameAssets(id: string) : Promise<Result<GameAssets, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_assets", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Earlier contents of a model in the game's checkpoints, newest first.
+ */
+async gameAssetVersions(id: string, path: string) : Promise<Result<GameAssetVersion[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("game_asset_versions", { id, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Whether models can be made in Blender now. While a reply runs, Blender itself isn't asked:
+ * the reply may be using it.
+ */
+async blenderStatus() : Promise<Result<BlenderStatus, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("blender_status") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Opens the builder on an own app (`id`) or a new app from the template (`None`). The
  * builder chat is made with `model` the first time.
  */
@@ -3998,6 +4054,35 @@ export type BenchmarkStatus =
  * Stopped by the user (not scored).
  */
 "stopped"
+/**
+ * How the Blender connector is doing.
+ */
+export type BlenderState = 
+/**
+ * No connector offers Blender's tools.
+ */
+"missing" | 
+/**
+ * There is one, but it doesn't run (turned off, failed, not trusted yet).
+ */
+"stopped" | "starting" | 
+/**
+ * The connector runs, but Blender doesn't answer it.
+ */
+"closed" | 
+/**
+ * Blender took too long to answer: it may be working.
+ */
+"busy" | "ready"
+export type BlenderStatus = { state: BlenderState; 
+/**
+ * The connector's name.
+ */
+server: string | null; 
+/**
+ * Why it doesn't run, in the connector's words.
+ */
+problem: string | null }
 /**
  * The browser agent is being set up, or a chat's browser opened or closed
  * (`events.browserChanged`).
@@ -5308,6 +5393,63 @@ pictureAt: number | null;
  */
 template: GameTemplate | null; problem: GameProblem | null }
 /**
+ * A 3D model in a game's folder.
+ */
+export type GameAsset = { 
+/**
+ * Relative to the game's folder.
+ */
+path: string; size: number; modifiedAt: number; triangles: number; 
+/**
+ * Its lowest corner and its size in metres (`None`: it has no measured meshes).
+ */
+low: [number, number, number] | null; dimensions: [number, number, number] | null; animations: string[]; warnings: GameAssetWarning[] }
+/**
+ * An earlier content of a model, from the game's checkpoints.
+ */
+export type GameAssetVersion = { 
+/**
+ * Its content's hash; the asset viewer shows it by this.
+ */
+hash: string; size: number; 
+/**
+ * The newest checkpoint that has it.
+ */
+checkpoint: string; createdAt: number }
+export type GameAssetWarning = { kind: GameAssetWarningKind; text: string }
+/**
+ * What looks wrong about a model.
+ */
+export type GameAssetWarningKind = 
+/**
+ * It can't be read as a glTF model.
+ */
+"broken" | 
+/**
+ * Nothing in the game names it.
+ */
+"unused" | 
+/**
+ * Many triangles or a large file.
+ */
+"heavy" | 
+/**
+ * Its origin isn't at its lowest point.
+ */
+"origin" | 
+/**
+ * Very large or very small for a model in metres.
+ */
+"size"
+/**
+ * The models of a game.
+ */
+export type GameAssets = { assets: GameAsset[]; missing: GameMissingAsset[]; 
+/**
+ * There are more models than Oxide lists.
+ */
+more: boolean }
+/**
  * One file's change between two checkpoints.
  */
 export type GameChange = { path: string; kind: FileChangeKind }
@@ -5420,6 +5562,18 @@ export type GameLeftOutReason = "tooLarge" |
  */
 "unreadable"
 /**
+ * A model the game names that isn't there.
+ */
+export type GameMissingAsset = { 
+/**
+ * As it is written in the game.
+ */
+name: string; 
+/**
+ * The file that names it.
+ */
+usedIn: string }
+/**
  * The Play view's answer to `game_preview`.
  */
 export type GamePreviewReport = { 
@@ -5485,6 +5639,22 @@ returned: string[];
  */
 newer: GameFile[] }
 /**
+ * A scene file of a game.
+ */
+export type GameScene = { 
+/**
+ * `scenes/level.json`.
+ */
+path: string; 
+/**
+ * Empty when the file can't be read (see `problems`).
+ */
+entities: SceneEntity[]; 
+/**
+ * What is wrong with it, one line each.
+ */
+problems: string[] }
+/**
  * A game opened for playing.
  */
 export type GameSession = { game: Game; 
@@ -5496,6 +5666,10 @@ session: string;
  * The page's address.
  */
 url: string; 
+/**
+ * The address of the game's folder (ends with `/`).
+ */
+baseUrl: string; 
 /**
  * The game has an origin of its own, so its saves are kept apart from other games'.
  * `false` where this system can't open `*.localhost` addresses.
@@ -7453,6 +7627,40 @@ export type SandboxStorage =
  * folder), mounted into the container. Only that folder is mounted.
  */
 "folder"
+/**
+ * A change to a scene file made in Creative Studio.
+ */
+export type SceneChange = 
+/**
+ * Numbers typed in the Scene view.
+ */
+{ kind: "transform"; id: string; position: [number, number, number]; rotation: [number, number, number]; scale: [number, number, number] } | 
+/**
+ * "Place in scene" in the Assets view.
+ */
+{ kind: "place"; id: string; model: string; position: [number, number, number]; solid: boolean }
+/**
+ * One thing placed in a scene file.
+ */
+export type SceneEntity = { id: string; 
+/**
+ * A `.glb` or `.gltf` file, relative to the game's folder. Without a model or a shape the
+ * entity only marks a place (a start, a spawn point).
+ */
+model: string | null; shape: SceneShape | null; position: [number, number, number]; 
+/**
+ * Degrees around x, y and z.
+ */
+rotation: [number, number, number]; scale: [number, number, number]; 
+/**
+ * Bodies stop at the box around it.
+ */
+solid: boolean; tags: string[] }
+/**
+ * What an entity without a model can look like. Each is one unit large and has its middle at
+ * the entity's position; `scale` makes it larger.
+ */
+export type SceneShape = "box" | "sphere" | "cylinder" | "cone" | "plane"
 /**
  * A task or one of its runs changed (`events.scheduleChanged`).
  */

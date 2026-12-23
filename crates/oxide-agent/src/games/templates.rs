@@ -23,24 +23,28 @@ macro_rules! files {
 /// (path in the game's folder, text).
 type Files = &'static [(&'static str, &'static str)];
 
-const COMMON: Files = files!("common": "style.css", "src/assets.js", "src/input.js", "src/view.js");
+const COMMON: Files = files!("common": "style.css", "src/assets.js", "src/input.js", "src/scene.js",
+    "src/view.js");
 const EMPTY: Files = files!("empty":
-    "index.html", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js", "src/config.js",
+    "index.html", "scenes/level.json", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js",
+    "src/config.js",
     "src/state.js", "src/debug.js", "src/systems/world.js", "src/systems/camera.js");
 const TOP_DOWN: Files = files!("top-down":
-    "index.html", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js", "src/config.js",
+    "index.html", "scenes/level.json", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js",
+    "src/config.js",
     "src/state.js", "src/debug.js", "src/systems/map.js", "src/systems/player.js",
     "src/systems/enemies.js", "src/systems/rules.js", "src/systems/camera.js",
     "src/systems/hud.js");
 const PLATFORMER: Files = files!("platformer":
-    "index.html", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js", "src/config.js",
+    "index.html", "scenes/level.json", "ARCHITECTURE.md", "MILESTONES.md", "src/main.js",
+    "src/config.js",
     "src/state.js", "src/debug.js", "src/systems/physics.js", "src/systems/level.js",
     "src/systems/player.js", "src/systems/rules.js", "src/systems/camera.js",
     "src/systems/hud.js");
 
-const LIBS: &[u8] = include_bytes!("../../../../game-templates/libs.zip");
+pub(super) const LIBS: &[u8] = include_bytes!("../../../../game-templates/libs.zip");
 /// The largest library file, unpacked (Rapier is 4.3 MB).
-const MAX_LIB_BYTES: u64 = 16 * 1024 * 1024;
+pub(super) const MAX_LIB_BYTES: u64 = 16 * 1024 * 1024;
 
 /// What systems put into folders by themselves: a folder with only these is empty.
 const CLUTTER: [&str; 3] = ["desktop.ini", ".ds_store", "thumbs.db"];

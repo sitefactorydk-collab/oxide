@@ -128,6 +128,8 @@ pub struct GameTurn {
     seen: Mutex<Option<String>>,
     started: AtomicBool,
     changed: AtomicBool,
+    /// The scene files there were at the start (`scene_edit` is offered when there are any).
+    scenes: Vec<String>,
 }
 
 impl GameTurn {
@@ -155,9 +157,18 @@ impl GameTurn {
              it beside this chat, in Oxide's Creative Studio.{rules} After changing files call \
              {GAME_PREVIEW}: it reloads the game there and returns errors, the console and a \
              picture. Keys and mouse need chrome__play. Oxide saves a checkpoint of the folder \
-             after every reply that changed it, so don't make backup copies.",
+             after every reply that changed it, so don't make backup copies. “[In the game: …]” \
+             in a message is something the user selected in the running game.",
             self.game.title, self.game.folder, self.game.entry
         );
+        if !self.scenes.is_empty() {
+            s.push_str(&format!(
+                " What stands where is data, in {}: use {} to add, move, turn, scale, copy or \
+                 remove things there, not numbers in code.",
+                self.scenes.join(", "),
+                oxide_core::SCENE_EDIT
+            ));
+        }
         if self.plan_first {
             s.push_str(&format!(
                 "\n\nThis game is new and has no {DESIGN_FILE} yet. When the user says what game \
@@ -191,7 +202,17 @@ impl GameTurn {
         let code = paths.iter().any(|p| {
             p.starts_with(&root) && !p.extension().is_some_and(|e| e.eq_ignore_ascii_case("md"))
         });
-        if !code {
+        if code { self.refuse_code() } else { None }
+    }
+
+    /// Whether the game has scenes as data.
+    pub fn has_scenes(&self) -> bool {
+        !self.scenes.is_empty()
+    }
+
+    /// Whether the game itself may be changed now, also by `scene_edit`.
+    pub fn refuse_code(&self) -> Option<String> {
+        if !self.plan_first {
             return None;
         }
         if self.planned.load(Ordering::SeqCst) {
@@ -210,6 +231,39 @@ impl GameTurn {
              their yes. If they only asked for a small change to the game as it is, make this \
              call again."
         ))
+    }
+
+    /// Runs `scene_edit`.
+    pub async fn edit_scene(&self, input: &Value) -> ToolOutput {
+        let _one = self.games.0.scene_editing.lock().await;
+        let (folder, input) = (self.game.folder.clone(), input.clone());
+        blocking(move || Ok(super::scenes::run_edit(&folder, &input)))
+            .await
+            .unwrap_or_else(|e| ToolOutput::error(e.to_string()))
+    }
+
+    /// What is wrong with a scene file a file tool just wrote.
+    pub async fn scene_note(&self, op: FileOp, input: &Value, sandbox: &Sandbox) -> Option<String> {
+        let key = match op {
+            FileOp::Write | FileOp::Edit => "path",
+            _ => return None,
+        };
+        let wrote = sandbox.resolve(input.get(key)?.as_str()?).ok()?;
+        let root = std::fs::canonicalize(&self.game.folder).ok()?;
+        let path = wrote
+            .strip_prefix(&root)
+            .ok()?
+            .components()
+            .map(|c| c.as_os_str().to_string_lossy().into_owned())
+            .collect::<Vec<_>>()
+            .join("/");
+        if !super::scenes::is_scene(&path) {
+            return None;
+        }
+        let folder = self.game.folder.clone();
+        blocking(move || Ok(super::scenes::note_after_write(&folder, &path)))
+            .await
+            .ok()?
     }
 
     /// A file tool ran: notes when it wrote the design.
@@ -331,7 +385,7 @@ impl GameTurn {
     }
 }
 
-fn text_output(text: String) -> ToolOutput {
+pub(super) fn text_output(text: String) -> ToolOutput {
     ToolOutput {
         content: vec![ContentBlock::text(text)],
         is_error: false,
@@ -354,10 +408,15 @@ impl Games {
         let game = self.0.store.game_of_chat(conversation_id).await.ok()??;
         let folder = PathBuf::from(&game.folder);
         let new = game.template.is_some();
-        let (there, designed) =
-            blocking(move || Ok((folder.is_dir(), folder.join(DESIGN_FILE).is_file())))
-                .await
-                .ok()?;
+        let (there, designed, scenes) = blocking(move || {
+            Ok((
+                folder.is_dir(),
+                folder.join(DESIGN_FILE).is_file(),
+                super::scenes::scene_files(&folder),
+            ))
+        })
+        .await
+        .ok()?;
         there.then(|| GameTurn {
             games: self.clone(),
             conversation_id: conversation_id.to_owned(),
@@ -367,6 +426,7 @@ impl Games {
             seen: Mutex::new(None),
             started: AtomicBool::new(false),
             changed: AtomicBool::new(false),
+            scenes,
             game,
         })
     }

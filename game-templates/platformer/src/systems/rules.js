@@ -18,7 +18,10 @@ export function update(game) {
     game.falls += 1;
     toStart(game);
   }
-  if (game.phase === "playing" && Math.hypot(player.x - goal.x, player.y - goal.y) < 1) {
+  if (
+    game.phase === "playing" &&
+    Math.hypot(player.x - goal.x, player.y - goal.y) < config.goal.reach
+  ) {
     game.phase = "won";
   }
 }

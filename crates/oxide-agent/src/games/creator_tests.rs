@@ -3,7 +3,8 @@
 use std::time::Duration;
 
 use oxide_core::{
-    CreateGame, FileChangeKind, GameConsoleLine, GameLeftOutReason, GamePreviewReport, GameTemplate,
+    CreateGame, FileChangeKind, GameConsoleLine, GameLeftOutReason, GamePreviewReport,
+    GameTemplate, SceneChange,
 };
 
 use super::super::chat::{GameSink, skills_besides};
@@ -568,4 +569,169 @@ fn the_users_own_skills_win() {
     assert_eq!(names(&[]), ["game-assets", "playtest"]);
     assert_eq!(names(&["Playtest", "other"]), ["game-assets"]);
     assert!(skills_besides(&[]).iter().all(|(_, d)| d.len() > 40));
+}
+
+// ----- Scenes and models (Phase 51b) -----
+
+const LEVEL: &str = r#"{ "version": 1, "entities": [
+    { "id": "tree", "shape": "cone", "rotation": [0, 45, 0], "scale": [2, 2, 2] }
+] }"#;
+
+async fn labels(f: &Fixture, id: &str) -> Vec<String> {
+    let c = f.games.checkpoints(id).await.expect("lists");
+    c.list.into_iter().map(|c| c.label).collect()
+}
+
+#[tokio::test]
+async fn numbers_typed_in_the_scene_view_reach_the_file_and_can_be_undone() {
+    let f = Fixture::new().await;
+    let (id, folder) = added(
+        &f,
+        &[
+            ("index.html", "x"),
+            ("scenes/level.json", LEVEL),
+            ("a/barrel.glb", "glb"),
+        ],
+    )
+    .await;
+    let scenes = f.games.scenes(&id).await.expect("lists");
+    assert_eq!(
+        (scenes.len(), scenes[0].path.as_str()),
+        (1, "scenes/level.json")
+    );
+    let to = |position, rotation, scale| SceneChange::Transform {
+        id: "tree".into(),
+        position,
+        rotation,
+        scale,
+    };
+    let change = async |c| f.games.change_scene(&id, "scenes/level.json", c).await;
+    change(to([1.00004, -0.0, 3.5], [0.0; 3], [1.0; 3]))
+        .await
+        .expect("moves");
+    // Usual values aren't written out.
+    assert_eq!(
+        read(&folder, "scenes/level.json"),
+        "{\n  \"version\": 1,\n  \"entities\": [\n    { \"id\": \"tree\", \"shape\": \"cone\", \
+         \"position\": [1, 0, 3.5] }\n  ]\n}\n"
+    );
+    write(&folder, "mine.txt", "by hand");
+    change(SceneChange::Place {
+        id: "barrel-1".into(),
+        model: "a/barrel.glb".into(),
+        position: [2.0, 0.5, 0.0],
+        solid: true,
+    })
+    .await
+    .expect("places");
+    let now = &f.games.scenes(&id).await.expect("lists")[0];
+    assert_eq!(now.entities[1].model.as_deref(), Some("a/barrel.glb"));
+    assert!(now.entities[1].solid);
+    assert_eq!(
+        labels(&f, &id).await,
+        [
+            "Placed barrel-1",
+            "Your own changes",
+            "Moved tree",
+            "Your own changes"
+        ]
+    );
+    // A checkpoint brings the numbers back.
+    let first = f
+        .games
+        .checkpoints(&id)
+        .await
+        .expect("lists")
+        .list
+        .pop()
+        .expect("one");
+    f.games
+        .restore(&id, &first.id, vec![])
+        .await
+        .expect("restores");
+    assert_eq!(read(&folder, "scenes/level.json"), LEVEL);
+
+    // Refused, with nothing written and no checkpoint.
+    let before = labels(&f, &id).await;
+    let far = change(to([0.0; 3], [0.0; 3], [0.0; 3]))
+        .await
+        .expect_err("no size");
+    assert!(far.to_string().contains("each scale"), "{far}");
+    let same = change(to([0.0; 3], [0.0, 45.0, 0.0], [2.0; 3])).await;
+    // The position is written out now, so it isn't the same text.
+    assert!(same.is_ok());
+    for path in ["index.html", "../scenes/level.json", "scenes/../index.json"] {
+        let c = to([0.0; 3], [0.0; 3], [1.0; 3]);
+        assert!(f.games.change_scene(&id, path, c).await.is_err(), "{path}");
+    }
+    assert_eq!(labels(&f, &id).await.len(), before.len() + 1);
+}
+
+#[tokio::test]
+async fn a_models_earlier_versions_come_from_the_checkpoints() {
+    let f = Fixture::new().await;
+    let (id, folder) = added(&f, &[("index.html", "x"), ("a/b.glb", "one")]).await;
+    let keep = async |label: &str| {
+        f.games.checkpoint(&id, label).await.expect("keeps");
+    };
+    let versions = async || {
+        let v = f.games.asset_versions(&id, "a/b.glb").await.expect("lists");
+        v.into_iter()
+            .map(|v| (v.checkpoint, v.size))
+            .collect::<Vec<_>>()
+    };
+    assert!(versions().await.is_empty());
+    keep("first").await;
+    // What it has now isn't an earlier version.
+    assert!(versions().await.is_empty());
+    write(&folder, "a/b.glb", "second");
+    keep("second").await;
+    write(&folder, "c.txt", "x");
+    keep("something else").await;
+    write(&folder, "a/b.glb", "3");
+    assert_eq!(
+        versions().await,
+        [("something else".to_owned(), 6), ("first".to_owned(), 3)]
+    );
+    // Back at the first content: only the other one differs.
+    write(&folder, "a/b.glb", "one");
+    assert_eq!(versions().await, [("something else".to_owned(), 6)]);
+    assert!(f.games.asset_versions(&id, "c.txt").await.is_err());
+    assert!(f.games.asset_versions(&id, "../x.glb").await.is_err());
+
+    // The viewer of the open game shows it, and nothing else of Oxide's.
+    let old = f.games.asset_versions(&id, "a/b.glb").await.expect("lists");
+    let session = f.games.play(&id).await.expect("plays");
+    let get = async |path: &str| {
+        let url = format!("{}{path}", session.base_url);
+        let (host, rest) = url
+            .strip_prefix("http://")
+            .and_then(|u| u.split_once('/'))
+            .expect("an address");
+        let port: u16 = host
+            .rsplit_once(':')
+            .expect("port")
+            .1
+            .parse()
+            .expect("port");
+        crate::preview::tests::fetch(port, host, &format!("/{rest}")).await
+    };
+    assert_eq!(
+        get(&format!("__oxide/old/{}.glb", old[0].hash)).await,
+        (200, "second".into())
+    );
+    let (status, page) = get("__oxide/viewer.html").await;
+    // Its page isn't the game's: no bridge in it.
+    assert!(status == 200 && page.contains("viewer.js") && !page.contains("oxide-host"));
+    assert_eq!(get("__oxide/three/three.module.js").await.0, 200);
+    for path in [
+        "__oxide/old/index.html",
+        "__oxide/old/..%2f..%2findex.html",
+        &format!("__oxide/old/{}", "0".repeat(64)),
+        "__oxide/rapier/rapier.mjs",
+        "__oxide/",
+        "__oxide/../index.json",
+    ] {
+        assert_eq!(get(path).await.0, 404, "{path}");
+    }
 }

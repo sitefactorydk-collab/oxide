@@ -1,6 +1,7 @@
 // Enemies: they stand still until they see the player, then chase and bite.
 import * as THREE from "three";
 import { config } from "../config.js";
+import { standsFor } from "../scene.js";
 import { clearLine, move } from "./map.js";
 
 const { radius, speed, life, sight, color, bite } = config.enemy;
@@ -12,11 +13,12 @@ export function init(game) {
 
 export function reset(game) {
   for (const e of game.enemies) remove(game, e);
-  game.enemies = game.starts.enemies.map(({ x, z }, i) => {
+  game.enemies = game.starts.enemies.map(({ x, z, entity }) => {
     const mesh = new THREE.Mesh(shape, new THREE.MeshStandardMaterial({ color }));
     mesh.castShadow = true;
+    standsFor(mesh, entity);
     game.scene.add(mesh);
-    return { id: `enemy-${i + 1}`, x, z, life, biteIn: 0, chasing: false, mesh };
+    return { id: entity.id, x, z, life, biteIn: 0, chasing: false, mesh };
   });
 }
 

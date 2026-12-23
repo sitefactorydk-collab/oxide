@@ -2,14 +2,22 @@
  * The game bridge (Phase 50): a small script Oxide's preview server puts at the top of a
  * game's page, only while the game is open in Creative Studio. It passes the console, errors
  * and files that failed to load to Oxide's window, says when the game first drew something,
- * and takes a picture of the canvas when asked. The game's own files aren't changed, and in a
- * browser tab of its own (no window around it) the bridge does nothing.
+ * and takes a picture of the canvas when asked. For the Scene view (Phase 51b) it lists the
+ * objects of a three.js game, boxes the selected one and finds the one under the mouse
+ * (`scene.ts`). The game's own files aren't changed, and in a browser tab of its own (no window
+ * around it) the bridge does nothing.
  *
- * Built to one classic script, `crates/oxide-agent/src/games/bridge.js`, by
- * `npm run game-bridge` (a Vitest test fails when that file is stale). It may only import
- * types: nothing is bundled in.
+ * Built with what it imports to one classic script, `crates/oxide-agent/src/games/bridge.js`,
+ * by `npm run game-bridge` (a Vitest test fails when that file is stale).
  */
-import type { GameLogEntry, GameLogLevel, GameToHost, HostToGame } from "./protocol";
+import {
+  MAX_NODES,
+  type GameLogEntry,
+  type GameLogLevel,
+  type GameToHost,
+  type HostToGame,
+} from "./protocol";
+import { ModelFiles, readModel, SceneWatch } from "./scene";
 
 /** Filled in by the preview server: the origins of Oxide's own window. */
 declare const __OXIDE_APP_ORIGINS__: string[];
@@ -141,6 +149,16 @@ type Unsent = GameToHost extends infer M
     };
   }
 
+  // Before the page's own scripts can change it.
+  const get = window.fetch?.bind(window);
+  const files = new ModelFiles((url) => readModel(get, url));
+  const noteModel = (url: string) => {
+    if (!/\.(glb|gltf)([?#]|$)/i.test(url)) return;
+    const name = short(url);
+    // `short` leaves an address of another site whole.
+    if (name !== url) files.loaded(url, name.split(/[?#]/)[0] ?? name);
+  };
+
   const reported = new Set<string>();
   const failedLoad = (url: string, why: string) => {
     const name = short(url);
@@ -178,6 +196,7 @@ type Unsent = GameToHost extends infer M
         const status = (e as PerformanceResourceTiming & { responseStatus?: number })
           .responseStatus;
         if (status && status >= 400) failedLoad(e.name, ` (${status})`);
+        else noteModel(e.name);
       }
     }).observe({ type: "resource", buffered: true });
   } catch {
@@ -262,6 +281,72 @@ type Unsent = GameToHost extends infer M
     }
   };
 
+  // --- The scene (Phase 51b) --------------------------------------------------------------
+
+  const scene = new SceneWatch(files);
+  /** Sends the tree, waiting a moment for the names of models that are new. */
+  const sendTree = async (id: number) => {
+    await Promise.race([files.ready(), new Promise((r) => later(r, 1500))]);
+    let nodes: ReturnType<SceneWatch["tree"]> = [];
+    let problem: string | undefined;
+    try {
+      nodes = scene.tree(MAX_NODES);
+      if (nodes.length === 0) problem = scene.problem();
+    } catch {
+      problem = "The game's scene couldn't be read.";
+    }
+    post({ source: "oxide-game", type: "scene", id, nodes, ...(problem ? { problem } : {}) });
+  };
+  const sendObject = (id: number, find: () => ReturnType<SceneWatch["select"]>) => {
+    let object: ReturnType<SceneWatch["select"]> = null;
+    try {
+      object = find();
+    } catch {
+      // Something in the game's objects isn't as three.js makes it.
+    }
+    post({ source: "oxide-game", type: "object", id, object });
+  };
+  let cursor: HTMLStyleElement | null = null;
+  const setPicking = (on: boolean) => {
+    if (on === (cursor !== null)) return;
+    if (on) {
+      document.exitPointerLock?.();
+      cursor = document.createElement("style");
+      cursor.textContent = "*{cursor:crosshair!important}";
+      document.documentElement.append(cursor);
+    } else {
+      cursor?.remove();
+      cursor = null;
+    }
+  };
+  // First in line, so while picking no click reaches the game.
+  for (const type of [
+    "pointerdown",
+    "pointerup",
+    "mousedown",
+    "mouseup",
+    "click",
+    "dblclick",
+    "auxclick",
+    "contextmenu",
+    "touchstart",
+    "touchend",
+  ]) {
+    window.addEventListener(
+      type,
+      (e) => {
+        if (!cursor) return;
+        e.stopImmediatePropagation();
+        e.preventDefault();
+        const p = e as PointerEvent;
+        if (type === "pointerdown" && p.button === 0) {
+          sendObject(0, () => scene.pick(p.clientX, p.clientY));
+        }
+      },
+      { capture: true, passive: false },
+    );
+  }
+
   // --- Oxide's side --------------------------------------------------------------------
 
   window.addEventListener("message", (e: MessageEvent<unknown>) => {
@@ -275,7 +360,11 @@ type Unsent = GameToHost extends infer M
       for (const x of waiting.splice(0)) post(x);
       return;
     }
-    if (m.type === "capture" && m.nonce === nonce) {
+    if (m.nonce !== nonce) return;
+    if (m.type === "scene") void sendTree(m.id);
+    if (m.type === "select") sendObject(m.id, () => scene.select(m.object));
+    if (m.type === "pick") setPicking(m.on);
+    if (m.type === "capture") {
       let done = false;
       const answer = () => {
         if (done) return;

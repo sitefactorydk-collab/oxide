@@ -84,8 +84,13 @@ file exists and note its size with `list_dir`.
 
 ## 6. Load it in the game
 
-Load the file once and place as many copies as needed. With a bottom-centre origin, the asset's
-y is the top of the surface it stands on.
+**If the game keeps its level as data** (`scenes/*.json`, and you have `scene_edit`), place copies
+there and write no code: `{"op": "add", "id": "crate-1", "model": "assets/models/crate.glb",
+"position": [x, groundTop, z], "collider": "box"}`. The game loads the model and makes the
+collider. If the user said they place it themselves, stop after the export and the report.
+
+Otherwise load the file once and place as many copies as needed. With a bottom-centre origin, the
+asset's y is the top of the surface it stands on.
 
 **three.js** (the import map needs `"three/addons/": ".../three@<version>/examples/jsm/"`):
 

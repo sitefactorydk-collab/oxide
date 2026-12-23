@@ -159,6 +159,8 @@ export const en = {
   "toolsum.copyFile.many": "copied {n} files",
   "toolsum.deleteFile.one": "deleted a file",
   "toolsum.deleteFile.many": "deleted {n} files",
+  "toolsum.scene.one": "changed the scene",
+  "toolsum.scene.many": "changed the scene {n} times",
   "toolsum.command.one": "ran a command",
   "toolsum.command.many": "ran {n} commands",
   "toolsum.python.one": "ran Python",

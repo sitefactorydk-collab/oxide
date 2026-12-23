@@ -146,6 +146,8 @@ export const da: Catalog = {
   "toolsum.copyFile.many": "kopierede {n} filer",
   "toolsum.deleteFile.one": "slettede en fil",
   "toolsum.deleteFile.many": "slettede {n} filer",
+  "toolsum.scene.one": "ændrede scenen",
+  "toolsum.scene.many": "ændrede scenen {n} gange",
   "toolsum.command.one": "kørte en kommando",
   "toolsum.command.many": "kørte {n} kommandoer",
   "toolsum.python.one": "kørte Python",

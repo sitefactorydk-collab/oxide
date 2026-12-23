@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, type RefObject } from "react";
 import { commands, events, type GameConsoleLine, type GamePreviewReport } from "@/bindings";
 import { errorsFirst, type ConsoleState } from "./consoleLines";
-import type { CapturePicture } from "./GameFrame";
+import type { GameLink } from "./GameFrame";
 
 /** How long the reloaded game may take to draw something (or fail) before the report. */
 const DRAW_MS = 12_000;
@@ -27,7 +27,7 @@ const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
 export function useGamePreview(
   id: string,
   run: RefObject<PageRun>,
-  capture: RefObject<CapturePicture | null>,
+  link: RefObject<GameLink | null>,
   reload: () => void,
   /** Whether the AI is looking now: the game must draw, also behind the Code view. */
   onLooking: (looking: boolean) => void,
@@ -44,7 +44,7 @@ export function useGamePreview(
       }
       if (started()) await sleep(waitMs);
       const { drawn, output } = run.current;
-      const picture = drawn && capture.current ? await capture.current(PICTURE_SIDE) : null;
+      const picture = drawn && link.current ? await link.current.capture(PICTURE_SIDE) : null;
       const why = picture && !picture.data ? (picture.why ?? "The picture failed.") : null;
       const hidden =
         !drawn && document.visibilityState === "hidden"
@@ -65,7 +65,7 @@ export function useGamePreview(
         note: hidden ?? why,
       };
     },
-    [run, capture, reload],
+    [run, link, reload],
   );
   const latest = useRef({ check, onLooking });
   useEffect(() => {
