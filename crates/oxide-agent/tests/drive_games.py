@@ -29,6 +29,10 @@ with sync_playwright() as p:
     page.goto(url)
     page.wait_for_function("window.game?.debug && game.time > 0.3", timeout=60_000)
     state = lambda: page.evaluate("JSON.parse(JSON.stringify(game.debug.state()))")
+    # Where +z, the front of every model, points in the world.
+    front = lambda mesh: page.evaluate(
+        f"{mesh}.getWorldDirection({mesh}.position.clone()).toArray()"
+    )
     until = lambda js: page.wait_for_function(js, timeout=20_000)
 
     if template == "empty":
@@ -49,6 +53,7 @@ with sync_playwright() as p:
         assert close(now["x"], start["x"] + 3, 0.2) and close(now["z"], start["z"] + 1, 0.2), now
         page.keyboard.down("KeyA")
         until(f"game.player.x < {start['x'] + 2}")
+        assert front("game.player.mesh")[0] < -0.9, "his front leads to the left"
         page.keyboard.up("KeyA")
         # Next to an enemy: a strike hurts it, and it bites back.
         page.evaluate(
@@ -60,6 +65,9 @@ with sync_playwright() as p:
         )
         page.keyboard.press("Space")
         until("game.enemies[0].life < 50")
+        until("game.enemies[0].chasing")
+        page.wait_for_timeout(100)
+        assert front("game.enemies[0].mesh")[0] < -0.9, "an enemy looks at the player"
         until("game.player.life < 100")
         until("game.phase === 'lost'")
         page.keyboard.press("KeyR")
@@ -72,6 +80,18 @@ with sync_playwright() as p:
         page.keyboard.press("Space")
         until("game.player.y > 3.5")
         until("game.player.grounded")
+        for key, way in (("KeyA", -1), ("KeyD", 1)):
+            page.keyboard.down(key)
+            until(f"game.player.vx * {way} > 1")
+            page.wait_for_timeout(50)
+            assert front("game.player.mesh")[0] * way > 0.9, "the front leads"
+            # The nose too, not only the axis.
+            nose = page.evaluate(
+                "game.player.mesh.children[1].getWorldPosition(game.player.mesh.position.clone()).x"
+                " - game.player.mesh.position.x"
+            )
+            assert nose * way > 0.3, nose
+            page.keyboard.up(key)
         # Every platform to the goal, with keys only.
         page.evaluate(
             """() => {

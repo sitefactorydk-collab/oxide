@@ -69,5 +69,7 @@ export function update(game, dt) {
     }
     const hop = e.chasing ? Math.abs(Math.sin(game.time * 9)) * 0.15 : 0;
     e.mesh.position.set(e.x, 0.7 + hop, e.z);
+    // The front is +z: it looks at the player it chases.
+    if (e.chasing) e.mesh.rotation.y = Math.atan2(dx, dz);
   }
 }

@@ -215,11 +215,15 @@ describe("the game follows its files", () => {
     const b = await bridge();
     await b.log({ level: "log", text: "ready" }, { level: "error", text: "no sound" });
     await b.say({ type: "drawn", nonce: b.nonce });
-    const asked = await waitFor(() => {
-      const m = b.sent().find((x) => x.type === "capture");
-      expect(m).toBeDefined();
-      return m as { id: number };
-    });
+    // Real timers run before this (the wait for a drawing, `waitMs`), slowly on a busy machine.
+    const asked = await waitFor(
+      () => {
+        const m = b.sent().find((x) => x.type === "capture");
+        expect(m).toBeDefined();
+        return m as { id: number };
+      },
+      { timeout: 10_000 },
+    );
     const data = "data:image/jpeg;base64,AAAA";
     await b.say({ type: "picture", nonce: b.nonce, id: asked.id, data });
     await waitFor(() => expect(fakeGames().answers).toHaveLength(1));

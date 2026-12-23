@@ -187,6 +187,14 @@ Notes for Phase 52:
 
 Verified: fmt ✅ clippy ✅ tests ✅ typecheck ✅ lint ✅ (cloud container) · Windows ⏳ · manual exit check ⏳
 
+**Follow-up: characters that walk backwards (2026-12-23, the user's report during the exit check).** Built; waiting for `scripts\win\model-front.cmd`.
+- **Cause:** nothing said which way a model's front points. Blender's front is −Y, which the export turns into +z (glTF's front); a model built facing +Y comes out backwards. The platformer template used +x for its own figure, so a model from Blender fitted only the top-down one.
+- **One rule everywhere: the front is +z in the game, −Y in Blender.** In the system prompt of every game chat (so it also reaches users with a `game-assets` skill of their own, which wins over Oxide's), in the skill (build it that way, look from −Y before the export, turn with `atan2(dx, dz)`, fix the wrong one of model and code instead of adding `Math.PI`, check in a picture that the face leads; PlayCanvas looks along −z), and in the templates' `ARCHITECTURE.md`.
+- Templates: the platformer's figure faces +z and is turned; the top-down enemies look at the player they chase.
+- Assets: an arrow on the floor shows where the front should be.
+- `drive_games.py` measures in Chrome that the front leads (both ways in the platformer, the player and an enemy in the top-down game).
+- Models and games that exist already aren't changed. Not tried with a real model building a character.
+
 ## Phase 51 — Game Creator: a chat beside the running game — 2026-12-22
 Status: **done.** Committed `d230636` (every check green on Windows); the user passed all five manual checks on 2026-12-22 21:56.
 

@@ -15,6 +15,9 @@ A three.js scene to start any game from: a light, a camera, a loop and a turning
 - **Models load before any `init`.** Put the files in `assets/models/`. The scene file's models load
   with it; list the ones the code places in `MODELS` in `src/assets.js` and get copies with
   `model(name)`.
+- **The front is +z.** Every character's mesh or model faces +z when it isn't turned (that is −Y in
+  Blender), and `rotation.y = Math.atan2(dx, dz)` turns it towards a movement. A model that walks
+  backwards is fixed in Blender, not with an extra `Math.PI` here.
 - **The HUD is HTML** over the canvas. Change the page only when what it shows has changed.
 - **`window.game`** is the state, with helpers in `game.debug` (`src/debug.js`). When you add a
   mechanic, add what a test needs to see it to `game.debug.state()`.

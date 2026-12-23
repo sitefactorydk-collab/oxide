@@ -11316,6 +11316,10 @@ class Agent:
             system.contains("in scenes/level.json: use scene_edit"),
             "{system}"
         );
+        assert!(
+            system.contains("front is +z in the game, which is −Y in Blender"),
+            "{system}"
+        );
 
         // A game without scene files doesn't hear about them.
         let scenes = std::path::Path::new(&g.game.folder).join("scenes");

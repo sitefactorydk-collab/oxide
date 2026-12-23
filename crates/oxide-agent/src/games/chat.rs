@@ -158,7 +158,10 @@ impl GameTurn {
              {GAME_PREVIEW}: it reloads the game there and returns errors, the console and a \
              picture. Keys and mouse need chrome__play. Oxide saves a checkpoint of the folder \
              after every reply that changed it, so don't make backup copies. “[In the game: …]” \
-             in a message is something the user selected in the running game.",
+             in a message is something the user selected in the running game. A 3D model's front is \
+             +z in the game, which is −Y in Blender, unless this game's own files say otherwise: \
+             build characters facing that way, and turn them with atan2(dx, dz) so the face \
+             leads.",
             self.game.title, self.game.folder, self.game.entry
         );
         if !self.scenes.is_empty() {

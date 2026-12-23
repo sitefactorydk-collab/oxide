@@ -47,6 +47,10 @@ for o in list(coll.objects):            # only this asset's old objects
 
 - **Units and axes:** 1 Blender unit = 1 m. Blender is Z-up; the exporter turns it into glTF's
   Y-up (`export_yup=True`). Model at real size.
+- **Front:** everything with a front (a character, an animal, a vehicle, a door) faces **−Y** in
+  Blender: face, chest and toes towards −Y, back towards +Y. The export turns that into **+z** in
+  the game, which is glTF's front. Facing +Y is the usual mistake: the character then walks
+  backwards.
 - **Primitives:** `bpy.ops.mesh.primitive_cube_add(size=1.0, location=...)` takes one number;
   set `obj.scale = (x, y, z)` afterwards. Link new objects into the asset's collection.
 - **Low poly:** props 100–1,000 triangles, characters 1,000–5,000, unless the user asks for more.
@@ -63,6 +67,10 @@ for o in list(coll.objects):            # only this asset's old objects
 
 Call `blender__look` from two or three angles. Fix what looks wrong before exporting: a plain box
 where planks should be, parts floating or sunk, wrong proportions.
+
+For anything with a front, look once from the front, with the camera on the −Y side: you must see
+the face. If you see its back, turn the model 180° around Z and apply the rotation before you
+export.
 
 ## 5. Export
 
@@ -115,6 +123,13 @@ app.assets.loadFromUrl('assets/models/crate.glb', 'container', (err, asset) => {
 });
 ```
 
+**Turning a character.** The model's front is +z, so in three.js the angle for a movement `dx, dz`
+is `holder.rotation.y = Math.atan2(dx, dz)`, and `holder.lookAt(target)` works too (for objects it
+points +z; only cameras point −z). In PlayCanvas `lookAt` and `forward` use −z: put the model in a
+child entity turned 180° around y. If a character walks backwards, find out which of the two is
+wrong and fix that one: the model in Blender when its front isn't −Y, else the angle in the code.
+Don't add `Math.PI` on top of a wrong model: the next model then comes out wrong.
+
 In PlayCanvas, change a loaded model's materials on each `render.meshInstances[i].material`;
 `render.material` does nothing on these entities.
 
@@ -160,6 +175,10 @@ test runs; for assets these three matter most:
 - **Side test:** put the player **on the ground** (y = ground top + radius) a metre from one side,
   hold the key towards the asset, and watch the position along that axis: it must stop at the
   asset's side plus the radius. Dropping the player from higher up lands it on top instead.
+
+For a character, also **test the front:** walk it in two directions (right, then towards the
+camera), take a close-up each time, and check that the face leads. An angle in the code can't tell
+you this; only the picture shows where the face is.
 
 Report a collider as working only when a reading matches its expected number; a reading that
 equals the ground value means the test missed the asset.

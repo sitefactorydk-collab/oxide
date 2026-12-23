@@ -13,8 +13,9 @@ export function init(game) {
   const mesh = new THREE.Group();
   const coat = new THREE.MeshStandardMaterial({ color: c.color });
   const torso = new THREE.Mesh(new THREE.CapsuleGeometry(c.radius, c.halfHeight * 2, 4, 12), coat);
-  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.18, 0.2), coat);
-  nose.position.set(c.radius, 0.35, 0);
+  // Its front is +z, as a model's from Blender is.
+  const nose = new THREE.Mesh(new THREE.BoxGeometry(0.2, 0.18, 0.35), coat);
+  nose.position.set(0, 0.35, c.radius);
   torso.castShadow = nose.castShadow = true;
   mesh.add(torso, nose);
   standsFor(mesh, game.start.entity);
@@ -86,5 +87,6 @@ export function update(game) {
   // Read here, not in step(): a slow frame may have several steps, a fast one none.
   if (game.phase === "playing" && wasPressed("Space", "KeyW", "ArrowUp")) p.buffer = c.buffer;
   p.mesh.position.set(p.x, p.y, 0);
-  p.mesh.rotation.y = p.facing > 0 ? 0 : Math.PI;
+  // From its front, +z, to +x or -x.
+  p.mesh.rotation.y = (p.facing * Math.PI) / 2;
 }

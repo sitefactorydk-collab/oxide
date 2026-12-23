@@ -60,6 +60,11 @@ function stage(object, ground) {
     grid.material.transparent = true;
     grid.material.opacity = 0.35;
     scene.add(grid);
+    // On the floor, from the model's edge to where its front should be: +z.
+    const from = new THREE.Vector3((box.min.x + box.max.x) / 2, 0, box.max.z);
+    const length = radius * 0.6;
+    const front = new THREE.Vector3(0, 0, 1);
+    scene.add(new THREE.ArrowHelper(front, from, length, 0xd9733f, length * 0.4, length * 0.25));
   }
   return { scene, object, middle: box.getCenter(new THREE.Vector3()), radius };
 }

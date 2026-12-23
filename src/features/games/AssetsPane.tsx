@@ -279,6 +279,10 @@ function Library({
                   .join(" · ")}
               </p>
             </div>
+            <p className="text-sm text-fg-subtle">
+              The arrow shows the front in the game (+z, −Y in Blender). A character&apos;s face
+              must point the same way, or it walks backwards.
+            </p>
             {asset.warnings.length > 0 && (
               <ul aria-label="Warnings" className="flex flex-col gap-1 text-sm text-fg">
                 {asset.warnings.map((w) => (
