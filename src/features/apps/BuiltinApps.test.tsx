@@ -309,6 +309,44 @@ describe("the built-in Utility Apps", () => {
     ]);
   });
 
+  it("Plugin Creator: the ZIP keeps its images when the upload is removed or swapped", async () => {
+    const zipFile = async (name: string, logo: number) => {
+      const z = new JSZip();
+      z.file("old/old.php", "<?php // old");
+      z.file("old/logo.png", new Uint8Array([logo]));
+      return new File([await z.generateAsync({ type: "arraybuffer" })], name);
+    };
+    const sdk = fakeSdk();
+    sdk.files.pick.mockResolvedValue([await zipFile("old.zip", 1)] as never);
+    sdk.ai.json.mockResolvedValue({ files: [{ path: "old/old.php", content: "<?php // new" }] });
+    mount(pluginApp, sdk);
+    fireEvent.click(screen.getByText("Drag & drop a ZIP file here"));
+    await screen.findByText("old.zip");
+    fireEvent.change(screen.getByPlaceholderText("e.g. Awesome SEO"), { target: { value: "Old" } });
+    fireEvent.change(screen.getByPlaceholderText(/Describe what the extension should do/), {
+      target: { value: "Rename things" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: /Modify Extension/ }));
+    await screen.findByText("logo.png");
+    const savedLogo = async () => {
+      sdk.files.save.mockClear();
+      fireEvent.click(screen.getByRole("button", { name: /Save to ZIP file/ }));
+      await waitFor(() => expect(sdk.files.save).toHaveBeenCalled());
+      const blob = (sdk.files.save.mock.calls[0] as unknown as [string, Blob])[1];
+      const zip = await JSZip.loadAsync(blob);
+      return Array.from((await zip.file("old/logo.png")?.async("uint8array")) ?? []);
+    };
+
+    fireEvent.click(screen.getByRole("button", { name: "Remove" }));
+    expect(await savedLogo()).toEqual([1]);
+
+    // Another ZIP chosen for the next run doesn't get into this one.
+    sdk.files.pick.mockResolvedValue([await zipFile("other.zip", 2)] as never);
+    fireEvent.click(screen.getByText("Drag & drop a ZIP file here"));
+    await screen.findByText("other.zip");
+    expect(await savedLogo()).toEqual([1]);
+  });
+
   it("llms.txt Generator: crawls, lets the model triage and bundles both files", async () => {
     const sdk = fakeSdk();
     sdk.web.crawl.mockResolvedValue({

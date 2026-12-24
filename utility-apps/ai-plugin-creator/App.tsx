@@ -127,6 +127,9 @@ export default function App() {
   const [version, setVersion] = useState("1.0.0");
   const [instructions, setInstructions] = useState("");
   const [upload, setUpload] = useState<File | null>(null);
+  /** The ZIP the generated files came from: its images go into the saved ZIP, whatever is
+   * uploaded or removed afterwards. */
+  const [source, setSource] = useState<File | null>(null);
   const [status, setStatus] = useState<"idle" | "processing" | "generating" | "ready" | "error">(
     "idle",
   );
@@ -199,6 +202,7 @@ export default function App() {
       }
       if (list.length === 0) throw new Error("The model returned no files. Try again.");
       setGenerated(list);
+      setSource(upload);
       setSelected(list[0]?.path ?? null);
       setStatus("ready");
       const info = await ai.info().catch(() => ({ textModel: null }));
@@ -212,9 +216,9 @@ export default function App() {
   const download = async () => {
     if (generated.length === 0) return;
     const zip = new JSZip();
-    if (upload) {
+    if (source) {
       try {
-        const original = await JSZip.loadAsync(upload);
+        const original = await JSZip.loadAsync(source);
         for (const [path, entry] of Object.entries(original.files)) {
           if (entry.dir) continue;
           const g = generated.find((f) => f.path === path);
@@ -223,7 +227,11 @@ export default function App() {
           }
         }
       } catch (e) {
-        setError(`The uploaded ZIP couldn't be read again: ${e instanceof Error ? e.message : e}`);
+        // Without it the images would be missing, so nothing is saved.
+        setError(
+          `The ZIP wasn't saved, because the uploaded one couldn't be read again: ${e instanceof Error ? e.message : e}`,
+        );
+        return;
       }
     }
     for (const f of generated) {

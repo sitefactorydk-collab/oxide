@@ -179,10 +179,14 @@ interface PlanRun {
   error: unknown;
 }
 
-/** One AI change, so it can be undone: each file's content before (`null`: it didn't exist). */
+/**
+ * One AI change, so it can be undone: each file's content before it and as the AI left it
+ * (`null`: the file didn't exist). A file that no longer is as the AI left it was edited by
+ * hand since, and Undo asks before it takes that back.
+ */
 interface Undo {
   folderName: string;
-  before: Array<{ path: string; content: string | null }>;
+  before: Array<{ path: string; content: string | null; after: string | null }>;
 }
 
 type Modal =
@@ -192,6 +196,7 @@ type Modal =
   | { kind: "settings" }
   | { kind: "replace"; folderName: string; files: ImportFile[] }
   | { kind: "leave"; then: () => void }
+  | { kind: "undo"; undo: Undo; edited: string[] }
   | { kind: "newFile"; dir: boolean }
   | { kind: "renameFile"; path: string }
   | { kind: "deleteFile"; path: string };
@@ -275,6 +280,15 @@ function fileContent(text: string): string {
   if (blocks.length === 1 && /^[A-Z][a-z]/.test(t)) return `${blocks[0]?.[1] ?? ""}\n`;
   return `${t}\n`;
 }
+
+/**
+ * An import is written to a folder of its own beside the plugins and then swapped in, with the
+ * plugin it replaces set aside until that worked. Both names start with a dot, so the browser
+ * doesn't list them.
+ */
+const incoming = (folderName: string) => `.oxide-new-${folderName}`;
+const ASIDE = ".oxide-old-";
+const aside = (folderName: string) => `${ASIDE}${folderName}`;
 
 /** The folder part of a relative path ("" at the top). */
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -659,6 +673,8 @@ export function Workbench({ platform }: { platform: Platform }) {
   const [model, setModel] = useState("");
   const [copied, setCopied] = useState(false);
   const abort = useRef<AbortController | null>(null);
+  /** An import is being swapped in: what is set aside isn't left over. */
+  const swapping = useRef(false);
   const [, tick] = useState(0);
 
   const openItem = items?.find((i) => i.folderName === open) ?? null;
@@ -685,7 +701,18 @@ export function Workbench({ platform }: { platform: Platform }) {
         setItems(info ? [] : null);
         return;
       }
-      const top = await folder.list("", { depth: 1 });
+      let top = await folder.list("", { depth: 1 });
+      // A plugin set aside by a swap that was cut short (Oxide closed, say) goes back.
+      const left = swapping.current
+        ? []
+        : top.filter(
+            (e) =>
+              e.kind === "dir" &&
+              e.path.startsWith(ASIDE) &&
+              !top.some((t) => t.path === e.path.slice(ASIDE.length)),
+          );
+      for (const e of left) await folder.rename(e.path, e.path.slice(ASIDE.length));
+      if (left.length > 0) top = await folder.list("", { depth: 1 });
       const found: Item[] = [];
       for (const d of top.filter((e) => e.kind === "dir" && !e.path.startsWith("."))) {
         const inner = await folder.list(d.path, { depth: 3 });
@@ -1049,7 +1076,11 @@ export function Workbench({ platform }: { platform: Platform }) {
               : "rewritten (fallback)"
             : `edited (${n} change${n === 1 ? "" : "s"})`;
         }
-        run.undo.before.push({ path: step.path, content: old ? old.content : null });
+        run.undo.before.push({
+          path: step.path,
+          content: old ? old.content : null,
+          after: content,
+        });
         await folder.write(`${o.folderName}/${step.path}`, content);
         written.set(step.path, content);
         run.changed.push(step.path);
@@ -1063,7 +1094,11 @@ export function Workbench({ platform }: { platform: Platform }) {
       for (const [i, step] of steps.entries()) {
         if (step.action !== "delete") continue;
         const old = o.before.find((b) => b.path === step.path);
-        run.undo.before.push({ path: step.path, content: old ? old.content : null });
+        run.undo.before.push({
+          path: step.path,
+          content: old ? old.content : null,
+          after: null,
+        });
         await folder.delete(`${o.folderName}/${step.path}`);
         run.changed.push(`${step.path} (deleted)`);
         run.labels.push(`${step.path} (deleted)`);
@@ -1138,28 +1173,60 @@ export function Workbench({ platform }: { platform: Platform }) {
     }
   };
 
+  /** Undoes the last AI change, asking first when files it changed were edited since. */
   const undoLast = async () => {
-    if (!undo || undo.folderName !== open) return;
+    if (!undo || undo.folderName !== open || busy) return;
     setError(null);
     try {
-      for (const b of undo.before) {
+      const { list } = await loadFiles(undo.folderName);
+      const edited = undo.before
+        .filter((b) => {
+          if (dirty.includes(b.path)) return true;
+          const now = list.find((f) => f.path === b.path);
+          // Gone or there again since: also the user's doing.
+          return now ? now.content !== b.after : b.after !== null;
+        })
+        .map((b) => b.path);
+      if (edited.length > 0) setModal({ kind: "undo", undo, edited });
+      else await putBack(undo, []);
+    } catch (e) {
+      setError(message(e));
+    }
+  };
+
+  /** Puts files back as they were before an AI change, except those in `keep`. */
+  const putBack = async (u: Undo, keep: string[]) => {
+    const back = u.before.filter((b) => !keep.includes(b.path));
+    const kept = u.before.filter((b) => keep.includes(b.path));
+    const paths = back.map((b) => b.path);
+    setError(null);
+    setBusy("Undoing…");
+    try {
+      for (const b of back) {
         if (b.content === null)
-          await folder.delete(`${undo.folderName}/${b.path}`).catch(() => undefined);
-        else await folder.write(`${undo.folderName}/${b.path}`, b.content);
+          await folder.delete(`${u.folderName}/${b.path}`).catch(() => undefined);
+        else await folder.write(`${u.folderName}/${b.path}`, b.content);
       }
-      await addHistory(undo.folderName, {
+      await addHistory(u.folderName, {
         at: Date.now(),
         request: "Undo",
-        summary: "Put back the files as they were before the last AI change.",
-        changed: undo.before.map((b) => b.path),
+        summary:
+          kept.length > 0
+            ? `Put back the files as they were before the last AI change, except ${keep.join(", ")}.`
+            : "Put back the files as they were before the last AI change.",
+        changed: paths,
       });
-      setUndo(null);
-      setLastChanged([]);
-      setDrafts({});
-      await reload(undo.folderName);
+      // What was kept can still be undone.
+      setUndo(kept.length > 0 ? { ...u, before: kept } : null);
+      setLastChanged(keep);
+      // Unsaved edits in other files stay.
+      setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([p]) => !paths.includes(p))));
+      await reload(u.folderName);
       await scan();
     } catch (e) {
       setError(message(e));
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -1233,6 +1300,7 @@ export function Workbench({ platform }: { platform: Platform }) {
     try {
       await folder.delete(item.folderName);
       await storage.delete(`history:${item.folderName}`);
+      setUndo((u) => (u?.folderName === item.folderName ? null : u));
       if (open === item.folderName) closeEditor();
       await scan();
     } catch (e) {
@@ -1240,11 +1308,49 @@ export function Workbench({ platform }: { platform: Platform }) {
     }
   };
 
+  /**
+   * Writes an import completely before it touches what is there: a write that fails (a full
+   * disk, a locked file) leaves the old plugin as it was.
+   */
+  const swapIn = async (folderName: string, list: ImportFile[], replace: boolean) => {
+    const fresh = incoming(folderName);
+    const old = aside(folderName);
+    swapping.current = true;
+    let setAside = false;
+    try {
+      // Left over from an earlier import that was cut short.
+      await folder.delete(fresh).catch(() => undefined);
+      for (const f of list) await folder.write(`${fresh}/${f.path}`, f.data);
+      if (replace) {
+        await folder.delete(old).catch(() => undefined);
+        await folder.rename(folderName, old);
+        setAside = true;
+      }
+      await folder.rename(fresh, folderName);
+    } catch (e) {
+      await folder.delete(fresh).catch(() => undefined);
+      if (!replace) throw e;
+      if (setAside) {
+        try {
+          await folder.rename(old, folderName);
+        } catch {
+          throw new Error(
+            `${message(e)} The old ${P.noun} is safe in the folder ${old}; Refresh puts it back.`,
+          );
+        }
+      }
+      throw new Error(`${message(e)} The ${P.noun} you have wasn't changed.`);
+    } finally {
+      swapping.current = false;
+    }
+    if (setAside) await folder.delete(old).catch(() => undefined);
+  };
+
   const writeImport = async (folderName: string, list: ImportFile[], replace: boolean) => {
     setBusy("Importing…");
     try {
-      if (replace) await folder.delete(folderName).catch(() => undefined);
-      for (const f of list) await folder.write(`${folderName}/${f.path}`, f.data);
+      await swapIn(folderName, list, replace);
+      setUndo((u) => (u?.folderName === folderName ? null : u));
       await addHistory(folderName, {
         at: Date.now(),
         request: "Import",
@@ -1362,6 +1468,7 @@ export function Workbench({ platform }: { platform: Platform }) {
       onClone={cloneItem}
       onDelete={deleteItem}
       onReplace={(folderName, list) => void writeImport(folderName, list, true)}
+      onUndo={(u, keep) => void putBack(u, keep)}
       onDiscard={() => setDrafts({})}
       onSaveAll={() => saveFiles(dirty)}
       onNewFile={(path, dir) =>
@@ -1900,7 +2007,7 @@ export function Workbench({ platform }: { platform: Platform }) {
               <button
                 type="button"
                 className={`${btn} ml-auto py-1`}
-                disabled={working !== null}
+                disabled={working !== null || busy !== null}
                 onClick={() => void undoLast()}
               >
                 <Undo2 className="h-4 w-4" /> Undo
@@ -1993,6 +2100,7 @@ function ModalView(props: {
   onClone: (item: Item, name: string, slug: string) => Promise<void>;
   onDelete: (item: Item) => Promise<void>;
   onReplace: (folderName: string, files: ImportFile[]) => void;
+  onUndo: (undo: Undo, keep: string[]) => void;
   onDiscard: () => void;
   onSaveAll: () => Promise<void>;
   onNewFile: (path: string, dir: boolean) => Promise<void>;
@@ -2055,6 +2163,51 @@ function ModalView(props: {
           </div>
         </Dialog>
       );
+    case "undo": {
+      const { undo, edited } = modal;
+      const others = undo.before.length - edited.length;
+      return (
+        <Dialog title="Undo the AI change?" onClose={onClose}>
+          <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
+            You have edited {edited.length === 1 ? "this file" : "these files"} since. Undoing
+            everything takes those edits back too.
+          </p>
+          <ul className="mb-4 max-h-48 list-disc overflow-y-auto pl-5 font-mono text-xs text-neutral-700 dark:text-neutral-300">
+            {edited.map((p) => (
+              <li key={p}>{p}</li>
+            ))}
+          </ul>
+          <div className="flex justify-end gap-2">
+            <button type="button" className={btn} onClick={onClose}>
+              Cancel
+            </button>
+            {others > 0 && (
+              <button
+                type="button"
+                className={btn}
+                title={`Undoes the other ${others === 1 ? "file" : `${others} files`} only`}
+                onClick={() => {
+                  onClose();
+                  props.onUndo(undo, edited);
+                }}
+              >
+                Keep my edits
+              </button>
+            )}
+            <button
+              type="button"
+              className={danger}
+              onClick={() => {
+                onClose();
+                props.onUndo(undo, []);
+              }}
+            >
+              <Undo2 className="h-4 w-4" /> Undo everything
+            </button>
+          </div>
+        </Dialog>
+      );
+    }
     case "leave":
       return (
         <Dialog title="Unsaved edits" onClose={onClose}>

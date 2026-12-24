@@ -575,6 +575,153 @@ describe("the plugin creator apps", () => {
     expect([...fs.keys()].some((k) => k.includes("__MACOSX"))).toBe(false);
   });
 
+  /** Opens the c10faq addon and has the AI change its admin.php and add a CSS file. */
+  async function changedByAi() {
+    const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
+    const sdk = fakeSdk(api);
+    mount(sppbApp, sppbBench, sdk);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
+    await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
+    sdk.ai.json.mockResolvedValue({
+      summary: "Added a title color.",
+      files: [
+        { path: "addons/c10faq/admin.php", action: "edit", purpose: "a title color field" },
+        { path: "addons/c10faq/c10faq.css", action: "create", purpose: "the title color" },
+      ],
+    });
+    sdk.ai.edit.mockResolvedValue(edited("<?php // with color\n"));
+    sdk.ai.text.mockImplementation(writesFiles(() => ".x{}"));
+    fireEvent.change(screen.getByLabelText("What to change"), { target: { value: "Color" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await screen.findByText("Added a title color.");
+    const at = (p: string) => fs.get(`plg_sppagebuilder_c10faq/addons/c10faq/${p}`);
+    /** Types into a file's code; Ctrl+S when `save`. */
+    const type = async (file: string, value: string, save: boolean) => {
+      fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${file}`) }));
+      const code = screen.getByLabelText("Code");
+      fireEvent.change(code, { target: { value } });
+      if (!save) return;
+      fireEvent.keyDown(code, { key: "s", ctrlKey: true });
+      await waitFor(() => expect(at(file)).toBe(value));
+    };
+    return { api, fs, at, type };
+  }
+
+  it("Undo asks before it takes back files edited by hand since the AI change", async () => {
+    const { at, type } = await changedByAi();
+    await type("admin.php", "<?php // with color, and mine\n", true);
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    let dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
+    expect(within(dialog).getByText("addons/c10faq/admin.php")).toBeInTheDocument();
+    expect(within(dialog).queryByText("addons/c10faq/c10faq.css")).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    expect(at("admin.php")).toBe("<?php // with color, and mine\n");
+    expect(at("c10faq.css")).toBe(".x{}\n");
+
+    // Keeping them undoes the rest; the kept file can still be undone afterwards.
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
+    await waitFor(() => expect(at("c10faq.css")).toBeUndefined());
+    expect(at("admin.php")).toBe("<?php // with color, and mine\n");
+
+    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Undo everything" }));
+    await waitFor(() => expect(at("admin.php")).toContain("addon_name"));
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("Undo keeps unsaved edits in other files, and asks about those in changed ones", async () => {
+    const { at, type } = await changedByAi();
+    await type("site.php", "<?php // half a thought", false);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await waitFor(() => expect(at("admin.php")).toContain("addon_name"));
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(await screen.findByText("● unsaved")).toBeInTheDocument();
+    expect(screen.getByLabelText("Code")).toHaveValue("<?php // half a thought");
+  });
+
+  it("Undo asks about unsaved edits in a file the AI changed", async () => {
+    const { at, type } = await changedByAi();
+    await type("admin.php", "<?php // not saved yet", false);
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
+    await waitFor(() => expect(at("c10faq.css")).toBeUndefined());
+    expect(at("admin.php")).toBe("<?php // with color\n");
+    expect(screen.getByLabelText("Code")).toHaveValue("<?php // not saved yet");
+  });
+
+  /** Picks a ZIP of the c10faq addon (its script.php says `new`) and answers Replace. */
+  async function replaceFromZip(sdk: ReturnType<typeof fakeSdk>) {
+    const zip = new JSZip();
+    const list = { ...sppbFiles(), "script.php": "<?php // new" };
+    for (const [p, v] of Object.entries(list)) zip.file(`plg_sppagebuilder_c10faq/${p}`, v);
+    const bytes = await zip.generateAsync({ type: "arraybuffer" });
+    sdk.files.pick.mockResolvedValue([new File([bytes], "c10faq.zip")]);
+    fireEvent.click(await screen.findByRole("button", { name: /Import ZIP/ }));
+    const dialog = await screen.findByRole("dialog", { name: "Replace it?" });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
+  }
+
+  it("Import → Replace swaps the folder and leaves nothing behind", async () => {
+    const old = { ...sppbFiles(), "mine.txt": "only in the old one" };
+    const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", old));
+    const sdk = fakeSdk(api);
+    mount(sppbApp, sppbBench, sdk);
+    await screen.findByText("C10 FAQ widget");
+    await replaceFromZip(sdk);
+    await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
+    expect(await api.readText("plg_sppagebuilder_c10faq/script.php")).toBe("<?php // new");
+    expect(fs.has("plg_sppagebuilder_c10faq/mine.txt")).toBe(false);
+    expect([...fs.keys()].filter((k) => k.startsWith("."))).toEqual([]);
+  });
+
+  it("Import → Replace keeps the old plugin when the new one can't be written", async () => {
+    const before = inFolder("plg_sppagebuilder_c10faq", sppbFiles());
+    const { api, fs } = memoryFolder(before);
+    const sdk = fakeSdk(api);
+    mount(sppbApp, sppbBench, sdk);
+    await screen.findByText("C10 FAQ widget");
+    const write = api.write.getMockImplementation() as (p: string, d: Data) => Promise<void>;
+    let n = 0;
+    api.write.mockImplementation(async (p, d) => {
+      if (++n > 3) throw new Error("The disk is full.");
+      await write(p, d as Data);
+    });
+    await replaceFromZip(sdk);
+    expect(await screen.findByText(/The disk is full.*wasn't changed/)).toBeInTheDocument();
+    expect(Object.fromEntries(fs)).toEqual(before);
+  });
+
+  it("Import → Replace puts the old plugin back when the swap fails halfway", async () => {
+    const before = inFolder("plg_sppagebuilder_c10faq", sppbFiles());
+    const { api, fs } = memoryFolder(before);
+    const sdk = fakeSdk(api);
+    mount(sppbApp, sppbBench, sdk);
+    await screen.findByText("C10 FAQ widget");
+    const rename = api.rename.getMockImplementation() as (a: string, b: string) => Promise<void>;
+    api.rename.mockImplementation(async (from, to) => {
+      if (from.startsWith(".oxide-new-")) throw new Error("Access is denied.");
+      await rename(from, to);
+    });
+    await replaceFromZip(sdk);
+    expect(await screen.findByText(/Access is denied.*wasn't changed/)).toBeInTheDocument();
+    expect(Object.fromEntries(fs)).toEqual(before);
+  });
+
+  it("a plugin left aside by a swap that was cut short is put back", async () => {
+    const { api, fs } = memoryFolder(inFolder(".oxide-old-plg_sppagebuilder_c10faq", sppbFiles()));
+    mount(sppbApp, sppbBench, fakeSdk(api));
+    expect(await screen.findByText("C10 FAQ widget")).toBeInTheDocument();
+    expect(fs.has("plg_sppagebuilder_c10faq/c10faq.xml")).toBe(true);
+    expect([...fs.keys()].some((k) => k.startsWith("."))).toBe(false);
+  });
+
   it("Elementor: imports a widget plugin, flags problems and clones it under a new slug", async () => {
     const { api, fs } = memoryFolder();
     const sdk = fakeSdk(api);
