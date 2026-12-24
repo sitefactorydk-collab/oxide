@@ -1,5 +1,5 @@
 import { ChevronRight, Loader2 } from "lucide-react";
-import { useEffect, useState } from "react";
+import { memo, useEffect, useState } from "react";
 import type { ToolCallView } from "@/features/chat/streams";
 import { AutoMarkIcon } from "@/features/permissions/AutoMarkBadge";
 import { useToolSteps } from "@/features/settings/queries";
@@ -119,8 +119,12 @@ export function ToolGroup({
   );
 }
 
-/** “Ran mkdir …” with its mark and status; opens to the request and result. */
-function CallRow({ call }: { call: ToolCallView }) {
+/**
+ * “Ran mkdir …” with its mark and status; opens to the request and result. Memoized, like the
+ * thinking row: a running reply changes one call at a time, and drawing every row again for each
+ * change made a long reply fall minutes behind the model (Phase 52's trial, 890 steps).
+ */
+const CallRow = memo(function CallRow({ call }: { call: ToolCallView }) {
   const [open, setOpen] = useState(false);
   const { action, detail } = callHeadline(call);
   const mark = useAutoMark(call);
@@ -162,10 +166,10 @@ function CallRow({ call }: { call: ToolCallView }) {
       {waiting && call.approval && <ApprovalCard request={call.approval} />}
     </li>
   );
-}
+});
 
 /** A thinking step: its first sentence, muted; click for all of it. */
-function ThinkingRow({ step }: { step: Extract<GroupStep, { kind: "thinking" }> }) {
+const ThinkingRow = memo(function ThinkingRow({ step }: { step: ThinkingStep }) {
   const t = useT();
   const [open, setOpen] = useState(false);
   const live = step.liveSince !== undefined;
@@ -197,4 +201,11 @@ function ThinkingRow({ step }: { step: Extract<GroupStep, { kind: "thinking" }> 
       )}
     </li>
   );
+}, sameThought);
+
+type ThinkingStep = Extract<GroupStep, { kind: "thinking" }>;
+
+/** The steps are made anew on every change of the reply. */
+function sameThought({ step: a }: { step: ThinkingStep }, { step: b }: { step: ThinkingStep }) {
+  return a.text === b.text && a.seconds === b.seconds && a.liveSince === b.liveSince;
 }

@@ -7,6 +7,7 @@
 //! their results, more text.
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -131,6 +132,10 @@ were working towards, or write your answer. If you are blocked or need the user,
 /// How a reply ends when the model keeps repeating itself.
 const REPEAT_FAILURE: &str = "The model got stuck repeating the same words, so Oxide stopped \
 it. Try again, or use a stronger model for this task.";
+/// What the user reads when a reply was ended for making the same calls over and over.
+const CIRCLE_FAILURE: &str = "The model kept making the same tool calls and getting the same \
+results, so Oxide stopped it. Tell it what to do differently, or use a stronger model for this \
+task.";
 /// Prompt overhead (system prompt, tools) assumed for a chat before its first request.
 const DEFAULT_OVERHEAD: u32 = 2_500;
 
@@ -277,6 +282,8 @@ enum Outcome {
     Failed(String),
     /// The model kept repeating the same words; the step was cut off.
     Repeating,
+    /// The model kept making calls it had made before, with the same results.
+    Circling,
     /// The provider said the prompt doesn't fit, before any of the step's output.
     ContextFull {
         error: String,
@@ -291,6 +298,7 @@ fn outcome_label(outcome: &Outcome) -> &'static str {
         Outcome::Stopped => "stopped",
         Outcome::Failed(_) => "failed",
         Outcome::Repeating => "repeating",
+        Outcome::Circling => "circling",
         Outcome::ContextFull { .. } => "contextFull",
     }
 }
@@ -1258,7 +1266,7 @@ impl ChatService {
             Outcome::Finished(StopReason::ContextFull | StopReason::Error) => {
                 NoteFate::GiveBack(NoteRemoval::Failed)
             }
-            Outcome::Finished(_) | Outcome::Repeating => NoteFate::SendAfter,
+            Outcome::Finished(_) | Outcome::Repeating | Outcome::Circling => NoteFate::SendAfter,
             Outcome::Failed(_) | Outcome::ContextFull { .. } => {
                 NoteFate::GiveBack(NoteRemoval::Failed)
             }
@@ -1270,6 +1278,7 @@ impl ChatService {
                 let e = REPEAT_FAILURE.to_owned();
                 (StopReason::Error, Some(e))
             }
+            Outcome::Circling => (StopReason::Error, Some(CIRCLE_FAILURE.to_owned())),
             Outcome::Failed(e) | Outcome::ContextFull { error: e, .. } => {
                 let e = if provider_label.is_empty() {
                     e
@@ -2302,7 +2311,16 @@ impl ChatService {
                         return Ok(Outcome::Stopped);
                     }
                     // A step boundary: a note the user added meanwhile goes in now.
-                    self.read_note(cid, reply, &mut setup);
+                    if self.read_note(cid, reply, &mut setup) {
+                        // It may be what gets the model out of its circle.
+                        reply.circle.in_a_row = 0;
+                    } else if reply.circle.in_a_row >= CIRCLE_END {
+                        tracing::info!(
+                            conversation = %cid,
+                            "the model kept making the same calls; reply ended"
+                        );
+                        return Ok(Outcome::Circling);
+                    }
                 }
                 // The provider ran its own tools and wants to go on.
                 Outcome::Finished(StopReason::PauseTurn) => {
@@ -5619,6 +5637,47 @@ fn changes_files(name: &str) -> bool {
             .any(|op| !op.read_only() && op.name() == name)
 }
 
+/// From this many identical calls with identical results in one reply, each gets a note.
+const CIRCLE_NOTE: u32 = 4;
+/// After this many such calls in a row the reply ends (Phase 52's trial: a model made the same
+/// three searches about 850 times, for 22 minutes).
+const CIRCLE_END: u32 = 20;
+
+/// Calls a reply made before, with the same results.
+#[derive(Default)]
+struct Circle {
+    /// How often each call came with each result, by a hash of both.
+    seen: HashMap<u64, u32>,
+    /// Calls in a row that were at least the [`CIRCLE_NOTE`]th of their kind.
+    in_a_row: u32,
+}
+
+impl Circle {
+    /// Counts a finished call; the note for its result when it was made too often.
+    fn add(&mut self, name: &str, input_json: &str, out: &ToolOutput) -> Option<String> {
+        if changes_files(name) && !out.is_error {
+            // What was read before may read differently now.
+            *self = Self::default();
+            return None;
+        }
+        let mut h = std::hash::DefaultHasher::new();
+        (name, input_json, out.is_error, format!("{:?}", out.content)).hash(&mut h);
+        let n = self.seen.entry(h.finish()).or_default();
+        *n += 1;
+        if *n < CIRCLE_NOTE {
+            self.in_a_row = 0;
+            return None;
+        }
+        self.in_a_row += 1;
+        Some(format!(
+            "[Note from Oxide] You have made exactly this call {n} times in this reply, with the \
+             same result each time. Making it again won't tell you anything new. Use what you \
+             know: take the next step of the task, or tell the user what you found and what is \
+             missing."
+        ))
+    }
+}
+
 /// The reminder after `n` playtests in one reply.
 fn playtest_nudge(n: usize) -> String {
     format!(
@@ -5660,6 +5719,8 @@ struct ReplyBuilder {
     last_activity: Option<Instant>,
     /// What the playtest hints need to know (Phase 47).
     playtests: PlaytestFacts,
+    /// Whether the model goes in circles.
+    circle: Circle,
     /// Lines this reply added to Markdown files that claim a result after a playtest, by path:
     /// what the claim reviewer checks (Phase 47).
     claims: Vec<(String, String)>,
@@ -6197,7 +6258,18 @@ impl ReplyBuilder {
         let duration_ms = call_duration(&out);
         self.timing.tool_ms = self.timing.tool_ms.saturating_add(out.duration_ms);
         self.last_activity = Some(Instant::now());
+        let call = self.blocks.iter().rev().find_map(|b| match b {
+            ContentBlock::ToolUse {
+                id: i,
+                name,
+                input_json,
+                ..
+            } if i == id => Some((name, input_json)),
+            _ => None,
+        });
+        let again = call.and_then(|(name, input)| self.circle.add(name, input, &out));
         let mut content = out.content;
+        content.extend(again.map(ContentBlock::text));
         // Every PLAYTEST_NUDGE_EVERY playtests in one reply, a reminder to stop going round in
         // circles (Phase 46c: one reply ran about 260).
         if self.is_call_named(id, PLAYTEST_TOOL) {
@@ -8107,6 +8179,42 @@ pub(crate) mod tests {
         assert!(f.service.pending_approvals().is_empty());
         f.sink.wait_finished().await;
         assert!(!f.service.is_running(&f.chat.id));
+    }
+
+    #[tokio::test]
+    async fn a_reply_that_goes_in_circles_is_told_and_then_ended() {
+        let same = |i: usize| {
+            turn(
+                call(&format!("c{i}"), "nope__tool", "{}"),
+                StopReason::ToolUse,
+            )
+        };
+        let f = fixture_with((0..40).map(same).collect(), Some(fs_mcp())).await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.tools.max_steps = 100;
+        f.store.save_app_settings(settings).await.expect("saves");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let Some(StreamEvent::Failed { error, message }) = f.sink.events().last().cloned() else {
+            panic!("ends with an error");
+        };
+        assert!(error.contains("same tool calls"), "{error}");
+        let m = message.expect("what was done is kept");
+        let results: Vec<String> = m
+            .content
+            .iter()
+            .filter_map(|b| match b {
+                ContentBlock::ToolResult { content, .. } => Some(plain_text(content)),
+                _ => None,
+            })
+            .collect();
+        // Three without a note, then twenty with one.
+        assert_eq!(results.len(), 23);
+        assert!(!results[2].contains("exactly this call"), "{}", results[2]);
+        assert!(results[3].contains("exactly this call 4 times"));
     }
 
     #[tokio::test]
@@ -13641,6 +13749,38 @@ class Agent:
 }
 
 /// Phase 46c: every 25th playtest in a reply gets a reminder to stop going round in circles.
+#[cfg(test)]
+mod circle_tests {
+    use super::*;
+
+    #[test]
+    fn the_same_calls_with_the_same_results_get_a_note() {
+        let mut c = Circle::default();
+        let look = |c: &mut Circle, input: &str, says: &str| {
+            c.add("search_files", input, &ToolOutput::text(says))
+        };
+        // Three searches in turns, as in the trial.
+        for round in 1..=3 {
+            for q in ["a", "b", "c"] {
+                assert_eq!(look(&mut c, q, "found"), None, "round {round}");
+            }
+        }
+        let note = look(&mut c, "a", "found").expect("a note");
+        assert!(note.contains("exactly this call 4 times"), "{note}");
+        look(&mut c, "b", "found");
+        assert_eq!(c.in_a_row, 2);
+        // Another call or another result (waiting for something) isn't a circle.
+        assert_eq!(look(&mut c, "a", "found more"), None);
+        assert_eq!(c.in_a_row, 0);
+        // After a change to a file the same call may well be made again.
+        assert!(look(&mut c, "a", "found").is_some());
+        c.add("edit_file", "{}", &ToolOutput::error("no match"));
+        assert!(look(&mut c, "a", "found").is_some());
+        c.add("edit_file", "{}", &ToolOutput::text("edited"));
+        assert_eq!(look(&mut c, "a", "found"), None);
+    }
+}
+
 #[cfg(test)]
 mod playtest_nudge_tests {
     use super::*;
