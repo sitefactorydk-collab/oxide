@@ -1838,7 +1838,7 @@ Requested by the user on 2026-12-21: a **Creative Studio** menu that holds the U
 | 51 | Game Creator: templates, a chat beside the running game, code, checkpoints | 50 |
 | 51b | Scene tree, scenes as data, a Blender asset library | 51 |
 | 52 | The Oxide Game Runtime, and a measured trial on Emberfall | 50 (51b's scenes are optional) |
-| 52b | Runtime tools for models | 52, **and its trial passed** |
+| 52b | Runtime tools for models (not built, see there) | 52, **and its trial passed** |
 
 **Decisions for all of them:**
 - **A game is an ordinary folder** of the user's: plain ES modules, no build step, playable in any browser without Oxide. Oxide never needs its own file format to open one.
@@ -1979,9 +1979,11 @@ rt.start();
 3. Change the skeleton's damage in `config.js` and replay: the result says where the runs part.
 4. The trial's table, and the user's decision on Phase 52b.
 
-*Built 2026-12-23* (see PROGRESS.md; the manual checks and the trial are open). Deviations: no test address: tests keep the page's storage in memory everywhere and run in a hidden copy of the page (`run()`), so the game on the screen goes on; no `save`/`load` hooks, since repeating takes about 0.3 ms a step in Emberfall; `smooth` draws three.js objects between two steps.
+*Built 2026-12-23* (see PROGRESS.md; the manual checks passed on 2026-12-23; the trial on 2026-12-24 did not: the runtime copy was better on every median, but not at half on all of them, so the user decided on 2026-12-24 to fix two traps it showed instead of building Phase 52b). Deviations: no test address: tests keep the page's storage in memory everywhere and run in a hidden copy of the page (`run()`), so the game on the screen goes on; no `save`/`load` hooks, since repeating takes about 0.3 ms a step in Emberfall; `smooth` draws three.js objects between two steps.
 
 ### Phase 52b — Runtime tools for models
+*Not built: Phase 52's trial didn't pass, and the user chose a small fix instead (2026-12-24). The plan stays here in case it is taken up again.*
+
 **Goal:** the trial's gains without hand-written `eval` code, and without Chrome. **Only after Phase 52's trial passed**; adjust this plan to what it showed first.
 
 **Tasks:**

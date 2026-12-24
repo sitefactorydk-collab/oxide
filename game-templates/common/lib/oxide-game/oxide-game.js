@@ -596,6 +596,7 @@ const MAX_FRAME_MS = 100;
 const NEAR_MS = 1;
 const TRACK_EVERY = 30;
 const MAX_NOTES = 2e3;
+const LAST_NOTES = 3;
 const MAX_STEPS = 30 * 60 * 60;
 const AT_ONCE = 60;
 const LOAD_MS = 6e4;
@@ -812,7 +813,8 @@ class GameRuntime {
       this.stop();
     }
     const ms = Math.round((this.n - from) * STEP_MS);
-    return { met, alreadyTrue, ms, ...this.status() };
+    const lastNotes = met ? [] : this.notes(LAST_NOTES);
+    return { met, alreadyTrue, ms, ...this.status(), ...(lastNotes.length ? { lastNotes } : {}) };
   }
   stop() {
     this.held = true;
@@ -885,6 +887,8 @@ class GameRuntime {
     if (this.kept.length > MAX_NOTES) this.kept.shift();
   }
   notes(what, last = 20) {
+    if (typeof what === "number") return this.notes(void 0, what);
+    if (last <= 0) return [];
     return this.kept.filter((x) => what === void 0 || x.what === what).slice(-last);
   }
   look(path = "", depth = path ? 4 : 1) {

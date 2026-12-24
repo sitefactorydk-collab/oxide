@@ -26,6 +26,8 @@ await rt.start();
 - `after(ms, fn)` instead of `setTimeout`, for everything that happens in the game.
 - `note("attack", { target, result: "missed", because: "too far", distance, range })` wherever the
   code decides something. "Why didn't this hit?" is then a lookup.
+- Note a walk that ends at a wall too, once: `note("blocked", { who: "player", x, z })`. A command
+  that walks somewhere (`attack`, `walkTo`) otherwise seems to do nothing.
 - In steps `Math.random`, `Date.now` and `performance.now` follow the run, so a run can be
   repeated. `new Date()` doesn't.
 - Nothing in `update` may depend on what drawing works out. Before a ray test call
@@ -50,6 +52,7 @@ oxideGame.entities(); // everything that stands somewhere
 oxideGame.near("player", 10); // what is within 10 m, nearest first
 oxideGame.ask("life"); // one of the game's questions
 oxideGame.notes("attack", 5); // the last five attacks, with their reasons
+oxideGame.notes(50); // the last fifty notes of any kind
 ```
 
 **Test in a copy.** This is the best way to measure something. `run` loads the game again, hidden,
@@ -71,8 +74,9 @@ oxideGame.run({ seeds: [1, 2, 3] }, async (rt) => {
 - The answer is a list with `seed`, `result`, `error` and `used` for each run. With one `seed`
   instead of `seeds` it is a single one.
 - Use several seeds when chance matters.
-- `runUntil` gives up after its milliseconds of game time: check `met`. `alreadyTrue` means the
-  condition held before the first step, so it proves nothing.
+- `runUntil` gives up after its milliseconds of game time: check `met`. `lastNotes` then has the
+  latest notes, which may say why. `alreadyTrue` means the condition held before the first step, so
+  it proves nothing.
 - `saves: "current"` starts with what the user has saved.
 
 **Hold the game on the screen:**

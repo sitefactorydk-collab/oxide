@@ -151,6 +151,15 @@ with sync_playwright() as p:
                })"""
         )
         assert [r["result"] for r in fight] == [[True, True, 25]] * 2, fight
+        # A walk that ends at a wall says so, in the answer of the wait that gives up.
+        wall = page.evaluate(
+            """oxideGame.run({}, async (rt) => {
+                 rt.do("walkTo", game.player.x, game.player.z - 500);
+                 return rt.runUntil(() => game.player.z < -400, 20000);
+               })"""
+        )["result"]
+        notes = [n for n in wall["lastNotes"] if n["what"] == "blocked"]
+        assert not wall["met"] and len(notes) == 1 and notes[0]["who"] == "player", wall
     if template == "platformer":
         jump = page.evaluate(
             """oxideGame.run({}, async (rt) => {

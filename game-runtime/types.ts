@@ -65,6 +65,8 @@ export interface UntilResult extends Status {
   alreadyTrue: boolean;
   /** How long it took, in milliseconds of game time. */
   ms: number;
+  /** When it gave up: the latest notes, which may say why. */
+  lastNotes?: Note[];
 }
 
 export interface Note {
@@ -173,8 +175,10 @@ export interface Runtime {
   entities(): Record<string, unknown>[];
   /** What is within `distance` of an entity, nearest first. */
   near(id: string | number, distance: number): Record<string, unknown>[];
-  /** The latest notes (default 20), all of them or those called `what`. */
+  /** The latest notes (default 20): all of them, or those called `what`. */
   notes(what?: string, last?: number): Note[];
+  /** The last `last` notes, whatever they are called. */
+  notes(last: number): Note[];
 
   /** Keeps how the game got here under a name. */
   moment(name: string): Promise<MomentInfo>;

@@ -38,6 +38,8 @@ const NEAR_MS = 1;
 /** How often the state is kept, to tell where two runs part. */
 const TRACK_EVERY = 30;
 const MAX_NOTES = 2_000;
+/** Notes in the answer of a `runUntil` that gave up. */
+const LAST_NOTES = 3;
 /** A run longer than half an hour isn't kept: what it takes to repeat it is let go. */
 const MAX_STEPS = 30 * 60 * 60;
 /** Steps run at once before the page gets a turn. */
@@ -309,7 +311,9 @@ export class GameRuntime implements Runtime {
       this.stop();
     }
     const ms = Math.round((this.n - from) * STEP_MS);
-    return { met, alreadyTrue, ms, ...this.status() };
+    // When it gave up, the latest notes often say why (a wall in the way, for one).
+    const lastNotes = met ? [] : this.notes(LAST_NOTES);
+    return { met, alreadyTrue, ms, ...this.status(), ...(lastNotes.length ? { lastNotes } : {}) };
   }
 
   private stop() {
@@ -398,7 +402,10 @@ export class GameRuntime implements Runtime {
     if (this.kept.length > MAX_NOTES) this.kept.shift();
   }
 
-  notes(what?: string, last = 20) {
+  notes(what?: string | number, last = 20): Note[] {
+    // `notes(100)` asks for the last hundred, whatever they are called.
+    if (typeof what === "number") return this.notes(undefined, what);
+    if (last <= 0) return [];
     return this.kept.filter((x) => what === undefined || x.what === what).slice(-last);
   }
 

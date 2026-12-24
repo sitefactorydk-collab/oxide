@@ -112,7 +112,11 @@ export function update(game, dt) {
       p.facing = Math.atan2(dx, dz);
       const moved = move(p, (dx / far) * step, (dz / far) * step, radius);
       // A wall is in the way: stop instead of pushing against it for ever.
-      if (!moved) p.target = null;
+      if (!moved && p.target) {
+        // Not while the mouse is held: that asks for a new walk each step.
+        if (!mouse.down) note("blocked", { who: p.id, x: p.x, z: p.z, to: { ...p.target } });
+        p.target = null;
+      }
     } else {
       p.target = null;
     }

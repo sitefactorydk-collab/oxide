@@ -52,7 +52,8 @@ chase him.
 
 - The floor is the plane y = 0; positions are `x` and `z`. The map's middle is at 0, 0.
 - Bodies are round and stop at the box of every solid entity. Use `move()` for everything that walks.
-- Nothing finds its way around walls: the player and the enemies walk straight.
+- Nothing finds its way around walls: the player and the enemies walk straight. A walk of the
+  player's that ends at a wall is noted as `blocked`, with where he stands.
 
 ## Scenes
 

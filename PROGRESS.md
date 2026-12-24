@@ -117,7 +117,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Release v1.0.26** (**published** 2026-12-23, `b2546b5`; the user installed it first and checked that it starts with his chats, Emberfall plays and New game → Platformer works): Phase 51 and its follow-up (`d230636`, `c81476f`): Game Creator, fewer checks around playtests. Version bump 1.0.25 → 1.0.26 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16); the README's Games section came with Phase 51. `scripts\win\release-1.0.26.cmd` commits the bump with `logs\commit-msg-release-1.0.26.txt`, pushes `main` and the tag `v1.0.26`; release notes in `logs\release-notes-1.0.26.md`.
 - **Phase 51b** — Scene tree, scenes as data and a Blender asset library: **done** (2026-12-23). Committed `b4048a8` with follow-ups `5e2b216`, `836cf8f`, `d4d8332`, `a231d8c`, `61f187e` and `a66ab58` (every check green on Windows); the user passed the manual exit checks at 18:22. The follow-ups came from his tests with Qwen 4 35B: the AI sees every model it makes from the front, `game_preview` shows one thing from close by and notices what walks over an edge or doesn't move, and Auto checks only commands and scripts that could do harm. Next: Phase 52. Details in Phase 51b's section below.
 - **Release v1.0.27** (2026-12-23, prepared): Phase 51b and its six follow-ups (`b4048a8` … `a66ab58`): the Scene and Assets tabs, levels as data, Blender models shown to the AI, fewer checks in Auto. Version bump 1.0.26 → 1.0.27 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16, no new migration); the README came with Phase 51b. `scripts\win\release-1.0.27.cmd` unpacks the bump (`logs\release-1.0.27.tgz`), commits it with `logs\commit-msg-release-1.0.27.txt`, pushes `main` and the tag `v1.0.27`; release notes in `logs\release-notes-1.0.27.md`.
-- **Phase 52** — The Oxide Game Runtime, and a trial on Emberfall (2026-12-23): committed `079e082` (every check green on Windows). Exit checks 1 to 3 passed by the user (2026-12-23 23:36). Open: the trial (`logs\trial52\trial52.cmd`, 12 runs). Phase 52b only after the trial and the user's decision. Details in Phase 52's section below.
+- **Phase 52** — The Oxide Game Runtime, and a trial on Emberfall (2026-12-23): committed `079e082` (every check green on Windows). Exit checks 1 to 3 passed by the user (2026-12-23 23:36). The trial (2026-12-24, 12 runs) **didn't pass**: B was better on every median, but not at half on all of them. The user decided (2026-12-24): **Phase 52b isn't built**; two traps are fixed instead (next line). Details in Phase 52's section below.
+- **Runtime notes (2026-12-24, instead of Phase 52b):** two traps from the trial. (1) `notes(100)` gives the last hundred notes; it took the number for a name and gave none. (2) A walk that ends at a wall says so: the top-down template notes `blocked` with who and where, `runUntil` brings the last three notes along when it gives up (`lastNotes`), and `GAME-RUNTIME.md` tells models to note it in their own games. In a copy of Emberfall with the same note, the trial's `attack` from the start answers `met: false` with `blocked` at 38.65, 11.98 after 18 s; the fight itself still ends with 72 life. The `attack` that walked into the wall is Emberfall's own, so the note there comes only when the original gets the runtime (`logs\trial52\after\player.js`). Games made before keep the runtime they have. Checked in the cloud container: typecheck, lint, Prettier, Vitest 668, `oxide-agent` 514, and the three real-Chrome tests. Script `scripts\win\runtime-notes.cmd`.
 - **Long replies (2026-12-24, from the trial's run 5):** Qwen made the same three searches about 850 times in 22 minutes (890 steps), and the window hung, so Stop didn't get through. Two fixes: (1) with a reply's steps open, every small change drew every row again (measured in Chrome: 0.65 s a step at 300 steps, 2.2 s at 900, while the model made one every 1.35 s); rows are memoized now (`ToolGroup.tsx`; 0.04 s at 900). (2) From the fourth identical call with an identical result the result has a note for the model; after twenty such calls in a row the reply ends with an error that says why (`Circle` in `chat.rs`; a changed file, another result or a user's note starts the count again). Runs 1–5 of the trial ran without this, 6–12 with it; run 5 counts as it is. Script `scripts\win\long-replies.cmd`.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
@@ -151,7 +152,7 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
 ## Phase 52 — The Oxide Game Runtime, and a trial on Emberfall — 2026-12-23
-Status: **committed `079e082`** (every check green on Windows, 23:09); the trial is open. Phase 52b waits for the trial's table and the user's decision.
+Status: **committed `079e082`** (every check green on Windows, 23:09); the trial didn't pass (below). The user chose two small fixes instead of Phase 52b ("Runtime notes" under Status).
 
 Done:
 - **The library** (`game-runtime/`, TypeScript, no dependencies, MIT): built by `npm run game-runtime` to `game-templates/common/lib/oxide-game/` (`oxide-game.js`, readable, 42 KB; types; `GAME-RUNTIME.md`; licence). A Vitest test fails when the built files are stale.
@@ -186,9 +187,37 @@ Known issues / TODO carried forward:
 - A click in `run()` isn't possible, only events sent by a script; real clicks need `chrome__play`.
 - Games made before keep their own loop.
 
-**Manual exit check (the user, 2026-12-23):** 1: Emberfall's copy B feels much the same as A, and its cape looks better (A's flickers; the original could get the same change after the trial); a new Platformer feels no different, and running and jumping feel really nice. Passed. 2: passed, 72 life after each of three fights. 3: passed: 14 → 20 named, the runs part between 23.5 s and 24 s, in a run of 95 s. 4: open.
+**Manual exit check (the user, 2026-12-23):** 1: Emberfall's copy B feels much the same as A, and its cape looks better (A's flickers; the original could get the same change after the trial); a new Platformer feels no different, and running and jumping feel really nice. Passed. 2: passed, 72 life after each of three fights. 3: passed: 14 → 20 named, the runs part between 23.5 s and 24 s, in a run of 95 s. 4: the table is below; decided on 2026-12-24: no Phase 52b, two traps fixed instead.
 
-Notes for Phase 52b:
+**The trial's result (2026-12-24, Strata `qwen4-35b-a3b-ud-q4_k_xl`, 12 runs): not passed.** B was better on every median and had one more right answer, but the plan asked for half or less on all four numbers, and two of the four missed it. As the plan says: stop, and decide with the user.
+
+| Run | Copy | Task | Playtests | Tool calls | Input tokens | Minutes | Right |
+|---|---|---|---|---|---|---|---|
+| 1 | A | measure | 24 | 51 | 3,089,861 | 17.1 | no (used skills) |
+| 6 | A | measure | 125 | 147 | 18,918,083 | 31.4 | no (never reached the skeleton) |
+| 9 | A | measure | 5 | 32 | 2,966,822 | 59.8 | yes (72 life) |
+| 2 | B | measure | 10 | 35 | 1,600,333 | 7.0 | yes (58 life) |
+| 5 | B | measure | 3 | 896 | 122,311,225 | 22.7 | no (went in circles) |
+| 10 | B | measure | 17 | 44 | 2,223,128 | 54.6 | yes (72 life) |
+| 4 | A | find | 49 | 102 | 7,925,857 | 10.6 | yes (names another cause) |
+| 7 | A | find | 25 | 122 | 9,147,389 | 9.7 | yes |
+| 12 | A | find | 24 | 53 | 4,331,092 | 5.5 | yes (names another cause) |
+| 3 | B | find | 14 | 45 | 2,884,612 | 4.0 | yes |
+| 8 | B | find | 8 | 43 | 2,447,277 | 4.0 | yes |
+| 11 | B | find | 26 | 47 | 3,086,779 | 9.5 | yes |
+
+| Task | Playtests A / B | Tokens A / B | Right A / B | Half or less? |
+|---|---|---|---|---|
+| measure | 24 / 10 (42 %) | 3,089,861 / 2,223,128 (72 %) | 1 / 2 of 3 | tokens no |
+| find | 25 / 14 (56 %) | 7,925,857 / 2,884,612 (36 %) | 3 / 3 of 3 | playtests no |
+
+- *Measure* has two right answers: 72 life when the hero strikes first, 58 when the skeleton does (found with run 2's route, which gives 58 every time; decided after run 2, for both copies). The fixes were tested from 16 sides with three facings at the start.
+- **Why not half:** tool calls that aren't playtests are the same in both copies (median 28 in A, 29 in B). The runtime saves testing, not reading files, and reading is most of a short task.
+- Runs 9 and 10 overlapped on the same PC, so their minutes say nothing. Runs 1–5 ran without the brake on repeated calls, 6–12 with it; it never ended a reply.
+- All three *find* runs in B name the angle that wasn't wrapped; in A one of three does.
+- Seen in B: `rt.notes(100)` gives nothing, because its first argument is a name (run 2 reported no notes); `attack` walks straight into a wall and nothing says so (all three *measure* runs).
+
+Notes for Phase 52b (not built; kept in case it is taken up again):
 - `run()` already does what `game_run` was planned for, in the page. The tools can be thin: the bridge calls `window.oxideGame`.
 - `SceneWatch.study` (51b) and `look`/`near`/`notes` together are `game_look`.
 

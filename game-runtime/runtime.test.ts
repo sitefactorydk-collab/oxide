@@ -137,7 +137,19 @@ it("keeps the last 2,000 notes with their time", async () => {
   rt.step(6);
   for (let i = 0; i < 2100; i++) rt.note(i % 2 ? "odd" : "even", { i });
   expect(rt.notes(undefined, 5000)).toHaveLength(2000);
+  expect(rt.notes(100)).toEqual(rt.notes(undefined, 100));
+  expect(rt.notes(100)).toHaveLength(100);
+  expect(rt.notes(0)).toEqual([]);
   expect(rt.notes("odd", 1)).toEqual([{ what: "odd", i: 2099, time: 0.1, step: 6 }]);
+});
+
+it("a wait that gives up brings the latest notes along", async () => {
+  const { rt } = await started();
+  expect(await rt.runUntil(() => false, 50)).not.toHaveProperty("lastNotes");
+  for (const i of [1, 2, 3, 4]) rt.note("blocked", { i });
+  const { lastNotes } = await rt.runUntil(() => false, 50);
+  expect(lastNotes?.map((x) => x.i)).toEqual([2, 3, 4]);
+  expect(await rt.runUntil(() => true, 50)).not.toHaveProperty("lastNotes");
 });
 
 it("finds what is near", async () => {
