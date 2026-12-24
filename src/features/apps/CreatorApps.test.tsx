@@ -615,6 +615,8 @@ describe("the plugin creator apps", () => {
     let dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
     expect(within(dialog).getByText("addons/c10faq/admin.php")).toBeInTheDocument();
     expect(within(dialog).queryByText("addons/c10faq/c10faq.css")).not.toBeInTheDocument();
+    // The same line was changed by both, so the edit can't be told from the AI's.
+    expect(within(dialog).getByText("stays as it is")).toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
     expect(at("admin.php")).toBe("<?php // with color, and mine\n");
     expect(at("c10faq.css")).toBe(".x{}\n");
@@ -654,6 +656,59 @@ describe("the plugin creator apps", () => {
     await waitFor(() => expect(at("c10faq.css")).toBeUndefined());
     expect(at("admin.php")).toBe("<?php // with color\n");
     expect(screen.getByLabelText("Code")).toHaveValue("<?php // not saved yet");
+  });
+
+  it("Undo takes back only the AI's lines in a file edited since", async () => {
+    const { api, fs } = memoryFolder({
+      ...inFolder("plg_sppagebuilder_c10faq", sppbFiles()),
+      // Windows line ends; the code window writes plain ones.
+      "plg_sppagebuilder_c10faq/addons/c10faq/site.php":
+        "<?php\r\nconst VERSION = '1.0.0';\r\n$a = 1;\r\n$b = 2;\r\n",
+    });
+    const sdk = fakeSdk(api);
+    mount(sppbApp, sppbBench, sdk);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
+    await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
+    sdk.ai.json.mockResolvedValue({
+      summary: "Raised the version.",
+      files: [{ path: "addons/c10faq/site.php", action: "edit", purpose: "the version" }],
+    });
+    sdk.ai.edit.mockResolvedValue(
+      edited("<?php\r\n// AI was here\r\nconst VERSION = '9.9.9';\r\n$a = 1;\r\n$b = 2;\r\n"),
+    );
+    fireEvent.change(screen.getByLabelText("What to change"), { target: { value: "Version" } });
+    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await screen.findByText("Raised the version.");
+
+    // One edit saved, one not yet.
+    fireEvent.click(screen.getByRole("button", { name: /^site\.php/ }));
+    const site = "plg_sppagebuilder_c10faq/addons/c10faq/site.php";
+    const saved = "<?php\n// AI was here\nconst VERSION = '9.9.9';\n$a = 1;\n$b = 2;\n// mine\n";
+    const code = screen.getByLabelText("Code");
+    fireEvent.change(code, { target: { value: saved } });
+    fireEvent.keyDown(code, { key: "s", ctrlKey: true });
+    await waitFor(() => expect(fs.get(site)).toBe(saved));
+    fireEvent.change(code, { target: { value: `${saved}// not saved\n` } });
+
+    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    const dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
+    expect(within(dialog).queryByText(/stays as it is/)).not.toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
+    const back = "<?php\nconst VERSION = '1.0.0';\n$a = 1;\n$b = 2;\n// mine\n";
+    await waitFor(() => expect(fs.get(site)).toBe(back));
+    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveValue(`${back}// not saved\n`));
+    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+  });
+
+  it("shows the model chosen in the app's settings while the editor is open", async () => {
+    const { api } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
+    const sdk = fakeSdk(api);
+    mount(sppbApp, sppbBench, sdk);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
+    expect(await screen.findByText("lmstudio/fake-model")).toBeInTheDocument();
+    sdk.ai.info.mockResolvedValue({ textModel: "strata/other-model" });
+    fireEvent.focus(window);
+    expect(await screen.findByText("strata/other-model")).toBeInTheDocument();
   });
 
   /** Picks a ZIP of the c10faq addon (its script.php says `new`) and answers Replace. */

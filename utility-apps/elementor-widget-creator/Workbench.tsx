@@ -189,6 +189,16 @@ interface Undo {
   before: Array<{ path: string; content: string | null; after: string | null }>;
 }
 
+/**
+ * A file the AI changed and the user edited afterwards. `merged` is the file without the AI's
+ * lines but with the user's (`draft`: the same for unsaved edits); null when both changed the
+ * same lines, or the file came or went, so the two can't be told apart.
+ */
+interface EditedSince {
+  path: string;
+  merged: { saved: string; draft?: string } | null;
+}
+
 type Modal =
   | { kind: "new" }
   | { kind: "clone"; item: Item }
@@ -196,7 +206,7 @@ type Modal =
   | { kind: "settings" }
   | { kind: "replace"; folderName: string; files: ImportFile[] }
   | { kind: "leave"; then: () => void }
-  | { kind: "undo"; undo: Undo; edited: string[] }
+  | { kind: "undo"; undo: Undo; edited: EditedSince[] }
   | { kind: "newFile"; dir: boolean }
   | { kind: "renameFile"; path: string }
   | { kind: "deleteFile"; path: string };
@@ -289,6 +299,80 @@ function fileContent(text: string): string {
 const incoming = (folderName: string) => `.oxide-new-${folderName}`;
 const ASIDE = ".oxide-old-";
 const aside = (folderName: string) => `${ASIDE}${folderName}`;
+
+/** Lines `start` up to `end` of the old text became `lines`. */
+interface Hunk {
+  start: number;
+  end: number;
+  lines: string[];
+}
+
+/** What changed from `a` to `b`, by line; null when that is too much to compare. */
+function diffLines(a: string[], b: string[]): Hunk[] | null {
+  let top = 0;
+  while (top < a.length && top < b.length && a[top] === b[top]) top++;
+  let endA = a.length;
+  let endB = b.length;
+  while (endA > top && endB > top && a[endA - 1] === b[endB - 1]) {
+    endA--;
+    endB--;
+  }
+  const n = endA - top;
+  const m = endB - top;
+  if (n * m > 4_000_000) return null;
+  // The longest common run of lines from (i, j) on.
+  const w = m + 1;
+  const common = new Uint32Array((n + 1) * w);
+  const at = (i: number, j: number) => common[i * w + j] ?? 0;
+  for (let i = n - 1; i >= 0; i--) {
+    for (let j = m - 1; j >= 0; j--) {
+      common[i * w + j] =
+        a[top + i] === b[top + j] ? at(i + 1, j + 1) + 1 : Math.max(at(i + 1, j), at(i, j + 1));
+    }
+  }
+  const hunks: Hunk[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < n || j < m) {
+    if (i < n && j < m && a[top + i] === b[top + j]) {
+      i++;
+      j++;
+      continue;
+    }
+    const hunk: Hunk = { start: top + i, end: top + i, lines: [] };
+    while ((i < n || j < m) && !(i < n && j < m && a[top + i] === b[top + j])) {
+      if (j >= m || (i < n && at(i + 1, j) >= at(i, j + 1))) i++;
+      else hunk.lines.push(b[top + j++] ?? "");
+    }
+    hunk.end = top + i;
+    hunks.push(hunk);
+  }
+  return hunks;
+}
+
+/**
+ * Takes the AI's change (`before` → `after`) out of `now`, which the user edited since. Null
+ * when both changed the same lines. Line ends don't count, and stay as they are in `now`.
+ */
+function withoutChange(before: string, after: string, now: string): string | null {
+  const lines = (s: string) => s.split(/\r?\n/);
+  const base = lines(after);
+  const undoing = diffLines(base, lines(before));
+  const mine = diffLines(base, lines(now));
+  if (!undoing || !mine) return null;
+  const all = [...undoing, ...mine].sort((x, y) => x.start - y.start || x.end - y.end);
+  const out: string[] = [];
+  let at = 0;
+  let last: Hunk | null = null;
+  for (const h of all) {
+    if (last && (h.start < last.end || h.start === last.start)) return null;
+    out.push(...base.slice(at, h.start), ...h.lines);
+    at = h.end;
+    last = h;
+  }
+  out.push(...base.slice(at));
+  return out.join(now.includes("\r\n") ? "\r\n" : "\n");
+}
 
 /** The folder part of a relative path ("" at the top). */
 const dirOf = (path: string) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "");
@@ -690,6 +774,20 @@ export function Workbench({ platform }: { platform: Platform }) {
     return () => clearInterval(t);
   }, [working]);
 
+  /** The model shown under Apply changes. */
+  const showModel = useCallback(async () => {
+    const info = await ai.info().catch(() => ({ textModel: null }));
+    setModel(info.textModel ?? "");
+  }, []);
+
+  // It may have been changed in the app's settings, which are outside this frame.
+  useEffect(() => {
+    if (!open) return;
+    const back = () => void showModel();
+    window.addEventListener("focus", back);
+    return () => window.removeEventListener("focus", back);
+  }, [open, showModel]);
+
   // ---- the folder and its plugins
 
   const scan = useCallback(async () => {
@@ -840,8 +938,7 @@ export function Workbench({ platform }: { platform: Platform }) {
       setHistory(
         (await storage.get<HistoryEntry[]>(`history:${folderName}`).catch(() => undefined)) ?? [],
       );
-      const info = await ai.info().catch(() => ({ textModel: null }));
-      setModel(info.textModel ?? "");
+      await showModel();
     } catch (e) {
       setError(message(e));
     } finally {
@@ -1125,6 +1222,7 @@ export function Workbench({ platform }: { platform: Platform }) {
   const change = async () => {
     if (!open || !openItem || !request.trim() || working) return;
     setError(null);
+    void showModel();
     try {
       if (dirty.length) await saveFiles(dirty);
       const current = await reload(open);
@@ -1179,14 +1277,21 @@ export function Workbench({ platform }: { platform: Platform }) {
     setError(null);
     try {
       const { list } = await loadFiles(undo.folderName);
-      const edited = undo.before
-        .filter((b) => {
-          if (dirty.includes(b.path)) return true;
-          const now = list.find((f) => f.path === b.path);
-          // Gone or there again since: also the user's doing.
-          return now ? now.content !== b.after : b.after !== null;
-        })
-        .map((b) => b.path);
+      const edited: EditedSince[] = [];
+      for (const b of undo.before) {
+        const now = list.find((f) => f.path === b.path);
+        const draft = dirty.includes(b.path) ? drafts[b.path] : undefined;
+        // Gone or there again since: also the user's doing.
+        const same = now ? now.content === b.after : b.after === null;
+        if (same && draft === undefined) continue;
+        let merged: EditedSince["merged"] = null;
+        if (b.content !== null && b.after !== null && now && now.content !== null) {
+          const saved = withoutChange(b.content, b.after, now.content);
+          const typed = draft === undefined ? undefined : withoutChange(b.content, b.after, draft);
+          if (saved !== null && typed !== null) merged = { saved, draft: typed };
+        }
+        edited.push({ path: b.path, merged });
+      }
       if (edited.length > 0) setModal({ kind: "undo", undo, edited });
       else await putBack(undo, []);
     } catch (e) {
@@ -1194,8 +1299,13 @@ export function Workbench({ platform }: { platform: Platform }) {
     }
   };
 
-  /** Puts files back as they were before an AI change, except those in `keep`. */
-  const putBack = async (u: Undo, keep: string[]) => {
+  /**
+   * Puts files back as they were before an AI change. Those in `edited` keep the user's edits:
+   * only the AI's lines go, or nothing where the two can't be told apart.
+   */
+  const putBack = async (u: Undo, edited: EditedSince[]) => {
+    const merged = new Map(edited.flatMap((e) => (e.merged ? [[e.path, e.merged] as const] : [])));
+    const keep = edited.filter((e) => !e.merged).map((e) => e.path);
     const back = u.before.filter((b) => !keep.includes(b.path));
     const kept = u.before.filter((b) => keep.includes(b.path));
     const paths = back.map((b) => b.path);
@@ -1203,9 +1313,10 @@ export function Workbench({ platform }: { platform: Platform }) {
     setBusy("Undoing…");
     try {
       for (const b of back) {
-        if (b.content === null)
+        const content = merged.get(b.path)?.saved ?? b.content;
+        if (content === null)
           await folder.delete(`${u.folderName}/${b.path}`).catch(() => undefined);
-        else await folder.write(`${u.folderName}/${b.path}`, b.content);
+        else await folder.write(`${u.folderName}/${b.path}`, content);
       }
       await addHistory(u.folderName, {
         at: Date.now(),
@@ -1219,8 +1330,12 @@ export function Workbench({ platform }: { platform: Platform }) {
       // What was kept can still be undone.
       setUndo(kept.length > 0 ? { ...u, before: kept } : null);
       setLastChanged(keep);
-      // Unsaved edits in other files stay.
-      setDrafts((d) => Object.fromEntries(Object.entries(d).filter(([p]) => !paths.includes(p))));
+      // Unsaved edits in other files stay, and in these ones without the AI's lines.
+      setDrafts((d) => {
+        const next = Object.fromEntries(Object.entries(d).filter(([p]) => !paths.includes(p)));
+        for (const [p, m] of merged) if (m.draft !== undefined) next[p] = m.draft;
+        return next;
+      });
       await reload(u.folderName);
       await scan();
     } catch (e) {
@@ -1468,7 +1583,7 @@ export function Workbench({ platform }: { platform: Platform }) {
       onClone={cloneItem}
       onDelete={deleteItem}
       onReplace={(folderName, list) => void writeImport(folderName, list, true)}
-      onUndo={(u, keep) => void putBack(u, keep)}
+      onUndo={(u, edited) => void putBack(u, edited)}
       onDiscard={() => setDrafts({})}
       onSaveAll={() => saveFiles(dirty)}
       onNewFile={(path, dir) =>
@@ -2100,7 +2215,7 @@ function ModalView(props: {
   onClone: (item: Item, name: string, slug: string) => Promise<void>;
   onDelete: (item: Item) => Promise<void>;
   onReplace: (folderName: string, files: ImportFile[]) => void;
-  onUndo: (undo: Undo, keep: string[]) => void;
+  onUndo: (undo: Undo, edited: EditedSince[]) => void;
   onDiscard: () => void;
   onSaveAll: () => Promise<void>;
   onNewFile: (path: string, dir: boolean) => Promise<void>;
@@ -2165,27 +2280,38 @@ function ModalView(props: {
       );
     case "undo": {
       const { undo, edited } = modal;
-      const others = undo.before.length - edited.length;
+      const stuck = edited.filter((e) => !e.merged).length;
       return (
         <Dialog title="Undo the AI change?" onClose={onClose}>
           <p className="mb-2 text-sm text-neutral-600 dark:text-neutral-400">
-            You have edited {edited.length === 1 ? "this file" : "these files"} since. Undoing
-            everything takes those edits back too.
+            You have edited {edited.length === 1 ? "this file" : "these files"} since.{" "}
+            <b>Keep my edits</b> takes back only what the AI changed. <b>Undo everything</b> takes
+            your edits back too.
           </p>
-          <ul className="mb-4 max-h-48 list-disc overflow-y-auto pl-5 font-mono text-xs text-neutral-700 dark:text-neutral-300">
-            {edited.map((p) => (
-              <li key={p}>{p}</li>
+          <ul className="mb-2 max-h-48 list-disc overflow-y-auto pl-5 text-xs text-neutral-700 dark:text-neutral-300">
+            {edited.map((e) => (
+              <li key={e.path}>
+                <span className="font-mono">{e.path}</span>
+                {!e.merged && (
+                  <span className="ml-2 text-amber-700 dark:text-amber-400">stays as it is</span>
+                )}
+              </li>
             ))}
           </ul>
-          <div className="flex justify-end gap-2">
+          {stuck > 0 && (
+            <p className="mb-2 text-xs text-neutral-500">
+              You and the AI changed the same lines there, so keeping your edits leaves{" "}
+              {stuck === 1 ? "that file" : "those files"} alone.
+            </p>
+          )}
+          <div className="mt-4 flex justify-end gap-2">
             <button type="button" className={btn} onClick={onClose}>
               Cancel
             </button>
-            {others > 0 && (
+            {stuck < undo.before.length && (
               <button
                 type="button"
                 className={btn}
-                title={`Undoes the other ${others === 1 ? "file" : `${others} files`} only`}
                 onClick={() => {
                   onClose();
                   props.onUndo(undo, edited);
