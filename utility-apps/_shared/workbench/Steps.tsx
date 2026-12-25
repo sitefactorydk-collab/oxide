@@ -17,6 +17,20 @@ const VERB: Record<PlanStep["action"], string> = {
   delete: "delete",
 };
 
+/** A file's path. Where it is too long, the folders are cut and not the file's name. */
+function FilePath({ path }: { path: string }) {
+  const at = path.lastIndexOf("/") + 1;
+  return (
+    <span
+      title={path}
+      className="flex min-w-0 flex-1 font-[family-name:var(--ox-font-mono)] whitespace-pre"
+    >
+      {at > 0 && <span className="shrink-[9999] truncate">{path.slice(0, at)}</span>}
+      <span className="min-w-0 truncate">{path.slice(at)}</span>
+    </span>
+  );
+}
+
 /** The model at work: what it is doing, and each planned file with its state. */
 export function Steps({
   run,
@@ -39,10 +53,8 @@ export function Steps({
           >
             {question.steps.map((s) => (
               <li key={s.path} className="border-b border-line px-2.5 py-1.5 last:border-b-0">
-                <span className="flex items-baseline gap-2">
-                  <span className="min-w-0 flex-1 truncate font-[family-name:var(--ox-font-mono)] text-[12px]">
-                    {s.path}
-                  </span>
+                <span className="flex items-baseline gap-2 text-[12px]">
+                  <FilePath path={s.path} />
                   <span
                     className={`shrink-0 text-[12px] ${s.action === "delete" ? "text-danger" : "text-fg-muted"}`}
                   >
@@ -80,8 +92,9 @@ export function Steps({
                   <CircleAlert aria-hidden className="size-3 text-danger" />
                 ) : null}
               </span>
-              <span className="min-w-0 flex-1 truncate font-[family-name:var(--ox-font-mono)] text-[11px]">
-                {s.action === "delete" ? `delete ${s.path}` : s.path}
+              <span className="flex min-w-0 flex-1 gap-1 text-[11px]">
+                {s.action === "delete" && <span>delete</span>}
+                <FilePath path={s.path} />
               </span>
               <span className="shrink-0 text-fg-muted tabular-nums">
                 {s.status === "done" && s.result ? (

@@ -200,7 +200,7 @@ export function nameOf(c: Checkpoint): string {
     case "ai":
       return `Before “${c.label}”`;
     case "undo":
-      return "Before an Undo";
+      return `Before undoing “${c.label}”`;
     case "restore":
       return "Before an earlier checkpoint was restored";
     case "replace":

@@ -8,9 +8,9 @@
 //! even when the picked folder contains them (an app writing Oxide's config could start
 //! programs).
 
-use std::fs;
 use std::path::{Path, PathBuf};
-use std::time::UNIX_EPOCH;
+use std::time::{Duration, UNIX_EPOCH};
+use std::{fs, io, thread};
 
 use base64::Engine as _;
 use oxide_core::{AppCallError, AppPrefs, valid_app_path};
@@ -52,6 +52,114 @@ pub fn root(prefs: &AppPrefs) -> Result<PathBuf, AppCallError> {
         )));
     }
     Ok(real)
+}
+
+/// How often something that is in use is tried again, and the pause before each time. Virus
+/// scanners and the search index let go within that.
+const RETRIES: u32 = 4;
+const RETRY_PAUSE: Duration = Duration::from_millis(100);
+
+/// Whether Windows refused because another program has the file, or something in the folder,
+/// open: access denied, a sharing violation or a lock. (Elsewhere that stops nobody.)
+fn in_use(e: &io::Error) -> bool {
+    cfg!(windows) && matches!(e.raw_os_error(), Some(5 | 32 | 33))
+}
+
+fn retried(work: impl Fn() -> io::Result<()>) -> io::Result<()> {
+    for _ in 0..RETRIES {
+        match work() {
+            Err(e) if in_use(&e) => thread::sleep(RETRY_PAUSE),
+            done => return done,
+        }
+    }
+    work()
+}
+
+/// Whether no other program keeps this file or folder from being deleted.
+#[cfg(windows)]
+fn deletable(p: &Path) -> bool {
+    use std::os::windows::fs::OpenOptionsExt;
+    const DELETE: u32 = 0x0001_0000;
+    const SHARE_ALL: u32 = 0x7;
+    /// Needed to open a folder.
+    const BACKUP_SEMANTICS: u32 = 0x0200_0000;
+    fs::OpenOptions::new()
+        .access_mode(DELETE)
+        .share_mode(SHARE_ALL)
+        .custom_flags(BACKUP_SEMANTICS)
+        .open(p)
+        .is_ok()
+}
+
+#[cfg(not(windows))]
+fn deletable(_: &Path) -> bool {
+    true
+}
+
+/// A file or folder of a tree that is moved.
+#[derive(Clone)]
+struct Entry {
+    path: PathBuf,
+    dir: bool,
+    len: u64,
+}
+
+/// A folder and everything in it, each folder before what it has. Symlinks are refused: a copy
+/// of one would be something else.
+fn tree(dir: &Path) -> io::Result<Vec<Entry>> {
+    let mut out = vec![Entry {
+        path: dir.to_path_buf(),
+        dir: true,
+        len: 0,
+    }];
+    let mut next = 0;
+    while let Some(e) = out.get(next).cloned() {
+        next += 1;
+        if !e.dir {
+            continue;
+        }
+        for x in fs::read_dir(&e.path)? {
+            let path = x?.path();
+            let meta = fs::symlink_metadata(&path)?;
+            if !meta.is_dir() && !meta.is_file() {
+                return Err(io::Error::other("it has a link in it"));
+            }
+            out.push(Entry {
+                path,
+                dir: meta.is_dir(),
+                len: meta.len(),
+            });
+        }
+    }
+    Ok(out)
+}
+
+/// The same entries of a copy: under `to` instead of `from`.
+fn entries_at(entries: &[Entry], from: &Path, to: &Path) -> Vec<Entry> {
+    let moved = |p: &Path| {
+        p.strip_prefix(from)
+            .map_or(to.to_path_buf(), |r| to.join(r))
+    };
+    entries
+        .iter()
+        .map(|e| Entry {
+            path: moved(&e.path),
+            ..e.clone()
+        })
+        .collect()
+}
+
+/// Copies `entries` of `from` into `to`, and checks that each file arrived whole. What is there
+/// already is written over.
+fn copy_tree(from: &Path, to: &Path, entries: &[Entry]) -> io::Result<()> {
+    for (e, copy) in entries.iter().zip(entries_at(entries, from, to)) {
+        if e.dir {
+            fs::create_dir_all(&copy.path)?;
+        } else if fs::copy(&e.path, &copy.path)? != e.len {
+            return Err(io::Error::other("a file changed while it was copied"));
+        }
+    }
+    Ok(())
 }
 
 /// What an app may reach: its folder, minus Oxide's own folders.
@@ -240,7 +348,42 @@ impl Scope {
             fs::create_dir_all(parent)
                 .map_err(|e| failed(format!("The folder for “{to}” can't be made: {e}")))?;
         }
-        fs::rename(&a, &b).map_err(|e| failed(format!("“{from}” can't be renamed: {e}")))
+        match retried(|| fs::rename(&a, &b)) {
+            Ok(()) => Ok(()),
+            Err(e) if in_use(&e) && a.is_dir() => self.move_by_copy(&a, &b),
+            Err(e) if in_use(&e) => Err(failed(self.busy(&a))),
+            Err(e) => Err(failed(format!("“{from}” can't be renamed: {e}"))),
+        }
+    }
+
+    /// Moves a folder that Windows won't rename because another program watches or has open
+    /// something inside it: copies it, checks the copy, and only then deletes it. Nothing is
+    /// touched when something in it can't be deleted, and what was deleted comes back when that
+    /// fails halfway.
+    fn move_by_copy(&self, a: &Path, b: &Path) -> Result<(), AppCallError> {
+        let (from, to) = (self.rel(a), self.rel(b));
+        let entries = tree(a).map_err(|e| failed(format!("“{from}” can't be moved: {e}")))?;
+        if let Some(p) = entries.iter().map(|x| &x.path).find(|p| !deletable(p)) {
+            return Err(failed(self.busy(p)));
+        }
+        if let Err(e) = copy_tree(a, b, &entries) {
+            let _ = fs::remove_dir_all(b);
+            return Err(failed(format!("“{from}” can't be moved: {e}")));
+        }
+        let Err(e) = retried(|| fs::remove_dir_all(a)) else {
+            return Ok(());
+        };
+        if copy_tree(b, a, &entries_at(&entries, a, b)).is_err() {
+            return Err(failed(format!(
+                "“{from}” could only be moved in part ({e}). All of it is in “{to}”."
+            )));
+        }
+        let _ = fs::remove_dir_all(b);
+        Err(failed(format!("“{from}” can't be moved: {e}")))
+    }
+
+    fn busy(&self, p: &Path) -> String {
+        format!("“{}” is open in another program.", self.rel(p))
     }
 
     /// Runs one `folder.*` method (except `folder.get`, which needs no folder).
@@ -411,6 +554,111 @@ mod tests {
         // Oxide's folder isn't listed.
         let list = s.run("folder.list", &json!({})).expect("lists");
         assert!(list["entries"].as_array().expect("entries").is_empty());
+    }
+
+    fn plugin(s: &Scope) {
+        for (path, text) in [
+            ("plg_x/x.xml", "<extension/>"),
+            ("plg_x/addons/x/admin.php", "<?php"),
+            ("plg_x/addons/x/empty.txt", ""),
+        ] {
+            s.write(path, text.as_bytes()).expect("writes");
+        }
+        s.mkdir("plg_x/language/da-DK").expect("mkdir");
+    }
+
+    /// The paths under a folder of the app's, folders with a `/` at the end.
+    fn paths(s: &Scope, dir: &str) -> Vec<String> {
+        let mut all: Vec<String> = tree(&s.root.join(dir))
+            .expect("tree")
+            .iter()
+            .skip(1)
+            .map(|e| {
+                let rel = s.rel(&e.path)[dir.len() + 1..].to_owned();
+                if e.dir { format!("{rel}/") } else { rel }
+            })
+            .collect();
+        all.sort();
+        all
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_renamed_is_moved_by_copying() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let s = scope(tmp.path());
+        plugin(&s);
+        let before = paths(&s, "plg_x");
+        assert_eq!(before.len(), 7);
+        s.move_by_copy(&s.root.join("plg_x"), &s.root.join("kept"))
+            .expect("moves");
+        assert_eq!(paths(&s, "kept"), before);
+        assert_eq!(
+            fs::read_to_string(tmp.path().join("kept/addons/x/admin.php")).expect("reads"),
+            "<?php"
+        );
+        assert!(!tmp.path().join("plg_x").exists());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_with_a_link_in_it_is_not_moved_by_copying() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let s = scope(tmp.path());
+        plugin(&s);
+        std::os::unix::fs::symlink("x.xml", tmp.path().join("plg_x/link")).expect("symlink");
+        assert!(
+            s.move_by_copy(&s.root.join("plg_x"), &s.root.join("kept"))
+                .is_err()
+        );
+        assert!(tmp.path().join("plg_x/x.xml").is_file());
+        assert!(!tmp.path().join("kept").exists());
+    }
+
+    /// Another program that watches a folder, as an editor or a dev server does.
+    #[cfg(windows)]
+    fn watch(dir: &Path, share: u32) -> fs::File {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .access_mode(0x1)
+            .share_mode(share)
+            .custom_flags(0x0200_0000)
+            .open(dir)
+            .expect("opens the folder")
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_that_is_watched_can_be_moved_and_deleted() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let s = scope(tmp.path());
+        plugin(&s);
+        let before = paths(&s, "plg_x");
+        let watched = watch(&tmp.path().join("plg_x").join("addons"), 0x7);
+        s.rename("plg_x", ".history/plg_x").expect("moves");
+        assert_eq!(paths(&s, ".history/plg_x"), before);
+        assert!(!tmp.path().join("plg_x").exists());
+        drop(watched);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_with_a_file_that_is_open_stays_whole() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let s = scope(tmp.path());
+        plugin(&s);
+        let before = paths(&s, "plg_x");
+        // Reading and writing are shared, deleting isn't.
+        let open = watch(&tmp.path().join("plg_x/addons/x/admin.php"), 0x3);
+        let e = s.rename("plg_x", "other").expect_err("refused");
+        assert!(
+            e.message.contains("“plg_x/addons/x/admin.php” is open"),
+            "{}",
+            e.message
+        );
+        assert_eq!(paths(&s, "plg_x"), before);
+        assert!(!tmp.path().join("other").exists());
+        drop(open);
+        s.rename("plg_x", "other").expect("renames");
     }
 
     #[cfg(unix)]

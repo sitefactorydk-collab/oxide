@@ -149,6 +149,28 @@ describe("llms.txt: the pages' titles", () => {
     expect(titles(list, "Something else")).toEqual([list[0], "Pool", "Prices"]);
     expect(titles(["Shop - Boats", "Red - Boats"], "X")).toEqual(["Shop - Boats", "Red - Boats"]);
   });
+
+  it("a shorter form of the name goes too, but not a place or one word of it", () => {
+    const kept = [
+      "Welcome",
+      "Skiing | Fjord",
+      "Tents | North Camping",
+      "Food | Camping Fjord",
+      "Cabins by Fjord Camping",
+      "Fjord North | Prices",
+    ];
+    expect(
+      titles(
+        [...kept, "Pool | Fjord North", "Trips | Book now - Fjord Camping"],
+        "Fjord North Camping",
+      ),
+    ).toEqual([...kept, "Pool", "Trips | Book now"]);
+    // A page's title isn't a name.
+    expect(titles(["Welcome", "Pool | Fjord North"], "Fjord | North Camping")).toEqual([
+      "Welcome",
+      "Pool | Fjord North",
+    ]);
+  });
 });
 
 describe("llms.txt: sorting with the model", () => {

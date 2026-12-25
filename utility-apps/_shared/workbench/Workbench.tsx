@@ -82,7 +82,7 @@ import {
 import { FileTree } from "./FileTree";
 import { MAX_PROMPT_FILE, planProblem, runPlan, type PlanStep } from "./plan";
 import type { Question } from "./Steps";
-import { brief, cleanPath, formatSize, message, renamer, when } from "./text";
+import { baseName, brief, cleanPath, formatSize, message, renamer, when } from "./text";
 import {
   capital,
   DEFAULT_SETTINGS,
@@ -518,7 +518,12 @@ export function Workbench({ platform: P }: { platform: Platform }) {
     const keep = edited.filter((e) => !e.merged).map((e) => e.path);
     const back = changes.filter((c) => !keep.includes(c.path));
     const paths = back.map((c) => c.path);
-    const { plugin, point: before } = await checkpoint(folderName, "undo", point.label, point.id);
+    const all = changes.length === (point.after ?? []).length;
+    const names = paths.map(baseName);
+    const some = names.slice(0, 3).join(", ") + (names[3] ? ` and ${names.length - 3} more` : "");
+    const { plugin, point: before } = await (all
+      ? checkpoint(folderName, "undo", point.label, point.id)
+      : checkpoint(folderName, "file", `putting back ${some}`, point.id));
     for (const c of back) {
       const content = merged.get(c.path)?.saved ?? c.before;
       if (content !== null) await folder.write(`${folderName}/${c.path}`, content);
@@ -527,7 +532,6 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       }
     }
     await noteUndone(folderName, point, paths);
-    const all = changes.length === (point.after ?? []).length;
     await addLog(folderName, {
       request: all ? "Undo" : `Put back ${paths.join(", ")}`,
       summary: `Put back ${all ? "the files as they were" : "as it was"} before “${point.label}”${
@@ -615,7 +619,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       try {
         await moveAway(folderName, folderName, about(item, "delete", ""));
       } catch (e) {
-        throw new Error(`${message(e)} Nothing was deleted. Is it open in another program?`);
+        throw new Error(`${message(e)} Nothing was deleted.`);
       }
       if (open === folderName) closeEditor();
       const rest = (now.current.items ?? []).filter((i) => i.folderName !== folderName);

@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import JSZip from "jszip";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import {
   codeOf,
   edited,
@@ -15,6 +15,9 @@ import {
 } from "@/test/creatorApps";
 import sppbApp from "../../../utility-apps/sp-page-builder-addon-creator/App.tsx?raw";
 import elementorApp from "../../../utility-apps/elementor-widget-creator/App.tsx?raw";
+
+// Each test loads a whole app: that can take more than 5 s while the PC is busy.
+vi.setConfig({ testTimeout: 15_000 });
 
 // SP Page Builder Addons and Elementor Widgets.
 

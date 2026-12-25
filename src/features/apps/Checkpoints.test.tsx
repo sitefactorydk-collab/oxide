@@ -1,7 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { createHash } from "node:crypto";
 import JSZip from "jszip";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import {
   codeOf,
   edited,
@@ -27,6 +27,9 @@ import {
   versionProblem,
   withVersion,
 } from "../../../utility-apps/_shared/workbench/versions";
+
+// Each test loads a whole app: that can take more than 5 s while the PC is busy.
+vi.setConfig({ testTimeout: 15_000 });
 
 const FAQ = "plg_sppagebuilder_c10faq";
 const SITE = `${FAQ}/addons/c10faq/site.php`;
@@ -93,7 +96,7 @@ describe("checkpoints in the creator apps", () => {
     await waitFor(() => expect(plugins(folder.fs)).toEqual(before));
 
     // Undo made a checkpoint of its own.
-    await answer(await askRestore(/^Before an Undo$/), "Restore");
+    await answer(await askRestore(/^Before undoing “Color”$/), "Restore");
     await waitFor(() => expect(plugins(folder.fs)).toEqual(changed));
     // Nothing of it is in the plugin.
     expect(Object.keys(changed).some((p) => p.includes("oxide-history/"))).toBe(false);
@@ -184,6 +187,18 @@ describe("checkpoints in the creator apps", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
     );
+    // Each checkpoint says what came after it.
+    press("Checkpoints");
+    const list = await screen.findByRole("list", { name: "Checkpoints" });
+    expect(
+      within(list)
+        .getAllByText(/^Before /)
+        .map((p) => p.textContent),
+    ).toEqual([
+      "Before putting back admin.php",
+      "Before putting back c10faq.css",
+      "Before “Color”",
+    ]);
   });
 
   it("Undo goes back several AI changes, one at a time", async () => {

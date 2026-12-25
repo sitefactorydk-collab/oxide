@@ -51,7 +51,9 @@ const isHome = (s: Site, p: Page) => p.url === s.start || new URL(p.url).pathnam
 /**
  * The pages' titles without the site's name at the end (“Pool - Fjord Camping” → “Pool”). The
  * name is the site's title, what the front page is called, or the part of its title that other
- * pages end with too. The front page keeps its title.
+ * pages end with too. A shorter form of the site's title counts as well: its first word and at
+ * least one more, in the same order (“Pool | Fjord Camping” for “Fjord North Camping”). The
+ * front page keeps its title.
  */
 export function withoutSiteName(s: Site): Site {
   const all = [...s.sections.flatMap((x) => x.pages), ...s.optional, ...s.out];
@@ -67,9 +69,19 @@ export function withoutSiteName(s: Site): Site {
     const same = all.filter((p) => !isHome(s, p) && ends(p.title).some((e) => e.end === part));
     if (same.length >= 2) names.add(part);
   }
+  // A title with a separator is a page's title still, not a name.
+  const words = s.title.split(SEPARATOR).length === 1 ? plainName(s.title).split(" ") : [];
+  const shortName = (end: string): boolean => {
+    const some = end.split(" ");
+    let at = 0;
+    for (const w of words) if (w === some[at]) at++;
+    return some.length >= 2 && some[0] === words[0] && at === some.length;
+  };
   const short = (p: Page): Page => {
     if (isHome(s, p)) return p;
-    const cut = ends(p.title).find((e) => names.has(e.end));
+    const found = ends(p.title);
+    const cut =
+      found.find((e) => names.has(e.end)) ?? found.slice(-1).find((e) => shortName(e.end));
     const title = cut && p.title.slice(0, cut.at).trim();
     return title ? { ...p, title } : p;
   };

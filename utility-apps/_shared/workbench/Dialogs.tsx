@@ -37,16 +37,20 @@ export function Ask({
   children,
   actions,
   onClose,
+  wide,
 }: {
   title: string;
   children: ReactNode;
   /** The answers beside Cancel. */
   actions: ReactNode;
   onClose: () => void;
+  /** For answers with long names. */
+  wide?: boolean;
 }) {
   return (
     <Dialog
       open
+      wide={wide}
       title={title}
       onClose={onClose}
       footer={
@@ -557,6 +561,7 @@ export function RestoreDialog({
   return (
     <Ask
       title="Restore this checkpoint?"
+      wide={unsaved.length > 0}
       onClose={onClose}
       actions={
         <>

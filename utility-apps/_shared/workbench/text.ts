@@ -21,6 +21,9 @@ export function cleanPath(path: string): string {
 export const dirOf = (path: string) =>
   path.includes("/") ? path.slice(0, path.lastIndexOf("/")) : "";
 
+/** A path's last part. */
+export const baseName = (path: string) => path.slice(path.lastIndexOf("/") + 1);
+
 export const isText = (path: string, size: number) =>
   TEXT_FILE.test(path) && size <= MAX_TEXT_BYTES;
 
