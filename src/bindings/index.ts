@@ -2552,6 +2552,17 @@ async grantAppCapability(id: string, capability: AppCapability) : Promise<Result
 }
 },
 /**
+ * The model picked for new chats: what apps use when they don't name one themselves.
+ */
+async setAppDefaultModel(model: string | null) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_app_default_model", { model }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Sets or (with `None`) removes an app's own key for a kind of generation.
  */
 async setAppKey(id: string, kind: GenerationKind, key: string | null) : Promise<Result<null, CommandError>> {

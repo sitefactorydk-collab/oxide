@@ -92,6 +92,47 @@ async fn allow(f: &Fixture, id: &str, caps: &[AppCapability]) {
     }
 }
 
+#[tokio::test]
+async fn an_app_without_a_model_uses_the_one_picked_for_chats() {
+    let f = fixture(vec![]).await;
+    let manifest = f.apps.manifest(META).await.expect("manifest");
+    let own = AppPrefs::default();
+    let first = f
+        .runtime
+        .text_model(&manifest, &own)
+        .await
+        .expect("a model");
+    let other = f
+        .store
+        .save_provider(oxide_core::ProviderInput {
+            id: None,
+            name: "Other".into(),
+            kind: oxide_core::ProviderKind::Strata,
+            base_url: "http://127.0.0.1:8099/v1".into(),
+            enabled: true,
+        })
+        .await
+        .expect("provider");
+    let picked = format!("{}/fake-model", other.id);
+    assert_ne!(first, picked);
+    f.runtime.set_default_model(Some(picked.clone()));
+    assert_eq!(
+        f.runtime.text_model(&manifest, &own).await,
+        Some(picked.clone())
+    );
+    // The app's own setting comes first, and a model that is gone isn't used.
+    let set = AppPrefs {
+        text_model: Some("x/y".into()),
+        ..AppPrefs::default()
+    };
+    assert_eq!(
+        f.runtime.text_model(&manifest, &set).await,
+        Some("x/y".into())
+    );
+    f.runtime.set_default_model(Some("gone/model".into()));
+    assert_eq!(f.runtime.text_model(&manifest, &own).await, Some(first));
+}
+
 /// An own app (a clone of the table app) whose manifest declares `caps`.
 async fn own_app(f: &Fixture, caps: &str) -> String {
     let copy = f.apps.clone_app(TABLE).await.expect("clone");

@@ -214,6 +214,17 @@ pub async fn grant_app_capability(
     Ok(state.apps.apps().grant(&id, capability).await?)
 }
 
+/// The model picked for new chats: what apps use when they don't name one themselves.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_app_default_model(
+    state: State<'_, AppState>,
+    model: Option<String>,
+) -> CmdResult<()> {
+    state.apps.set_default_model(model);
+    Ok(())
+}
+
 /// Sets or (with `None`) removes an app's own key for a kind of generation.
 #[tauri::command]
 #[specta::specta]

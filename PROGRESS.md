@@ -120,7 +120,7 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 52** — The Oxide Game Runtime, and a trial on Emberfall (2026-12-23): committed `079e082` (every check green on Windows). Exit checks 1 to 3 passed by the user (2026-12-23 23:36). The trial (2026-12-24, 12 runs) **didn't pass**: B was better on every median, but not at half on all of them. The user decided (2026-12-24): **Phase 52b isn't built**; two traps are fixed instead (next line). Details in Phase 52's section below.
 - **Runtime notes (2026-12-24, instead of Phase 52b):** two traps from the trial. (1) `notes(100)` gives the last hundred notes; it took the number for a name and gave none. (2) A walk that ends at a wall says so: the top-down template notes `blocked` with who and where, `runUntil` brings the last three notes along when it gives up (`lastNotes`), and `GAME-RUNTIME.md` tells models to note it in their own games. In a copy of Emberfall with the same note, the trial's `attack` from the start answers `met: false` with `blocked` at 38.65, 11.98 after 18 s; the fight itself still ends with 72 life. The `attack` that walked into the wall is Emberfall's own, so the note there comes only when the original gets the runtime (`logs\trial52\after\player.js`). Games made before keep the runtime they have. Checked in the cloud container: typecheck, lint, Prettier, Vitest 668, `oxide-agent` 514, and the three real-Chrome tests. Script `scripts\win\runtime-notes.cmd`.
 - **Long replies (2026-12-24, from the trial's run 5):** Qwen made the same three searches about 850 times in 22 minutes (890 steps), and the window hung, so Stop didn't get through. Two fixes: (1) with a reply's steps open, every small change drew every row again (measured in Chrome: 0.65 s a step at 300 steps, 2.2 s at 900, while the model made one every 1.35 s); rows are memoized now (`ToolGroup.tsx`; 0.04 s at 900). (2) From the fourth identical call with an identical result the result has a note for the model; after twenty such calls in a row the reply ends with an error that says why (`Circle` in `chat.rs`; a changed file, another result or a user's note starts the count again). Runs 1–5 of the trial ran without this, 6–12 with it; run 5 counts as it is. Script `scripts\win\long-replies.cmd`.
-- **Phase 53** — Utility Apps: one look, better tools (2026-12-24, the user's request): plan in `docs\PHASE53-PLAN.md`; the user said yes to its four decisions (Plugin Creator onto the workbench, History saved automatically, shorter names, 53.0 first). **53.0** (file-loss bugs) is committed (`d3cf8e9`, every check green on Windows; manual checks 2 and 3 passed). **53.0b** (from check 1: Undo takes back only the AI's lines; the right model name) is committed (`e389ab5`, every check green on Windows; check 1 passed). **53a** (UI kit, `ToolShell`, Meta Tags) is built, waiting for the Windows run (`scripts\win\phase53a.cmd`). **Next:** the user approves the look of Meta Tags, then 53b. Details in Phase 53's section below.
+- **Phase 53** — Utility Apps: one look, better tools (2026-12-24, the user's request): plan in `docs\PHASE53-PLAN.md`; the user said yes to its four decisions (Plugin Creator onto the workbench, History saved automatically, shorter names, 53.0 first). **53.0** (file-loss bugs) is committed (`d3cf8e9`, every check green on Windows; manual checks 2 and 3 passed). **53.0b** (from check 1: Undo takes back only the AI's lines; the right model name) is committed (`e389ab5`, every check green on Windows; check 1 passed). **53a** (UI kit, `ToolShell`, Meta Tags) is committed (`b6f03c7`, every check green on Windows; the user approved the look on 2026-12-25). **53b** (six fixes from 53a's manual check; Readability, Table from Image and SVG Creator on the kit) is built, waiting for the Windows run (`scripts\win\phase53b.cmd`). **Next:** 53c (Translator, llms.txt). Details in Phase 53's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -153,7 +153,7 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
 ## Phase 53 — Utility Apps: one look, better tools — 2026-12-24
-Status: 53.0 committed (`d3cf8e9`), 53.0b committed (`e389ab5`); 53a built, waiting for the Windows run and the user's approval of the look. 53b–53e not started.
+Status: 53.0 committed (`d3cf8e9`), 53.0b committed (`e389ab5`); 53a committed (`b6f03c7`), look approved; 53b built, waiting for the Windows run. 53c–53e not started.
 
 ### 53.0 — The creator apps don't lose files
 Done:
@@ -195,6 +195,37 @@ Checked in the cloud container: Vitest 694/694, typecheck, ESLint, Prettier, the
 Deviations from the plan: the kit's file drop and paste come with 53b (the first apps that need them); the app builder learns the kit in 53e; the other apps get their short names when they are redone.
 
 **Manual check (Windows):** Utility Apps → **Meta Tags**: an address, **Generate**; edit a title; **Page now**; **HTML** → **Copy HTML**; leave the app and come back (inputs and **History** are there); drag the divider; dark and light. Then: approve the look, or say what to change.
+
+**Result (2026-12-25):** done by the agent with computer use, with Qwen 4 on a real page: everything worked, and six small things were found (fixed in 53b). The user approved the look.
+
+### 53b — Six fixes; Readability, Table from Image and SVG Creator (2026-12-25)
+**Fixes from 53a's check:**
+- Meta Tags asked for longer descriptions than its own length bar accepts (now 115 to 135 characters, titles 45 to 57).
+- **An app's default model** is the one picked for new chats, when it is available; before, the first model of the first provider. `AppLayout` tells the backend with the new command `set_app_default_model`. This holds for every app without a model of its own.
+- "Looking up the model…" instead of "No chat model available" while it is being looked up.
+- **More like this** scrolls to the new suggestion.
+- The settings dialog reads its numbers afresh each time (it showed 0 B, with **Clear storage** off).
+- The notice after Stop says only "Stopped."; **Copy** says "Couldn't copy" instead of an error over the whole app.
+
+**Kit:** `FileDrop` (pick, drop anywhere on the app, Ctrl+V; refuses with a reason; text pasted into a field stays text), `thumbnail`, `fitsAccept`.
+
+**Readability & Tone** (`text.ts`, `source.ts`, `pieces.ts`, `report.ts`, `Marked.tsx`): LIX for every language and Flesch for English, counted in code; abbreviations, dates and decimals don't end a sentence. The numbers are there before the model answers. The text is shown with suggestions and long sentences marked; each suggestion quotes a passage the text really has (others are dropped), with **Apply** and **Undo**, and LIX follows. Long texts are judged in parts of 8,000 characters. **Rewrite** beside the original. Opens txt, Markdown, HTML and Word; menus, footers and link lists are left out of web pages. Report as Markdown or a web page.
+
+**Table from Image** (`table.ts`, `Grid.tsx`, `Picture.tsx`): several pictures and PDFs, every table a tab; the answer is read into data, so the HTML is always clean. Cells can be edited, rows and columns added and deleted (merged cells follow), with Undo; rows that are too short are marked. The picture is beside the table, with zoom. **Fix with AI** takes a wish; an answer that was cut off changes nothing. Copy for Excel; HTML (bare, basic, own class, scrolling), CSV with `;` or `,`, Markdown, JSON.
+
+**SVG Creator** (`svg.ts`, `prompts.ts`): every result is a version; a change goes on from the chosen one with edit blocks (`ai.edit`). Choices for canvas, look, line width, colours, motion, 1 to 4 ideas. Light, dark and checkerboard grounds, and 16 to 64 px. Faulty code goes back once; scripts, handlers and anything loaded from elsewhere are removed. The code can be edited. SVG, minified, PNG (64 to 1024), React, CSS.
+
+**Tests:** `Readability.test.tsx`, `TableFromImage.test.tsx`, `SvgCreator.test.tsx`, additions to the kit's, Meta Tags', the settings' and the runtime's; `appLook.test.ts` covers the three apps now.
+
+Checked in the cloud container, for the first time with the app crate too: clippy on the workspace, every Rust test, Vitest 723/723, typecheck, ESLint, bindings; in Chrome in the real app frame: all three apps, light and dark, 940 and 1264 px, a real Ctrl+V, the PNG.
+
+Deviations from the plan: the cells hold plain text (bold and links inside a cell are not kept); pictures aren't kept in the history, so a table opened from there has none beside it.
+
+**Manual check (Windows), with a real model:**
+1. **Meta Tags** without a model of its own shows the chats' model.
+2. **Readability:** the same Danish text twice gives the same LIX; apply a suggestion; **Rewrite**.
+3. **Table:** Windows+Shift+S on a table, Ctrl+V, read, correct a cell, **Copy for Excel**, paste into Excel.
+4. **SVG:** draw, three changes, back to version 1, save as PNG.
 
 ## Phase 52 — The Oxide Game Runtime, and a trial on Emberfall — 2026-12-23
 Status: **committed `079e082`** (every check green on Windows, 23:09); the trial didn't pass (below). The user chose two small fixes instead of Phase 52b ("Runtime notes" under Status).

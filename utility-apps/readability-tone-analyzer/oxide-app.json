@@ -1,10 +1,10 @@
 {
   "id": "readability-tone-analyzer",
-  "name": "Readability & Tone Analyzer",
-  "description": "Scores a page or a text for readability, finds its tone and audience, and suggests concrete improvements.",
+  "name": "Readability & Tone",
+  "description": "Measures how easy a text is to read (LIX, and Flesch for English), finds its tone and audience, and marks the passages to improve, each with a rewrite to apply.",
   "icon": "book-open",
   "category": "Content",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entry": "App.tsx",
   "capabilities": ["text", "webFetch"],
   "author": "Oxide (ported from AI-Toolkit)"

@@ -78,7 +78,7 @@ const SCHEMA = {
 const ANSWER = `Answer with JSON: {"suggestions": [{"title": "…", "description": "…", "reasoning": "one sentence on why it works"}]}.`;
 
 const SYSTEM = `You are an SEO copywriter. You write titles and meta descriptions for web pages.
-- A title has 50 to 60 characters, a description 140 to 155, spaces included. Search results cut what is longer.
+- A title has 45 to 57 characters, a description 115 to 135, spaces included. Search results cut what is longer.
 - Say only what the page says: no invented prices, numbers, awards or offers.
 - The important words come first. Write for people: natural sentences, no lists of keywords, no capitals or exclamation marks to get attention.
 - Keep the brand's name as the page writes it.`;
@@ -206,6 +206,17 @@ export default function App() {
     timer.current = setTimeout(() => history.update(saved, next), 500);
   };
 
+  // A suggestion added at the end comes into view.
+  const [show, setShow] = useState<number | null>(null);
+  const list = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (show === null) return;
+    list.current
+      ?.querySelector(`[data-suggestion="${show}"]`)
+      ?.scrollIntoView?.({ behavior: "smooth", block: "start" });
+    setShow(null);
+  }, [show]);
+
   const canRun = d.from === "url" ? d.url.trim() !== "" : d.html.trim() !== "";
   const options = {
     language: d.language,
@@ -327,6 +338,8 @@ export default function App() {
       if (!extra) return;
       change({ ...from, suggestions: [...from.suggestions, extra] });
       setChosen(from.suggestions.length);
+      setView("suggestions");
+      setShow(from.suggestions.length);
     });
   };
 
@@ -528,7 +541,7 @@ export default function App() {
       ) : view === "html" ? (
         <CodeView name="meta-tags.html" value={snippet} />
       ) : (
-        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
+        <div ref={list} className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
           {saveError && (
             <Notice kind="error" onClose={() => setSaveError(null)}>
               {saveError}
@@ -544,67 +557,70 @@ export default function App() {
             <PageNow page={result.page} device={device} />
           ) : (
             result.suggestions.map((s, i) => (
-              <Panel
-                key={i}
-                className={i === chosen ? "border-line-strong ring-1 ring-line-strong" : undefined}
-                title={
-                  <label className="flex cursor-pointer items-center gap-2">
-                    <input
-                      type="radio"
-                      name="chosen"
-                      className="accent-[var(--ox-accent)]"
-                      checked={i === chosen}
-                      onChange={() => setChosen(i)}
+              <div key={i} data-suggestion={i} className="scroll-mt-4">
+                <Panel
+                  className={
+                    i === chosen ? "border-line-strong ring-1 ring-line-strong" : undefined
+                  }
+                  title={
+                    <label className="flex cursor-pointer items-center gap-2">
+                      <input
+                        type="radio"
+                        name="chosen"
+                        className="accent-[var(--ox-accent)]"
+                        checked={i === chosen}
+                        onChange={() => setChosen(i)}
+                      />
+                      Suggestion {i + 1}
+                    </label>
+                  }
+                  actions={
+                    <Button kind="ghost" size="sm" disabled={run.busy} onClick={() => more(s)}>
+                      <Sparkles /> More like this
+                    </Button>
+                  }
+                >
+                  <div className="flex flex-col gap-4">
+                    <Preview
+                      title={s.title}
+                      description={s.description}
+                      url={result.page.canonical || result.page.url}
+                      site={result.page.social["og:site_name"]}
+                      device={device}
                     />
-                    Suggestion {i + 1}
-                  </label>
-                }
-                actions={
-                  <Button kind="ghost" size="sm" disabled={run.busy} onClick={() => more(s)}>
-                    <Sparkles /> More like this
-                  </Button>
-                }
-              >
-                <div className="flex flex-col gap-4">
-                  <Preview
-                    title={s.title}
-                    description={s.description}
-                    url={result.page.canonical || result.page.url}
-                    site={result.page.social["og:site_name"]}
-                    device={device}
-                  />
-                  <Field label="Title" aside={<Meter kind="title" text={s.title} />}>
-                    <TextInput
-                      value={s.title}
-                      onChange={(e) => edit(i, { title: e.target.value })}
-                    />
-                  </Field>
-                  <Field
-                    label="Description"
-                    aside={<Meter kind="description" text={s.description} />}
-                  >
-                    <TextArea
-                      rows={2}
-                      value={s.description}
-                      onChange={(e) => edit(i, { description: e.target.value })}
-                    />
-                  </Field>
-                  {(result.keyword || s.reasoning) && (
-                    <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-muted">
-                      {result.keyword &&
-                        (["title", "description"] as const).map((k) => {
-                          const has = hasKeyword(s[k], result.keyword);
-                          return (
-                            <Badge key={k} tone={has ? "good" : "bad"}>
-                              {has ? "Keyword in" : "No keyword in"} {k}
-                            </Badge>
-                          );
-                        })}
-                      {s.reasoning && <p className="w-full">{s.reasoning}</p>}
-                    </div>
-                  )}
-                </div>
-              </Panel>
+                    <Field label="Title" aside={<Meter kind="title" text={s.title} />}>
+                      <TextInput
+                        value={s.title}
+                        onChange={(e) => edit(i, { title: e.target.value })}
+                      />
+                    </Field>
+                    <Field
+                      label="Description"
+                      aside={<Meter kind="description" text={s.description} />}
+                    >
+                      <TextArea
+                        rows={2}
+                        value={s.description}
+                        onChange={(e) => edit(i, { description: e.target.value })}
+                      />
+                    </Field>
+                    {(result.keyword || s.reasoning) && (
+                      <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-muted">
+                        {result.keyword &&
+                          (["title", "description"] as const).map((k) => {
+                            const has = hasKeyword(s[k], result.keyword);
+                            return (
+                              <Badge key={k} tone={has ? "good" : "bad"}>
+                                {has ? "Keyword in" : "No keyword in"} {k}
+                              </Badge>
+                            );
+                          })}
+                        {s.reasoning && <p className="w-full">{s.reasoning}</p>}
+                      </div>
+                    )}
+                  </div>
+                </Panel>
+              </div>
             ))
           )}
         </div>

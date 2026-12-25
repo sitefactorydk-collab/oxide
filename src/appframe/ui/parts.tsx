@@ -97,25 +97,37 @@ export function CopyButton({
   iconOnly?: boolean;
   disabled?: boolean;
 }) {
-  const [copied, setCopied] = useState(false);
+  const [copied, setCopied] = useState<boolean | "failed">(false);
   const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
   useEffect(() => () => clearTimeout(timer.current), []);
   const copy = () => {
-    void app.copy(typeof text === "function" ? text() : text).then(() => {
-      setCopied(true);
+    const say = (how: true | "failed") => {
+      setCopied(how);
       clearTimeout(timer.current);
       timer.current = setTimeout(() => setCopied(false), 1600);
-    });
+    };
+    void app.copy(typeof text === "function" ? text() : text).then(
+      () => say(true),
+      () => say("failed"),
+    );
   };
-  const icon = copied ? <Check className="text-success" /> : <Copy />;
+  const icon =
+    copied === "failed" ? (
+      <X className="text-danger" />
+    ) : copied ? (
+      <Check className="text-success" />
+    ) : (
+      <Copy />
+    );
+  const name = copied === "failed" ? "Couldn't copy" : copied ? "Copied" : label;
   return iconOnly ? (
-    <IconButton label={copied ? "Copied" : label} disabled={disabled} onClick={copy}>
+    <IconButton label={name} disabled={disabled} onClick={copy}>
       {icon}
     </IconButton>
   ) : (
     <Button size="sm" disabled={disabled} onClick={copy}>
       {icon}
-      {copied ? "Copied" : label}
+      {name}
     </Button>
   );
 }

@@ -9,9 +9,6 @@ import * as RemarkGfm from "remark-gfm";
 import { describe, expect, it, vi } from "vitest";
 import type { Transform } from "@/frame/run";
 import { appComponent, loadApp } from "@/appframe/loader";
-import readabilityApp from "../../../utility-apps/readability-tone-analyzer/App.tsx?raw";
-import tableApp from "../../../utility-apps/ai-html-table-from-image/App.tsx?raw";
-import svgApp from "../../../utility-apps/ai-svg-creator/App.tsx?raw";
 import translatorApp from "../../../utility-apps/multi-purpose-ai-translator/App.tsx?raw";
 import pluginApp from "../../../utility-apps/ai-plugin-creator/App.tsx?raw";
 import llmsApp from "../../../utility-apps/llms-txt-generator/App.tsx?raw";
@@ -65,84 +62,6 @@ function mount(source: string, sdk: ReturnType<typeof fakeSdk>) {
 }
 
 describe("the built-in Utility Apps", () => {
-  it("Readability Analyzer: analyzes pasted text and shows score, tone and advice", async () => {
-    const sdk = fakeSdk();
-    sdk.ai.json.mockResolvedValue({
-      readabilityScore: 72.4,
-      gradeLevel: "8th Grade",
-      tone: "Conversational",
-      targetAudience: "Runners",
-      strengths: ["Short sentences"],
-      improvements: [{ issue: "Jargon", suggestion: "Explain terms" }],
-      detailedAnalysis: "## Overall\nClear **and** friendly.",
-    });
-    mount(readabilityApp, sdk);
-    fireEvent.click(screen.getByRole("button", { name: "Direct text" }));
-    fireEvent.change(screen.getByPlaceholderText("Paste your content here…"), {
-      target: { value: "Some text to analyze." },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Analyze content/ }));
-    expect(await screen.findByText("72/100")).toBeInTheDocument();
-    expect(screen.getByText("Conversational")).toBeInTheDocument();
-    expect(screen.getByText("Explain terms")).toBeInTheDocument();
-    expect(screen.getByRole("heading", { name: "Overall" })).toBeInTheDocument();
-    expect(sdk.web.fetch).not.toHaveBeenCalled();
-  });
-
-  it("HTML Table from Image: sends the image and shows the cleaned table", async () => {
-    const sdk = fakeSdk();
-    const image = new File(["png"], "t.png", { type: "image/png" });
-    sdk.files.pick.mockResolvedValue([image] as never);
-    sdk.ai.text.mockResolvedValue({
-      text: '```html\n<table><tr><th>A</th><td onclick="x()">1</td></tr></table>\n```',
-      model: "m",
-    });
-    URL.createObjectURL ??= () => "blob:x";
-    URL.revokeObjectURL ??= () => undefined;
-    mount(tableApp, sdk);
-    await act(async () => {
-      fireEvent.click(screen.getByText(/Drop an image of a table here/));
-    });
-    const generate = screen.getByRole("button", { name: /Generate HTML table/ });
-    await waitFor(() => expect(generate).toBeEnabled());
-    fireEvent.click(generate);
-    expect(await screen.findByText("A")).toBeInTheDocument();
-    const req = sdk.ai.text.mock.calls[0]?.[0] as { images: File[]; system: string };
-    expect(req.images[0]).toBe(image);
-    fireEvent.click(screen.getByRole("button", { name: "Code" }));
-    const code = screen.getByText(/<table>/).textContent ?? "";
-    expect(code).not.toContain("onclick");
-    fireEvent.click(screen.getByRole("button", { name: /Download/ }));
-    expect(sdk.files.save).toHaveBeenCalledWith("table.html", code, { mediaType: "text/html" });
-  });
-
-  it("SVG Creator: makes an SVG, then refines it with the current code", async () => {
-    const sdk = fakeSdk();
-    sdk.ai.text
-      .mockResolvedValueOnce({
-        text: 'Here: <svg viewBox="0 0 1 1"><circle r="1"/></svg>',
-        model: "m",
-      })
-      .mockResolvedValueOnce({ text: '<svg viewBox="0 0 2 2"><rect/></svg>', model: "m" });
-    mount(svgApp, sdk);
-    fireEvent.change(screen.getByPlaceholderText(/minimal rocket icon/), {
-      target: { value: "a circle" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Generate SVG/ }));
-    const img = await screen.findByAltText("The generated SVG");
-    expect(img.getAttribute("src")).toContain(encodeURIComponent("<circle"));
-    fireEvent.change(screen.getByPlaceholderText(/thicker/), { target: { value: "a square" } });
-    fireEvent.click(screen.getByRole("button", { name: /Update SVG/ }));
-    await waitFor(() =>
-      expect(screen.getByAltText("The generated SVG").getAttribute("src")).toContain(
-        encodeURIComponent("<rect"),
-      ),
-    );
-    const second = sdk.ai.text.mock.calls[1]?.[0] as { prompt: string };
-    expect(second.prompt).toContain("<circle");
-    expect(second.prompt).toContain("a square");
-  });
-
   it("Translator: streams a translation of pasted text in the chosen language and style", async () => {
     const sdk = fakeSdk();
     sdk.ai.text.mockImplementation(async (o: { onText?: (d: string, t: string) => void }) => {

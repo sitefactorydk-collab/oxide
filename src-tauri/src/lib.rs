@@ -326,6 +326,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             apps::app_prefs,
             apps::save_app_prefs,
             apps::grant_app_capability,
+            apps::set_app_default_model,
             apps::set_app_key,
             apps::clear_app_storage,
             apps::app_call,

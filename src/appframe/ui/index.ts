@@ -27,6 +27,8 @@ export {
   type SaveOption,
 } from "./parts";
 export { CodeView } from "./code";
+export { FileDrop, type FileDropProps } from "./files";
+export { fitsAccept, thumbnail } from "./pictures";
 export { HistoryButton } from "./history";
 export { useModel, useRun, type Run, type RunContext, type RunStatus } from "./run";
 export { RunNotice, ToolShell, type ToolShellProps } from "./shell";

@@ -35,7 +35,13 @@ export function useAppBundle(id: string | undefined) {
 }
 
 export function useAppPrefs(id: string) {
-  return useQuery({ queryKey: appKeys.prefs(id), queryFn: () => unwrap(commands.appPrefs(id)) });
+  return useQuery({
+    queryKey: appKeys.prefs(id),
+    queryFn: () => unwrap(commands.appPrefs(id)),
+    // Read afresh each time the settings open: the app has saved things and been allowed
+    // things since.
+    gcTime: 0,
+  });
 }
 
 export function useCloneApp() {

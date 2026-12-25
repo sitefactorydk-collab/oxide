@@ -55,6 +55,11 @@ export function AppLayout() {
   useUpdateEvents();
   useDesktopActions();
   useDocumentLanguage();
+  // Utility Apps that name no model of their own use the one picked for new chats.
+  const modelId = useUi((s) => s.modelId);
+  useEffect(() => {
+    void commands.setAppDefaultModel(modelId).catch(() => {});
+  }, [modelId]);
   // The first screen is drawn: Oxide logs its start-up time (Settings → About shows it).
   useEffect(() => {
     void commands.appReady().catch(() => {});

@@ -158,7 +158,7 @@ function SettingsBody({
             </select>
             <p className="text-sm text-fg-subtle">
               A chat model from Settings → Models → Providers and Models. Default: the one the app
-              names, else the first available.
+              names, else the model you picked for chats.
             </p>
           </section>
         )}

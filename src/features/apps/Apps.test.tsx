@@ -2,6 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fakeApps, fakeBundle, fakeManifest, resetFakeApps } from "@/test/fakeApps";
 import { setFakeMedia } from "@/test/fakeGeneration";
+import { useUi } from "@/stores/ui";
 import { renderApp } from "@/test/renderApp";
 
 /** The app's frame, and a spy on what Oxide posts to it. */
@@ -252,6 +253,30 @@ describe("Utility Apps", () => {
       expect(fakeApps().prefs.get("ai-meta-tag-generator")?.granted).toEqual(["webFetch"]),
     );
   });
+  it("the settings show what the app has saved since they were last open", async () => {
+    renderApp("/apps/ai-meta-tag-generator");
+    await frame("AI Meta Tag Generator");
+    const open = async () => {
+      fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
+      return screen.findByRole("dialog", { name: "AI Meta Tag Generator settings" });
+    };
+    const first = await open();
+    expect(await within(first).findByText(/^0 B saved/)).toBeInTheDocument();
+    fireEvent.click(within(first).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    fakeApps().storage.set("ai-meta-tag-generator", 17 * 1024);
+    const second = await open();
+    expect(await within(second).findByText(/^17 KB saved/)).toBeInTheDocument();
+    expect(within(second).getByRole("button", { name: "Clear storage" })).toBeEnabled();
+  });
+
+  it("apps are told the model picked for new chats", async () => {
+    renderApp("/apps/ai-meta-tag-generator");
+    await waitFor(() => expect(fakeApps().defaultModel).toBe(useUi.getState().modelId));
+    act(() => useUi.getState().setModelId("strata/qwen"));
+    await waitFor(() => expect(fakeApps().defaultModel).toBe("strata/qwen"));
+  });
+
   it("an app opens its settings, where a denied capability can be allowed", async () => {
     renderApp("/apps/ai-meta-tag-generator");
     const f = await frame("AI Meta Tag Generator");

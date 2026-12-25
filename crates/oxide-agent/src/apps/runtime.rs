@@ -268,6 +268,9 @@ pub struct AppRuntime {
     /// `<app data>/app-work`: a working folder per app for Python.
     work_dir: PathBuf,
     calls: Mutex<HashMap<String, watch::Sender<bool>>>,
+    /// The model picked for new chats: what apps use when neither they nor their settings
+    /// name one.
+    default_model: Mutex<Option<String>>,
 }
 
 impl AppRuntime {
@@ -283,6 +286,7 @@ impl AppRuntime {
             tools,
             work_dir: work_dir.into(),
             calls: Mutex::new(HashMap::new()),
+            default_model: Mutex::new(None),
         }
     }
 
@@ -305,8 +309,13 @@ impl AppRuntime {
         }
     }
 
-    /// The chat model an app's text calls use: its setting, else the manifest's (when that
-    /// model is available), else the first available model.
+    /// The model picked for new chats changed.
+    pub fn set_default_model(&self, model: Option<String>) {
+        *lock(&self.default_model) = model.filter(|m| !m.trim().is_empty());
+    }
+
+    /// The chat model an app's text calls use: its setting, else the manifest's, else the one
+    /// picked for new chats (each when it is available), else the first available model.
     pub async fn text_model(&self, manifest: &AppManifest, prefs: &AppPrefs) -> Option<String> {
         if let Some(m) = prefs.text_model.as_deref().filter(|m| !m.trim().is_empty()) {
             return Some(m.to_owned());
@@ -315,6 +324,12 @@ impl AppRuntime {
             && self.registry.find(m).await.is_some()
         {
             return Some(m.to_owned());
+        }
+        let chosen = lock(&self.default_model).clone();
+        if let Some(m) = chosen
+            && self.registry.find(&m).await.is_some()
+        {
+            return Some(m);
         }
         let listings = self.registry.list(false).await.ok()?;
         listings

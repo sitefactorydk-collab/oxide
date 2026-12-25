@@ -27,6 +27,8 @@ interface FakeApps {
   prefs: Map<string, AppPrefs>;
   keys: Map<string, Set<GenerationKind>>;
   storage: Map<string, number>;
+  /** The model Oxide told the backend to use for apps that name none. */
+  defaultModel?: string | null;
   calls: Array<{ appId: string; method: string; params: unknown }>;
   answer: (appId: string, method: string, params: unknown) => unknown;
   exported: string[];
@@ -437,6 +439,7 @@ export const fakeAppCommands: Pick<
   | "appPrefs"
   | "saveAppPrefs"
   | "grantAppCapability"
+  | "setAppDefaultModel"
   | "setAppKey"
   | "clearAppStorage"
   | "appCall"
@@ -522,6 +525,10 @@ export const fakeAppCommands: Pick<
     };
     f.prefs.set(id, saved);
     return ok(saved);
+  },
+  setAppDefaultModel: (model) => {
+    f.defaultModel = model;
+    return ok(null);
   },
   grantAppCapability: (ref, capability) => {
     const id = ref.replace(/^draft:/, "");

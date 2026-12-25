@@ -1,10 +1,10 @@
 {
   "id": "ai-html-table-from-image",
-  "name": "AI HTML Table from Image",
-  "description": "Turns a screenshot or photo of a table into clean HTML table code, with merged cells and alignment.",
+  "name": "Table from Image",
+  "description": "Reads the tables in screenshots, photos and PDFs. Correct the cells beside the picture, then copy them for Excel or save HTML, CSV, Markdown or JSON.",
   "icon": "table",
   "category": "Code",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entry": "App.tsx",
   "capabilities": ["text"],
   "author": "Oxide (ported from AI-Toolkit)"

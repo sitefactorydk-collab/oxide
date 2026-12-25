@@ -253,6 +253,7 @@
     "allow-app-prefs",
     "allow-save-app-prefs",
     "allow-grant-app-capability",
+    "allow-set-app-default-model",
     "allow-set-app-key",
     "allow-clear-app-storage",
     "allow-app-call",

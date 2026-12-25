@@ -22,9 +22,10 @@ macro_rules! app {
 
 static APPS: &[Builtin] = &[
     app!("ai-meta-tag-generator": "oxide-app.json", "App.tsx", "Preview.tsx", "page.ts", "tags.ts"),
-    app!("readability-tone-analyzer": "oxide-app.json", "App.tsx"),
-    app!("ai-html-table-from-image": "oxide-app.json", "App.tsx"),
-    app!("ai-svg-creator": "oxide-app.json", "App.tsx"),
+    app!("readability-tone-analyzer":
+        "oxide-app.json", "App.tsx", "Marked.tsx", "pieces.ts", "report.ts", "source.ts", "text.ts"),
+    app!("ai-html-table-from-image": "oxide-app.json", "App.tsx", "Grid.tsx", "Picture.tsx", "table.ts"),
+    app!("ai-svg-creator": "oxide-app.json", "App.tsx", "prompts.ts", "svg.ts"),
     app!("multi-purpose-ai-translator": "oxide-app.json", "App.tsx"),
     app!("ai-plugin-creator": "oxide-app.json", "App.tsx"),
     app!("llms-txt-generator": "oxide-app.json", "App.tsx"),

@@ -78,7 +78,7 @@ export function RunNotice({ run, onContinue }: { run: Run; onContinue?: () => vo
         </Notice>
       );
     case "stopped":
-      return <Notice onClose={run.clear}>Stopped. What had arrived by then is still here.</Notice>;
+      return <Notice onClose={run.clear}>Stopped.</Notice>;
     case "cut":
       return (
         <Notice
@@ -193,7 +193,11 @@ export function ToolShell(p: ToolShellProps) {
   const status = (
     <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-line bg-app px-4 text-[12px] text-fg-muted">
       <span className="min-w-0 truncate" title={model.textModel ?? undefined}>
-        {model.textModel ? model.textModel.replace(/^[^/]+\//, "") : "No chat model available"}
+        {model.textModel
+          ? model.textModel.replace(/^[^/]+\//, "")
+          : model.loading
+            ? "Looking up the model…"
+            : "No chat model available"}
       </span>
       {p.needsVision && model.vision === true && <span>sees images</span>}
       <span className="ml-auto tabular-nums">

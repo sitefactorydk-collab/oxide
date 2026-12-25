@@ -3,6 +3,7 @@ import { describe, expect, it } from "vitest";
 import { ai, app, settingsChanged } from "@/appframe/sdk";
 import { fakeHost, type Answer } from "@/test/mountApp";
 import {
+  CopyButton,
   EmptyState,
   Field,
   HistoryButton,
@@ -179,6 +180,26 @@ describe("the UI kit", () => {
     fireEvent.click(await screen.findByRole("switch", { name: "Save results" }));
     await run("not kept");
     expect(saved()[0]).toBe("tight");
+  });
+
+  it("says that the model is being looked up, not that there is none", async () => {
+    let answer: (v: unknown) => void = () => undefined;
+    fakeHost({ "app.info": () => new Promise((resolve) => (answer = resolve)) });
+    render(<Tool />);
+    expect(await screen.findByText("Looking up the model…")).toBeInTheDocument();
+    await act(async () => answer({ textModel: null, vision: null }));
+    expect(await screen.findByText("No chat model available")).toBeInTheDocument();
+  });
+
+  it("says when copying didn't work, instead of failing", async () => {
+    fakeHost({
+      "app.copy": () => {
+        throw { code: "failed", message: "Document is not focused." };
+      },
+    });
+    render(<CopyButton text="x" />);
+    fireEvent.click(screen.getByRole("button", { name: "Copy" }));
+    expect(await screen.findByRole("button", { name: "Couldn't copy" })).toBeInTheDocument();
   });
 
   it("tells an app about its settings until it stops listening", () => {

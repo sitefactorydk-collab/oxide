@@ -119,15 +119,17 @@ export function useRun(): Run {
   return { ...state, busy, seconds, start, stop, again, clear };
 }
 
-/** The app's chat model. It follows the app's settings. */
-export function useModel(): ModelInfo {
-  const [info, setInfo] = useState<ModelInfo>({ textModel: null, vision: null });
+/** The app's chat model, and whether it is still being looked up. It follows the app's settings. */
+export function useModel(): ModelInfo & { loading: boolean } {
+  const [info, setInfo] = useState({ textModel: null, vision: null, loading: true } as ModelInfo & {
+    loading: boolean;
+  });
   useEffect(() => {
     let alive = true;
     const read = () =>
       void ai.info().then(
-        (i) => alive && setInfo(i),
-        () => undefined,
+        (i) => alive && setInfo({ ...i, loading: false }),
+        () => alive && setInfo((now) => ({ ...now, loading: false })),
       );
     read();
     const off = app.onSettings(read);

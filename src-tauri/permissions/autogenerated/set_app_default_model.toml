@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-app-default-model"
+description = "Enables the set_app_default_model command without any pre-configured scope."
+commands.allow = ["set_app_default_model"]
+
+[[permission]]
+identifier = "deny-set-app-default-model"
+description = "Denies the set_app_default_model command without any pre-configured scope."
+commands.deny = ["set_app_default_model"]

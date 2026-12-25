@@ -19,6 +19,21 @@ const esm = (ns: object) => ({
   default: (ns as { default?: unknown }).default ?? ns,
 });
 
+// jsdom's files can't be read as in a browser.
+const readAs = (blob: Blob, how: "readAsText" | "readAsArrayBuffer") =>
+  new Promise<never>((resolve, reject) => {
+    const r = new FileReader();
+    r.onload = () => resolve(r.result as never);
+    r.onerror = () => reject(r.error ?? new Error("can't read the file"));
+    r[how](blob);
+  });
+Blob.prototype.text ??= function (this: Blob) {
+  return readAs(this, "readAsText");
+};
+Blob.prototype.arrayBuffer ??= function (this: Blob) {
+  return readAs(this, "readAsArrayBuffer");
+};
+
 export interface AppCall {
   method: string;
   params: Record<string, unknown>;

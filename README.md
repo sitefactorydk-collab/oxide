@@ -46,14 +46,14 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 | App | Category | What it does |
 |---|---|---|
 | Multi Purpose AI Translator | Content | Translates text, HTML, images and PDFs into 15 languages in a style you choose, with optional translator comments; saves as Rich Text |
-| Readability & Tone Analyzer | Content | Scores a page or text for readability, finds its tone and audience, and suggests improvements |
+| Readability & Tone | Content | Measures how easy a page, text or Word file is to read (LIX, and Flesch for English), finds its tone and audience, and marks passages to improve, each with a rewrite to apply |
 | Meta Tags | SEO | Titles and descriptions for a page, from its address or its HTML: shows the tags it has now, three suggestions as Google would show them, and the finished tags (Open Graph and X too) to copy |
 | llms.txt Generator | SEO | Crawls your site, lets AI pick the pages worth reading, and bundles `llms.txt` and `llms-full.txt` |
 | AI Plugin Creator | Code | Generates installable WordPress plugins, Joomla plugins and modules, and Drupal modules, or modifies one you upload as a ZIP |
 | SP Page Builder Addon Creator | Code | Makes and edits SP Page Builder 6 addons as installable Joomla 5/6 plugins from a description and screenshots, in a folder you choose: a browser of your addons (edit, clone, delete, import a ZIP), a file tree, a code editor, and **Download installable zip**. Changes are planned first and then made file by file with edit blocks; **Settings → Thinking** turns the model's thinking on or off for the plan and for each file |
 | Elementor Widget Creator | Code | The same for Elementor widgets as installable WordPress plugins (classic widgets for Elementor 3 and 4) |
-| AI HTML Table from Image | Code | Turns a screenshot or photo of a table into clean HTML table code |
-| AI SVG Creator | Design | Creates and refines SVG graphics and icons from a description, a reference image or an SVG, optionally animated |
+| Table from Image | Code | Reads the tables in screenshots, photos and PDFs; correct the cells beside the picture, copy them for Excel, or save HTML, CSV, Markdown or JSON |
+| SVG Creator | Design | Draws icons and graphics from a description or a reference, keeps every version, and saves SVG, PNG, React or CSS |
 
 **Make your own.** **New app** opens a builder in the style of Google AI Studio's build mode:
 - **Chat and preview.** You describe the app in a chat on the left, and a model writes it while **Preview** reloads live on the right.

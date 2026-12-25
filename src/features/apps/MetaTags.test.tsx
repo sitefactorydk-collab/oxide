@@ -181,10 +181,16 @@ describe("Meta Tags: the app", () => {
       "web.fetch": fetched,
       "text.generate": (p, o) => json({ suggestions: n++ === 0 ? [good(1)] : [good(9)] })(p, o),
     });
+    const shown: Array<string | null> = [];
+    Element.prototype.scrollIntoView = function (this: Element) {
+      shown.push(this.getAttribute("data-suggestion"));
+    };
     mountApp(FILES);
     await start();
     fireEvent.click(await screen.findByRole("button", { name: "More like this" }));
     expect(await screen.findByDisplayValue(`${TITLE} 9`)).toBeInTheDocument();
+    // It is at the end of the list: brought into view.
+    await waitFor(() => expect(shown).toEqual(["1"]));
     expect(screen.getByDisplayValue(`${TITLE} 1`)).toBeInTheDocument();
     expect(host.of("text.generate")[1]?.prompt).toContain("The user likes this one");
   });

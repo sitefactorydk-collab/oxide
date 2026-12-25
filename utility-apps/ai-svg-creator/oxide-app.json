@@ -1,10 +1,10 @@
 {
   "id": "ai-svg-creator",
-  "name": "AI SVG Creator",
-  "description": "Creates and refines scalable SVG graphics and icons from a description, a reference image or an SVG, optionally animated.",
+  "name": "SVG Creator",
+  "description": "Draws icons and graphics from a description or a reference, refines them step by step with every version kept, and saves SVG, PNG, React or CSS.",
   "icon": "pen-tool",
   "category": "Design",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entry": "App.tsx",
   "capabilities": ["text"],
   "author": "Oxide (ported from AI-Toolkit)"
