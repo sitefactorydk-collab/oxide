@@ -4,7 +4,7 @@
   "description": "Makes and edits Elementor widgets as installable WordPress plugins, from a description and screenshots: your widgets folder, a code editor, changes with AI that you can compare and take back, checkpoints, and a ZIP to install.",
   "icon": "code",
   "category": "Code",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "entry": "App.tsx",
   "capabilities": ["text", "folder"],
   "author": "Oxide"

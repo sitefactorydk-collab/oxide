@@ -1,11 +1,11 @@
 {
   "id": "ai-plugin-creator",
-  "name": "AI Plugin Creator",
-  "description": "Generates installable WordPress plugins, Joomla plugins and modules, and Drupal modules from a description, or modifies one you upload as a ZIP.",
+  "name": "Plugin Creator",
+  "description": "Makes and edits WordPress plugins, Joomla plugins and modules, and Drupal modules from a description and screenshots: your plugins folder, a code editor, changes with AI that you can compare and take back, checkpoints, and a ZIP to install. Opens a plugin you have as a ZIP, too.",
   "icon": "puzzle",
   "category": "Code",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entry": "App.tsx",
-  "capabilities": ["text"],
-  "author": "Oxide (ported from AI-Toolkit)"
+  "capabilities": ["text", "folder"],
+  "author": "Oxide"
 }

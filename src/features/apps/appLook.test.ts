@@ -7,9 +7,6 @@ const files = import.meta.glob<string>("../../../utility-apps/**/*.{ts,tsx}", {
   eager: true,
 });
 
-/** Apps that aren't on the UI kit yet. This list only gets shorter. */
-const NOT_YET = ["ai-plugin-creator", "_template"];
-
 const RAW =
   /\b(?:bg|text|border|ring|from|to|via|fill|stroke|divide|outline|accent|caret)-(?:(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d+|white|black|\[#)|\bdark:(?=\S)/g;
 
@@ -22,14 +19,11 @@ for (const [path, text] of Object.entries(files)) {
 }
 
 describe("the built-in apps' look", () => {
-  it.each([...byApp].filter(([app]) => !NOT_YET.includes(app)))(
-    "%s uses no raw colours",
-    (_app, raw) => expect(raw).toEqual([]),
-  );
+  it.each([...byApp])("%s uses no raw colours", (_app, raw) => expect(raw).toEqual([]));
 
-  it("the list of apps that aren't converted yet is right", () => {
-    expect(NOT_YET.filter((app) => (byApp.get(app) ?? []).length === 0)).toEqual([]);
-    // What the apps share is looked at too.
+  it("what the apps share and what new apps start from is looked at too", () => {
     expect(byApp.has("_shared")).toBe(true);
+    expect(byApp.has("_template")).toBe(true);
+    expect(byApp.size).toBe(11);
   });
 });

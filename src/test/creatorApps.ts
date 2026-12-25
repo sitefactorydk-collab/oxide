@@ -19,6 +19,17 @@ export const workbench = Object.fromEntries(
   Object.entries(shared).map(([path, text]) => [`workbench/${path.split("/").at(-1)}`, text]),
 );
 
+/** The Plugin Creator's own files. */
+const pluginCreator = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<string>("../../utility-apps/ai-plugin-creator/*.{ts,tsx}", {
+      query: "?raw",
+      import: "default",
+      eager: true,
+    }),
+  ).map(([path, text]) => [path.split("/").at(-1) ?? "", text]),
+);
+
 export type Data = string | Uint8Array;
 
 /** An in-memory folder with the SDK's `folder` methods (paths relative to it). */
@@ -182,6 +193,8 @@ export function fakeSdk(folder: ReturnType<typeof memoryFolder>["api"], stored =
 export function mount(app: string) {
   return mountApp({ "App.tsx": app, ...workbench });
 }
+
+export const mountPluginCreator = () => mountApp({ ...pluginCreator, ...workbench });
 
 /** The code window, once Oxide's editor is there. */
 export const codeOf = (file = /\.\w+$/) =>

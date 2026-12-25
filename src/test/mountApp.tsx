@@ -1,5 +1,5 @@
 import * as Babel from "@babel/standalone";
-import { render } from "@testing-library/react";
+import { configure, render } from "@testing-library/react";
 import * as JSZip from "jszip";
 import * as Lucide from "lucide-react";
 import * as React from "react";
@@ -9,6 +9,10 @@ import { appComponent, loadApp } from "@/appframe/loader";
 import * as sdk from "@/appframe/sdk";
 import * as ui from "@/appframe/ui";
 import type { Transform } from "@/frame/run";
+
+// How long `waitFor` and `findBy…` wait. The usual second isn't enough for a whole app on a busy
+// PC: a ZIP that came after 2 s failed its test, and then the next one, which got it.
+configure({ asyncUtilTimeout: 5_000 });
 
 const transform = ((Babel as { transform?: Transform }).transform ??
   (Babel as unknown as { default: { transform: Transform } }).default.transform) as Transform;

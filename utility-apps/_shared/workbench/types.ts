@@ -45,6 +45,10 @@ export interface PluginMeta {
   description: string;
   /** The plugin's slug (element name, text domain), from its files or its folder. */
   slug: string;
+  /** The group it belongs to, for a kind with `groups` (a Joomla plugin's `content`). */
+  group?: string;
+  /** The slug as its class names have it, when that isn't what `slugForms` makes of it. */
+  className?: string;
   /** It looks like a plugin of this kind. */
   recognized: boolean;
 }
@@ -64,12 +68,17 @@ export interface Kind {
   label: string;
   /** The ZIP installs in … (“Joomla”, “WordPress”). */
   installsIn: string;
+  /** How its ZIP is installed, when that isn't an upload in the site's admin. */
+  zipHelp?: string;
+  /** The groups one is picked from for a new plugin (a Joomla plugin is a `content` plugin, a
+   * `system` plugin …). The first is the default. */
+  groups?: { label: string; hint: string; options: Array<{ value: string; label: string }> };
   /** A slug from a name (`c10faq`, `c10-faq`); empty when the name has no usable letters. */
   slugify(name: string): string;
   /** Why a slug isn't usable, or null. */
   slugProblem(slug: string): string | null;
-  /** The plugin's folder name for a slug (`plg_sppagebuilder_c10faq`, `c10-faq`). */
-  folderName(slug: string): string;
+  /** The plugin's folder name for a slug (`plg_sppagebuilder_c10faq`, `c10-faq`) and its group. */
+  folderName(slug: string, group?: string): string;
   /** The files (paths inside the plugin, up to three levels deep) worth reading to describe
    * it in the browser. */
   metaFiles(paths: string[]): string[];
@@ -79,12 +88,19 @@ export interface Kind {
   check(meta: PluginMeta, files: PluginFile[]): string[];
   /** Every place that has the plugin's own version number. */
   versions(meta: PluginMeta, files: PluginFile[]): VersionPlace[];
-  /** The forms of a slug used in identifiers, replaced one for one when cloning. */
-  slugForms(slug: string): string[];
+  /** The forms of a slug used in identifiers, replaced one for one when cloning. `meta`: of the
+   * plugin that has the slug. */
+  slugForms(slug: string, meta?: PluginMeta): string[];
   /** Instructions for the model. */
   system(settings: Settings): string;
   /** The request for a new plugin. */
-  newPrompt(o: { name: string; slug: string; request: string; settings: Settings }): string;
+  newPrompt(o: {
+    name: string;
+    slug: string;
+    group?: string;
+    request: string;
+    settings: Settings;
+  }): string;
   /** The request to change a plugin. */
   changePrompt(o: { meta: PluginMeta; files: PluginFile[]; request: string }): string;
   /** The folder inside the ZIP and the ZIP's name. */
@@ -93,7 +109,10 @@ export interface Kind {
   /** The folder an imported plugin goes into (from the ZIP's top folder and files), or null
    * when it isn't of this kind. */
   importFolder(topFolder: string | null, files: PluginFile[]): string | null;
-  /** Ideas shown under the new-plugin request. */
+  /** The file to open first; without it one that has code. */
+  mainFile?(files: PluginFile[]): string | undefined;
+  /** Ideas shown under the new-plugin request. One that starts with a group (“System: …”)
+   * chooses it. */
   ideas: string[];
 }
 
@@ -109,6 +128,8 @@ export interface Platform {
   categoryLabel: string | null;
   categoryHelp: string;
   vendorLabel: string | null;
+  /** A change one could ask for, as the AI panel's example. */
+  changeExample?: string;
 }
 
 /** A plugin in the app's folder. */
@@ -137,6 +158,8 @@ export interface Change {
   after: string | null;
 }
 
+/** What an app makes, in words: “addon plugin”, “plugin”. */
+export const pluginNoun = (noun: string) => (noun === "plugin" ? noun : `${noun} plugin`);
 /** “an addon”, “a widget”. */
 export const withArticle = (noun: string) => `${/^[aeiou]/i.test(noun) ? "an" : "a"} ${noun}`;
 export const capital = (s: string) => s.charAt(0).toUpperCase() + s.slice(1);

@@ -1,4 +1,5 @@
-import { MessageSquare, Sparkles } from "lucide-react";
+import { MessageSquare } from "lucide-react";
+import { EmptyState } from "oxide/ui";
 
 /**
  * The starting point of a new app. It only says where to start: the app is described in the
@@ -6,19 +7,16 @@ import { MessageSquare, Sparkles } from "lucide-react";
  */
 export default function App() {
   return (
-    <div className="flex min-h-screen items-center justify-center p-8 text-neutral-900 dark:text-neutral-100">
-      <div className="flex max-w-md flex-col items-center gap-3 text-center">
-        <Sparkles className="size-8 text-orange-600" />
-        <h1 className="text-xl font-semibold">Your new app will appear here</h1>
-        <p className="text-sm text-neutral-500 dark:text-neutral-400">
+    <div className="flex h-screen flex-col bg-app text-[14px] text-fg">
+      <EmptyState icon={<MessageSquare />} title="Your new app will appear here">
+        <p>
           Describe the app you want in the builder&apos;s chat on the left. The builder writes the
           code, and this preview updates as it works.
         </p>
-        <p className="flex items-center gap-1.5 text-sm text-neutral-500 dark:text-neutral-400">
-          <MessageSquare className="size-4" /> For example: “An app that turns a pasted CSV into a
-          chart and lets me download it as PNG.”
+        <p className="mt-2">
+          For example: “An app that turns a pasted CSV into a chart and lets me download it as PNG.”
         </p>
-      </div>
+      </EmptyState>
     </div>
   );
 }

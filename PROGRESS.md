@@ -120,7 +120,7 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 52** — The Oxide Game Runtime, and a trial on Emberfall (2026-12-23): committed `079e082` (every check green on Windows). Exit checks 1 to 3 passed by the user (2026-12-23 23:36). The trial (2026-12-24, 12 runs) **didn't pass**: B was better on every median, but not at half on all of them. The user decided (2026-12-24): **Phase 52b isn't built**; two traps are fixed instead (next line). Details in Phase 52's section below.
 - **Runtime notes (2026-12-24, instead of Phase 52b):** two traps from the trial. (1) `notes(100)` gives the last hundred notes; it took the number for a name and gave none. (2) A walk that ends at a wall says so: the top-down template notes `blocked` with who and where, `runUntil` brings the last three notes along when it gives up (`lastNotes`), and `GAME-RUNTIME.md` tells models to note it in their own games. In a copy of Emberfall with the same note, the trial's `attack` from the start answers `met: false` with `blocked` at 38.65, 11.98 after 18 s; the fight itself still ends with 72 life. The `attack` that walked into the wall is Emberfall's own, so the note there comes only when the original gets the runtime (`logs\trial52\after\player.js`). Games made before keep the runtime they have. Checked in the cloud container: typecheck, lint, Prettier, Vitest 668, `oxide-agent` 514, and the three real-Chrome tests. Script `scripts\win\runtime-notes.cmd`.
 - **Long replies (2026-12-24, from the trial's run 5):** Qwen made the same three searches about 850 times in 22 minutes (890 steps), and the window hung, so Stop didn't get through. Two fixes: (1) with a reply's steps open, every small change drew every row again (measured in Chrome: 0.65 s a step at 300 steps, 2.2 s at 900, while the model made one every 1.35 s); rows are memoized now (`ToolGroup.tsx`; 0.04 s at 900). (2) From the fourth identical call with an identical result the result has a note for the model; after twenty such calls in a row the reply ends with an error that says why (`Circle` in `chat.rs`; a changed file, another result or a user's note starts the count again). Runs 1–5 of the trial ran without this, 6–12 with it; run 5 counts as it is. Script `scripts\win\long-replies.cmd`.
-- **Phase 53** — Utility Apps: one look, better tools (2026-12-24, the user's request): plan in `docs\PHASE53-PLAN.md`; the user said yes to its four decisions (Plugin Creator onto the workbench, History saved automatically, shorter names, 53.0 first). **53.0** (file-loss bugs) is committed (`d3cf8e9`, every check green on Windows; manual checks 2 and 3 passed). **53.0b** (from check 1: Undo takes back only the AI's lines; the right model name) is committed (`e389ab5`, every check green on Windows; check 1 passed). **53a** (UI kit, `ToolShell`, Meta Tags) is committed (`b6f03c7`, every check green on Windows; the user approved the look on 2026-12-25). **53b** (six fixes from 53a's manual check; Readability, Table from Image and SVG Creator on the kit) is committed (`fca6dbc`, every check green on Windows; manual checks passed on 2026-12-25). **53c** (Translator and llms.txt on the kit; three small fixes) is committed (`5549f2c`) and checked. **53d** (five fixes; one shared workbench with checkpoints and comparisons for SP Page Builder Addons and Elementor Widgets) is committed (`4d8d259`, every check green on Windows; manual check 2026-12-25: the parts tried passed, one weakness and four small things found). **53d's fixes** for those five are written: the user runs `scripts\win\phase53d-fixes.cmd`. **Next:** 53e. Details in Phase 53's section below.
+- **Phase 53** — Utility Apps: one look, better tools (2026-12-24, the user's request): plan in `docs\PHASE53-PLAN.md`; the user said yes to its four decisions (Plugin Creator onto the workbench, History saved automatically, shorter names, 53.0 first). **53.0** (file-loss bugs) is committed (`d3cf8e9`, every check green on Windows; manual checks 2 and 3 passed). **53.0b** (from check 1: Undo takes back only the AI's lines; the right model name) is committed (`e389ab5`, every check green on Windows; check 1 passed). **53a** (UI kit, `ToolShell`, Meta Tags) is committed (`b6f03c7`, every check green on Windows; the user approved the look on 2026-12-25). **53b** (six fixes from 53a's manual check; Readability, Table from Image and SVG Creator on the kit) is committed (`fca6dbc`, every check green on Windows; manual checks passed on 2026-12-25). **53c** (Translator and llms.txt on the kit; three small fixes) is committed (`5549f2c`) and checked. **53d** (five fixes; one shared workbench with checkpoints and comparisons for SP Page Builder Addons and Elementor Widgets) is committed (`4d8d259`, every check green on Windows; manual check 2026-12-25: the parts tried passed, one weakness and four small things found). **53d's fixes** for those five are committed (`7fccfc5`, every check green on Windows; delete, restore and clone checked in a watched folder). **53e** (Plugin Creator on the workbench with four kinds; the app builder learns the kit; the AI panel's log is kept with the plugin; pictures of all nine apps) is built and green in the cloud container; next: `scripts\win\phase53e.cmd` and the manual check. Details in Phase 53's section below.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -153,7 +153,7 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
 ## Phase 53 — Utility Apps: one look, better tools — 2026-12-24
-Status: 53.0 committed (`d3cf8e9`), 53.0b committed (`e389ab5`); 53a committed (`b6f03c7`), look approved; 53b (`fca6dbc`) and 53c (`5549f2c`) committed and checked. 53d committed (`4d8d259`), manual check done except what its result lists as not tried; its five fixes are written and wait for the Windows run; 53e not started.
+Status: 53.0 committed (`d3cf8e9`), 53.0b committed (`e389ab5`); 53a committed (`b6f03c7`), look approved; 53b (`fca6dbc`) and 53c (`5549f2c`) committed and checked. 53d committed (`4d8d259`), manual check done except what its result lists as not tried; its five fixes committed (`7fccfc5`) and checked; 53e built, waiting for the run on Windows and the manual check.
 
 ### 53.0 — The creator apps don't lose files
 Done:
@@ -310,7 +310,66 @@ Tests: `folder.rs` (moving by copying, a link; on Windows only: a folder that is
 
 **Windows run 1 (18:15):** all green except one test in `Checkpoints.test.tsx`, which needed 5.4 s (the limit is 5 s): it is the first in its file and loads the whole app (2 s alone in the container, 8 s with a busy processor, and right each time). `Checkpoints.test.tsx` and `CreatorApps.test.tsx` have 15 s now, as the tests of the games do.
 
+**Result (2026-12-25, 18:40):** run 2 all green, committed `7fccfc5`. Checked by the agent in Oxide with the test addon in `logs`, where Windows still refused a plain rename: delete, restore (the same files, byte for byte) and clone work. The checkpoints' new names are right. Not looked at in Oxide itself: the restore window with unsaved edits, long paths in the progress, llms.txt's titles (tests and screenshots only).
+
+Known: the AI panel's log is kept by the folder's name only, so an addon shows the log of one with the same name in another folder.
+
 **Manual check:** with a test addon in the repository's `logs` folder (which Vite watches): delete it, restore it, clone it.
+
+### 53e — Plugin Creator on the workbench; the app builder learns the kit (2026-12-25)
+**Plugin Creator** (was AI Plugin Creator; same id, version 2.0.0, now also asks for a folder): `App.tsx` with a file for each platform (`wordpress.ts`, `joomla.ts`, `drupal.ts`) and `common.ts`, on `_shared/workbench/`. Four kinds:
+- **WordPress plugin** (`<slug>`): the main file is the one with a plugin header. Checks: header and version, two headers, files it loads or a block names that aren't there, files anyone can open.
+- **Joomla plugin** (`plg_<group>_<element>`) and **Joomla module** (`mod_<name>`): told apart by `type="…"` in the manifest. Checks: what the manifest lists is there, and what is there is listed (else Joomla doesn't install it); the manifest's name; namespaces and class names follow the folders (in a module below `\Site`); `services/provider.php`; Joomla 3 names.
+- **Drupal module** (`<machine_name>`): `.info.yml`. Checks: `core_version_requirement`, the version in quotes, classes named in `.yml` files, files of the libraries, a schema for the settings, hooks where Drupal 12 finds them.
+- **The group of a Joomla plugin** is a choice in the New dialog (`Kind.groups`), not the model's: the folder's name has it. An idea such as “System: …” chooses its own.
+- **Requirements** were looked up on 2026-12-25: WordPress 7.2 (PHP 7.4 to 8.6; translations load by themselves), Joomla 5.4 and 6.2 (plugins get no dispatcher any more), Drupal 11.3 and 12 (hooks and plugins as PHP attributes; `.module` files are deprecated). Every Joomla and Drupal class the instructions name was looked up in the current source.
+- **The checks were run on real code:** 157 plugins and 49 modules of Joomla, 66 modules of Drupal and 8 WordPress plugins from GitHub. What they still report there is true (eleven of Joomla's own manifests don't list their `forms` folder), but for one placeholder in Drupal's `locale`.
+- A changed ZIP is now **Import ZIP**, then **Change with AI**: images can't get lost any more.
+
+**Workbench** (so also in SP Page Builder Addons and Elementor Widgets, 2.0.2):
+- Drupal's `.module`, `.install`, `.theme`, `.profile`, `.inc` and `.engine` are text, in colour, and shown to the model.
+- **The AI panel's log** is in `.oxide-history/<plugin>/log.json` (`log.ts`), so an addon of the same name in another folder has its own, and **Delete for good** takes it along. An old log from the app's storage is taken over: when it names checkpoints, only by the plugin that has them. The old ones aren't deleted; a log that can't be read isn't written over.
+- **Cloning** (found while testing): a slug of one word gave broken PHP when the copy's had two (`faq` → `faq-copy_init()`). The new form now depends on the place: `faq-copy` for the folder and the text domain, `faq_copy_init()` in code. A Joomla plugin's class names come from its manifest.
+- The editor opens the main file of a plugin first.
+
+**The app builder:**
+- `scripts/ui-dts.mjs` makes `src/appframe/oxide-ui.d.ts`, the types of the kit's main parts (10 KB, hand-picked, written short); `npm run sdk-types` makes both files, and a test fails when one is stale.
+- The prompt says how apps look: the kit, `useRun` / `useDraft` / `useHistory` / `FileDrop`, colours by name, sizes in pixels, no title of its own. It carries `_template/Example.tsx`, a small complete app that a test runs.
+- An app without `oxide/ui` is one with **a style of its own**: the model is told to keep it and not to move it to the kit unasked.
+- `_template/App.tsx` is in the new look. `NOT_YET` in `appLook.test.ts` is gone: every app is converted.
+
+**Pictures:** `docs/ui-parity/apps/`, nine apps, light and dark, 940 and 1400 px (real app frame in Chrome, made-up answers).
+
+**Tests:** `PluginCreator.test.tsx` (24) with `src/test/pluginFiles.ts`, `NewApps.test.tsx`, one in `sdkTypes.test.ts`, one in `builder_tests.rs`.
+
+**Tests that changed, and why:** `BuiltinApps.test.tsx` is gone. Its three tests were about the old Plugin Creator's form and its one-answer request. What they protect is in `PluginCreator.test.tsx`: paths can't leave the folder (from the model and from a ZIP), files the model didn't touch stay, images are in the ZIP byte for byte. All tests in `CreatorApps.test.tsx` and `Checkpoints.test.tsx` pass unchanged.
+
+Checked in the cloud container: clippy on the workspace, every Rust test, Vitest 818/818, typecheck, ESLint, Prettier, the frontend build. **Not yet: the real model, Oxide itself, and installing a made plugin** in WordPress, Joomla or Drupal.
+
+**Windows run 1 (2026-12-25, 20:33):** all green except two tests in `PluginCreator.test.tsx`. Not a fault in the app: on the busy PC a ZIP came later than the one second `waitFor` waits (35 ms on an idle computer, 2 s on an overloaded one), so its test failed; it then arrived in the next ZIP test, which failed too. Repeated in the cloud container with a busy processor (2 of 3 runs failed the same way). `waitFor` and `findBy…` wait up to 5 s in every test that runs a whole app now (`src/test/mountApp.tsx`); after that 5 of 5 such runs passed.
+
+**Phase 53's “Done when” (plan, section 7):**
+
+| | Checked | Not checked |
+|---|---|---|
+| 1 One structure, no second title, no seam | All nine in Chrome, light and dark (the pictures) | The Plugin Creator in Oxide |
+| 2 Side by side, main button visible | The six tools at 940 px (the pictures) | |
+| 3 Stop | All nine in Chrome: it says Stopped, the input is still there | In Oxide with a slow model |
+| 4 Leave and come back | The six tools in Chrome: input and History are there (Table from Image doesn't keep pictures, by design) | |
+| 5–7 Meta, Readability, Table | With Qwen 4 in 53a and 53b | A real Windows+Shift+S; pasting into Excel |
+| 8 SVG | With Qwen 4 in 53b | |
+| 9 Translator | An HTML page and 62 passages in 53c, 24 in 53d | A text of more than 10,000 words |
+| 10 llms.txt | 42 pages of hjarbaek.dk in 53c and 53d | |
+| 11 Creators | Change, edit by hand, restore in 53d | Replacing from a ZIP and restoring the old one, in Oxide (a test does it) |
+| 12 Older apps in My apps | The app frame and the kit weren't changed in 53e (only the code view knows Drupal's file names); measured on four apps in 53a | An older app opened after 53e |
+
+**Manual check (Windows), with a real model and a new, empty folder:**
+1. **Plugin Creator:** one plugin of each kind, small. No “things to check” is left (or **Fix with AI** takes them away).
+2. In one of them: a change, **See the changes**, **Undo**, restore a checkpoint; **Version**; **Download ZIP**.
+3. **Import ZIP** of a plugin that has an image; change it; the image is in the new ZIP.
+4. Install the ZIPs in WordPress and Joomla; unpack Drupal's in `modules/custom`.
+5. **New app** in the builder: it looks like the built-in ones, light and dark. An older app from **My apps** looks as before; ask the builder for a small change to it: its style stays.
+6. **SP Page Builder Addons:** the AI panel still shows what was done before.
 
 ## Phase 52 — The Oxide Game Runtime, and a trial on Emberfall — 2026-12-23
 Status: **committed `079e082`** (every check green on Windows, 23:09); the trial didn't pass (below). The user chose two small fixes instead of Phase 52b ("Runtime notes" under Status).

@@ -2,7 +2,7 @@
 
 Requested by the user on 2026-12-24: look closely at every built-in Utility App, improve each one's UI and functionality, and give them all the same professional structure and style.
 
-**Status:** approved by the user on 2026-12-24 (all four decisions in section 8: yes). 53.0, 53.0b, 53a, 53b and 53c are committed and checked (look approved on 2026-12-25). 53d is committed (`4d8d259`) and checked, except for the parts its result in PROGRESS.md lists as not tried. The five fixes from that check are written and wait for the Windows run. Next: 53e. Progress is in PROGRESS.md.
+**Status:** approved by the user on 2026-12-24 (all four decisions in section 8: yes). 53.0, 53.0b, 53a, 53b and 53c are committed and checked (look approved on 2026-12-25). 53d is committed (`4d8d259`) and checked, except for the parts its result in PROGRESS.md lists as not tried. The five fixes from that check are committed (`7fccfc5`) and checked. 53e, the last part, is built and waits for the run on Windows and the manual check. Progress is in PROGRESS.md.
 
 How this was checked: all nine apps' source, the SDK, the frame and the tests were read, and every app was run in the real app frame (Chrome, fake model answers) at 940 × 700. That is roughly what an app gets in Oxide's default 1200 × 800 window with the sidebar open. Findings are marked **[seen]** when they showed up while running, and **[code]** when they come from reading the source.
 

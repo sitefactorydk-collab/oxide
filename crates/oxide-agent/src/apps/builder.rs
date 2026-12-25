@@ -10,8 +10,9 @@
 //!   checkpoint, so a restore can be undone).
 //! - The builder chat is an ordinary chat that the chat list leaves out. When the chat service
 //!   answers it, the model gets the tools of [`AppBuilder::tool_entries`] (confined to the
-//!   draft's folder) and [`AppBuilder::prompt`], which carries the app conventions and the
-//!   `oxide` SDK's types.
+//!   draft's folder) and [`AppBuilder::prompt`], which carries the app conventions, the
+//!   `oxide` SDK's types and those of the UI kit's main parts (`oxide/ui`), so new apps look
+//!   like the built-in ones.
 //! - The Preview runs in the main window. [`AppBuilder::run`] asks it for its errors, console
 //!   and screenshots through [`BuilderSink::preview_request`]; the window answers with
 //!   [`AppBuilder::answer`].
@@ -38,6 +39,12 @@ use crate::tools::{Builtin, ToolEntry, ToolKind, ToolOutput};
 
 /// The `oxide` SDK's types, generated from `src/appframe/sdk.ts` (`npm run sdk-types`).
 pub const SDK_TYPES: &str = include_str!("../../../../src/appframe/oxide-sdk.d.ts");
+
+/// The types of the UI kit's main parts, generated from `src/appframe/ui/` (the same command).
+pub const UI_TYPES: &str = include_str!("../../../../src/appframe/oxide-ui.d.ts");
+
+/// A small complete app on the kit, for the model to go by.
+const UI_EXAMPLE: &str = include_str!("../../../../utility-apps/_template/Example.tsx");
 
 /// The files a new app starts from.
 static TEMPLATE: &[(&str, &str)] = &[
@@ -1177,6 +1184,7 @@ impl AppBuilder {
             .map(|(p, b)| format!("- {p} ({} bytes)\n", b.len()))
             .collect();
         let skills = skills_section(skills);
+        let look = look_section(&files);
         format!(
             "\n\n# Building a Utility App\n\
              You are Oxide's app builder. In this chat you build and change one Utility App \
@@ -1189,16 +1197,15 @@ impl AppBuilder {
                default-exports the root component. Split bigger apps into files \
                (components/…, lib/…) and import them with relative paths.\n\
              - The only packages are `react`, `react-dom`, `react-dom/client`, \
-               `lucide-react`, `react-markdown`, `remark-gfm`, `jszip` and `oxide` (Oxide's \
-               SDK, types below). Nothing else can be imported. `.json` and `.css` files of \
-               the app can be imported too.\n\
+               `lucide-react`, `react-markdown`, `remark-gfm`, `jszip`, `oxide` (Oxide's \
+               SDK) and `oxide/ui` (Oxide's UI kit); the types of both are below. Nothing else \
+               can be imported. `.json` and `.css` files of the app can be imported too.\n\
              - The app runs in a sandboxed frame with **no network**: `fetch`, CDNs, remote \
                images, fonts and scripts are blocked. Use the SDK instead: `ai` for models \
                (text, JSON, image/video/music generation), `web` for search, fetching pages \
                and crawling, `files` to pick, save and zip files, `storage` to keep data.\n\
-             - Style with Tailwind CSS classes (generated in the frame; no config). Support \
-               dark mode with `dark:` variants (the frame follows Oxide's theme). Make the app \
-               look clean and modern, with clear empty, loading and error states.\n\
+             - Tailwind CSS classes work everywhere (generated in the frame; no config). How \
+               the app should look is under “The look”.\n\
              - Every capability the code uses (text, image, video, music, webSearch, \
                webFetch, connectors, python, sandbox, browser, chrome, folder) must be declared \
                in the manifest with app_update_manifest; calls for undeclared ones fail. The \
@@ -1233,14 +1240,63 @@ impl AppBuilder {
                (app_update_manifest) when you first build it. Icons: {icons}, or one \
                emoji.\n\
              - Don't explain the code at length; the user can read it in Code.\n\n\
+             {look}\
              {skills}\
              ## This app now\n\
              Manifest (oxide-app.json):\n```json\n{manifest}\n```\nFiles:\n{list}\n\
              ## The `oxide` SDK (import {{ ai, web, files, … }} from \"oxide\")\n\
-             ```ts\n{SDK_TYPES}\n```\n",
+             ```ts\n{SDK_TYPES}\n```\n\n\
+             ## The UI kit (import {{ ToolShell, Button, … }} from \"oxide/ui\")\n\
+             ```ts\n{UI_TYPES}\n```\n\
+             A small complete app on the kit:\n\
+             ```tsx\n{UI_EXAMPLE}```\n",
             icons = APP_ICON_NAMES.join(", ")
         )
     }
+}
+
+/// The builder prompt's part about the look (Phase 53e): Oxide's kit for a new app and for one
+/// that uses it, and the app's own style for one that was made without it.
+fn look_section(files: &[(String, Vec<u8>)]) -> String {
+    let on_kit = files.iter().any(|(_, bytes)| {
+        let text = String::from_utf8_lossy(bytes);
+        text.contains("\"oxide/ui\"") || text.contains("'oxide/ui'")
+    });
+    let mut s = String::from("## The look\n");
+    if !on_kit {
+        s.push_str(
+            "**This app has a style of its own** and doesn't use `oxide/ui`. Keep that style: change \
+             only what the user asks for, with the classes, colours and components the app has \
+             (and its `dark:` variants), and don't move it to the kit unasked. Only when the user \
+             wants Oxide's look, or a new design without saying which, does the following \
+             apply:\n",
+        );
+    }
+    s.push_str(
+        "Apps look like Oxide's own: calm and dense, thin lines instead of shadows.\n\
+         - Build the screen from the kit. An app that turns an input into a result uses \
+           `ToolShell` (fields left, result right, the main button always in view, progress and \
+           Stop). Another kind of app fills its place itself: `<div className=\"flex h-screen \
+           flex-col bg-app text-[14px] text-fg\">`, with parts that scroll by themselves.\n\
+         - Everything that takes time runs in `useRun` and passes `c.signal` to every SDK call, so \
+           Stop works. `ToolShell` shows how it ended; elsewhere show `<RunNotice run={run} />`. \
+           Inputs go in `useDraft`, results in `useHistory` with a `HistoryButton`, files through \
+           `FileDrop`, code in `CodeView`.\n\
+         - No title, logo or slogan of its own: Oxide shows the app's icon and name above it. What \
+           the app does is said in an `EmptyState` where the result will be.\n\
+         - Colours only by these names, which follow the light and the dark theme by themselves (no \
+           `dark:`, no `gray-500`, no `#hex`): `bg-app` (page), `bg-raised` (cards, fields), \
+           `bg-sunken`, `bg-hover`, `bg-active`, `border-line`, `border-line-strong`, `text-fg`, \
+           `text-fg-muted` (hints), `accent` and `accent-soft` (only for what is selected or in \
+           progress), `danger`, `danger-soft`, `success`. For a canvas or an SVG: \
+           `var(--ox-fg)`, `var(--ox-accent)`, `var(--ox-line)` … (a canvas needs the value from \
+           `getComputedStyle`). Pictures, charts and games may have colours of their own.\n\
+         - Sizes in pixels: text `text-[13px]` or `text-[14px]`, hints `text-[12px]`, headings at \
+           most `text-[16px]`; controls `rounded-[8px]`, cards `rounded-[12px]`.\n\
+         - One `kind=\"primary\"` button on a screen (`ToolShell` has it already). Short labels in \
+           sentence case; no icon beside every label.\n\n",
+    );
+    s
 }
 
 /// The builder prompt's part about skills (Phase 27): which are installed, and that an app

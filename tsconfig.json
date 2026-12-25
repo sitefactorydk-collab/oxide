@@ -3,6 +3,7 @@
     // What several apps share is in _shared/; in each app it is beside App.tsx (builtin.rs).
     "rootDirs": [
       "./utility-apps/_shared",
+      "./utility-apps/ai-plugin-creator",
       "./utility-apps/elementor-widget-creator",
       "./utility-apps/llms-txt-generator",
       "./utility-apps/multi-purpose-ai-translator",

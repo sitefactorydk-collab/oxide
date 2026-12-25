@@ -16,6 +16,8 @@ export function versionIn(file: PluginFile | undefined, lead: RegExp): VersionPl
   }));
 }
 
+/** PHP by its name; Drupal has some under names of its own. */
+export const PHP_FILE = /\.(php|module|install|theme|profile|inc)$/i;
 const OTHERS = /(^|\/)(vendor|node_modules|libs?|libraries)\//i;
 
 /**
@@ -30,7 +32,7 @@ export function phpVersions(files: PluginFile[], own: string, main: string): Ver
   const defined = new RegExp(String.raw`\bdefine\s*\(\s*['"]${name}['"]\s*,\s*['"]`);
   const comment = /^[ \t]*\*[ \t]*@version[ \t]+/m;
   return files
-    .filter((f) => f.path.endsWith(".php") && !OTHERS.test(f.path))
+    .filter((f) => PHP_FILE.test(f.path) && !OTHERS.test(f.path))
     .flatMap((f) => [
       ...versionIn(f, constant),
       ...versionIn(f, defined),

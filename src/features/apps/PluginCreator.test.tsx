@@ -1,0 +1,653 @@
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
+import JSZip from "jszip";
+import { describe, expect, it, vi } from "vitest";
+import {
+  codeOf,
+  edited,
+  fakeSdk,
+  inFolder,
+  memoryFolder,
+  mount,
+  mountPluginCreator,
+  plugins,
+  press,
+  sppbApp,
+  sppbFiles,
+  writesFiles,
+} from "@/test/creatorApps";
+import { drupalFiles, joomlaModuleFiles, joomlaPluginFiles, wpFiles } from "@/test/pluginFiles";
+import { languageOf } from "@/features/builder/editorText";
+import { drupalModule } from "../../../utility-apps/ai-plugin-creator/drupal";
+import { joomlaModule, joomlaPlugin } from "../../../utility-apps/ai-plugin-creator/joomla";
+import { wordpressPlugin } from "../../../utility-apps/ai-plugin-creator/wordpress";
+import {
+  checkpointsOf,
+  MOST_CHECKPOINTS,
+  snapshot,
+} from "../../../utility-apps/_shared/workbench/checkpoints";
+import { loadPlugin } from "../../../utility-apps/_shared/workbench/disk";
+import { isText, renamer } from "../../../utility-apps/_shared/workbench/text";
+import {
+  DEFAULT_SETTINGS,
+  type Kind,
+  type PluginFile,
+} from "../../../utility-apps/_shared/workbench/types";
+import { withVersion } from "../../../utility-apps/_shared/workbench/versions";
+
+// Each test loads a whole app: that can take more than 5 s while the PC is busy.
+vi.setConfig({ testTimeout: 15_000 });
+
+const KINDS = [wordpressPlugin, joomlaPlugin, joomlaModule, drupalModule];
+const asFiles = (files: Record<string, string | Uint8Array>): PluginFile[] =>
+  Object.entries(files).map(([path, data]) => ({
+    path,
+    content: typeof data === "string" && isText(path, data.length) ? data : null,
+    size: data.length,
+  }));
+const kindOf = (files: PluginFile[]) => KINDS.find((k) => k.describe("x", files).recognized)?.id;
+const check = (kind: Kind, files: Record<string, string>) => {
+  const list = asFiles(files);
+  return kind.check(kind.describe("x", list), list);
+};
+/** A fixture with one file changed, added (from nothing) or taken out (null). */
+const but = (
+  files: Record<string, string>,
+  path: string,
+  change: ((text: string) => string) | null,
+) => {
+  const { [path]: old = "", ...rest } = files;
+  return change ? { ...rest, [path]: change(old) } : rest;
+};
+const zipFile = async (name: string, files: Record<string, string | Uint8Array>) => {
+  const zip = new JSZip();
+  for (const [path, data] of Object.entries(files)) zip.file(path, data);
+  return new File([await zip.generateAsync({ type: "arraybuffer" })], name);
+};
+
+/** What each kind is called, and what it makes of its example. */
+const EXAMPLES = [
+  {
+    kind: wordpressPlugin,
+    files: wpFiles(),
+    folder: "event-list",
+    zip: "event-list-1.2.0.zip",
+    name: "Event List",
+    slug: "event-list",
+    versions: ["event-list.php", "event-list.php", "readme.txt", "blocks/events/block.json"],
+  },
+  {
+    kind: joomlaPlugin,
+    files: joomlaPluginFiles(),
+    folder: "plg_content_price",
+    zip: "plg_content_price-v1.0.0.zip",
+    name: "Price tag",
+    slug: "price",
+    versions: ["price.xml"],
+  },
+  {
+    kind: joomlaModule,
+    files: joomlaModuleFiles(),
+    folder: "mod_hours",
+    zip: "mod_hours-v2.0.0.zip",
+    name: "Opening hours",
+    slug: "hours",
+    versions: ["mod_hours.xml"],
+  },
+  {
+    kind: drupalModule,
+    files: drupalFiles(),
+    folder: "event_list",
+    zip: "event_list-1.0.0.zip",
+    name: "Event list",
+    slug: "event_list",
+    versions: ["event_list.info.yml"],
+  },
+];
+
+describe("the Plugin Creator's kinds", () => {
+  it.each(EXAMPLES)("$kind.label: names, checks, version, import and ZIP", (x) => {
+    const list = asFiles(x.files);
+    expect(kindOf(list)).toBe(x.kind.id);
+    const meta = x.kind.describe(x.folder, list);
+    expect(meta).toMatchObject({ name: x.name, slug: x.slug, recognized: true });
+    expect(meta.description).not.toBe("");
+    expect(x.kind.check(meta, list)).toEqual([]);
+    // Only this kind takes it, whatever the ZIP's folder is called.
+    expect(KINDS.map((k) => k.importFolder(x.folder, list)).filter(Boolean)).toEqual([x.folder]);
+    expect(x.kind.folderName(x.slug, meta.group)).toBe(x.folder);
+    expect(x.kind.zipRoot(meta, x.folder)).toBe(x.folder);
+    expect(x.kind.zipName(meta, x.folder)).toBe(x.zip);
+
+    const places = x.kind.versions(meta, list);
+    expect(places.map((p) => p.path)).toEqual(x.versions);
+    const next = withVersion(list, places, "3.1.0");
+    const after = list.map((f) => ({ ...f, content: next.get(f.path) ?? f.content }));
+    expect(x.kind.describe(x.folder, after).version).toBe("3.1.0");
+    expect(x.kind.check(meta, after)).toEqual([]);
+
+    // The files read for the browser are enough to know it.
+    const read = x.kind.metaFiles(list.map((f) => f.path));
+    const few = list.filter((f) => read.includes(f.path));
+    expect(few.length).toBeLessThan(list.length);
+    expect(x.kind.describe(x.folder, few)).toEqual(meta);
+  });
+
+  it("slugs from names", () => {
+    expect(KINDS.map((k) => k.slugify("Mod Åbne tider 24/7!"))).toEqual([
+      "mod-abne-tider-24-7",
+      "modabnetider247",
+      "abnetider247",
+      "mod_abne_tider_24_7",
+    ]);
+    for (const k of KINDS) {
+      expect(k.slugProblem(k.slugify("Event List"))).toBeNull();
+      expect(k.slugProblem("Not good")).not.toBeNull();
+      expect(k.slugify("42")).toBe("");
+    }
+  });
+
+  it("each kind's instructions carry the settings and the names", () => {
+    const settings = {
+      ...DEFAULT_SETTINGS,
+      author: "C10 Media",
+      instructions: "Labels in Danish.",
+    };
+    for (const k of KINDS) {
+      const system = k.system(settings);
+      expect(system).toContain("Author: C10 Media");
+      expect(system).toContain("The user always wants: Labels in Danish.");
+      // Local models have little room.
+      expect(system.length).toBeLessThan(12_500);
+    }
+    const o = { name: "Price", slug: "price", request: "Prices", settings };
+    expect(joomlaPlugin.newPrompt({ ...o, group: "editors-xtd" })).toMatch(
+      /C10Media\\Plugin\\EditorsXtd\\Price[\s\S]*PLG_EDITORS_XTD_PRICE/,
+    );
+    expect(joomlaModule.newPrompt(o)).toContain("C10Media\\Module\\Price");
+    expect(drupalModule.newPrompt({ ...o, slug: "event_list" })).toContain("(P): EventList");
+    expect(wordpressPlugin.newPrompt({ ...o, slug: "event-list" })).toContain("EVENT_LIST");
+  });
+
+  it("an Elementor widget is a WordPress plugin, an SP Page Builder addon a Joomla plugin", () => {
+    const widget = asFiles({
+      "team.php":
+        "<?php /* Plugin Name: Team */\nif ( ! defined( 'ABSPATH' ) ) exit;\n// Version: 1\n",
+    });
+    expect(kindOf(widget)).toBe("wordpress");
+    const addon = asFiles(sppbFiles());
+    expect(kindOf(addon)).toBe("joomla-plugin");
+    expect(joomlaPlugin.importFolder(null, addon)).toBe("plg_sppagebuilder_c10faq");
+    // Neither a component nor a Drupal theme is one of them.
+    expect(kindOf(asFiles({ "x.xml": '<extension type="component"></extension>' }))).toBe(
+      undefined,
+    );
+    expect(kindOf(asFiles({ "x.info.yml": "name: X\ntype: theme\n" }))).toBe(undefined);
+  });
+
+  it("WordPress: finds what would go wrong", () => {
+    const files = wpFiles();
+    const main = "event-list.php";
+    expect(check(wordpressPlugin, but(files, main, null))[0]).toContain("No main file");
+    expect(
+      check(
+        wordpressPlugin,
+        but(files, main, (t) => t.replace(/.*Version: .*\n/, "")),
+      ),
+    ).toEqual(["event-list.php has no Version header."]);
+    expect(
+      check(wordpressPlugin, but(files, "includes/class-event-list-shortcode.php", null)),
+    ).toEqual([
+      "event-list.php loads includes/class-event-list-shortcode.php, which isn't in the folder.",
+    ]);
+    expect(check(wordpressPlugin, but(files, "blocks/events/editor.js", null))).toEqual([
+      "blocks/events/block.json names editor.js, which isn't beside it.",
+    ]);
+    expect(
+      check(
+        wordpressPlugin,
+        but(files, "more.php", () => "<?php\nadd_action( 'x', 'y' );"),
+      ),
+    ).toEqual(["Anyone can open these files directly: more.php. Add the ABSPATH guard."]);
+    expect(
+      check(
+        wordpressPlugin,
+        but(files, main, (t) => `\n${t}`),
+      )[0],
+    ).toContain("before “<?php”");
+    // WordPress's own files, and paths made of variables, aren't the plugin's.
+    expect(
+      check(
+        wordpressPlugin,
+        but(
+          files,
+          main,
+          (t) =>
+            `${t}require_once ABSPATH . 'wp-admin/includes/upgrade.php';\nrequire EVENT_LIST_DIR . "views/$x.php";\n`,
+        ),
+      ),
+    ).toEqual([]);
+  });
+
+  it("Joomla: finds what would go wrong", () => {
+    const files = joomlaPluginFiles();
+    const xml = "price.xml";
+    const problems = (path: string, change: ((t: string) => string) | null) =>
+      check(joomlaPlugin, but(files, path, change));
+    expect(problems(xml, null)[0]).toContain("No manifest");
+    expect(problems(xml, (t) => t.replace(' plugin="price"', ""))[0]).toContain('no plugin="…"');
+    expect(problems(xml, (t) => t.replace(/.*<folder>src.*\n/, ""))).toEqual([
+      "price.xml doesn't list src in <files>, so Joomla doesn't install it.",
+    ]);
+    expect(
+      problems(xml, (t) => t.replace("<folder>src", "<folder>forms</folder><folder>src")),
+    ).toEqual(["price.xml lists forms, which isn't in the folder."]);
+    expect(problems("media/css/style.css", null)).toEqual([
+      "price.xml lists media/css, which isn't in the folder.",
+    ]);
+    expect(problems("services/provider.php", null)).toContain(
+      "The manifest declares a namespace but services/provider.php is missing.",
+    );
+    expect(
+      problems("src/Extension/Price.php", (t) => t.replace("Content\\Price", "Content\\Prices")),
+    ).toEqual([
+      "src/Extension/Price.php: the namespace is Acme\\Plugin\\Content\\Prices\\Extension, but Joomla looks for Acme\\Plugin\\Content\\Price\\Extension.",
+    ]);
+    const { [xml]: manifest = "", ...rest } = files;
+    expect(check(joomlaPlugin, { ...rest, "manifest.xml": manifest })).toEqual([
+      "manifest.xml should be named price.xml, or Joomla doesn't find its settings.",
+    ]);
+
+    // In a module the classes are under “Site”, though the manifest doesn't say so.
+    const module = joomlaModuleFiles();
+    expect(
+      check(
+        joomlaModule,
+        but(module, "src/Helper/HoursHelper.php", (t) => t.replace("\\Site\\", "\\")),
+      ),
+    ).toEqual([
+      "src/Helper/HoursHelper.php: the namespace is Acme\\Module\\Hours\\Helper, but Joomla looks for Acme\\Module\\Hours\\Site\\Helper.",
+    ]);
+    expect(check(joomlaModule, but(module, "src/Dispatcher/Dispatcher.php", null))).toEqual([
+      "Nothing shows the module: src/Dispatcher/Dispatcher.php is missing.",
+    ]);
+  });
+
+  it("Drupal: finds what would go wrong", () => {
+    const files = drupalFiles();
+    const info = "event_list.info.yml";
+    const problems = (path: string, change: ((t: string) => string) | null) =>
+      check(drupalModule, but(files, path, change));
+    expect(problems(info, null)[0]).toContain("info.yml");
+    expect(problems(info, (t) => t.replace(/core_version.*\n/, ""))[0]).toContain(
+      "no core_version_requirement",
+    );
+    expect(problems(info, (t) => t.replace("^11.3 || ^12", "^9.5 || ^10.3"))[0]).toContain(
+      "leaves out Drupal 11 and 12",
+    );
+    for (const fine of ["^11", ">=10.3", "^10 || ^11 || ^12"]) {
+      expect(problems(info, (t) => t.replace("^11.3 || ^12", fine))).toEqual([]);
+    }
+    expect(problems(info, (t) => t.replace("'1.0.0'", "1.0"))).toEqual([
+      "event_list.info.yml: put the version in quotes (version: '1.0').",
+    ]);
+    expect(problems("src/Form/SettingsForm.php", null)).toEqual([
+      "event_list.routing.yml names a class whose file src/Form/SettingsForm.php is missing.",
+    ]);
+    expect(problems("css/event-list.css", null)).toEqual([
+      "event_list.libraries.yml lists css/event-list.css, which isn't in the folder.",
+    ]);
+    expect(problems("config/schema/event_list.schema.yml", null)).toEqual([
+      "The settings have no schema: config/schema/event_list.schema.yml.",
+    ]);
+    expect(
+      problems("event_list.inc", () => "<?php\nfunction event_list_form_alter(&$form) {}\n")[0],
+    ).toContain("Drupal 12 doesn't find the hooks in event_list.inc");
+    // A version of drupal.org's old kind isn't cut in half.
+    const old = asFiles(but(files, info, (t) => t.replace("1.0.0", "8.x-1.2")));
+    const meta = drupalModule.describe("event_list", old);
+    expect(meta.version).toBe("8.x-1.2");
+    expect(drupalModule.versions(meta, old)).toEqual([]);
+  });
+
+  it("Drupal's PHP files are text, and in colour", () => {
+    for (const name of ["x.module", "x.install", "x.theme", "x.profile", "x.inc"]) {
+      expect(isText(name, 10)).toBe(true);
+      expect(languageOf(name)).toBe("php");
+    }
+  });
+});
+
+describe("renaming a copy", () => {
+  const rename = (kind: Kind, from: string, to: string, oldName: string, newName: string) =>
+    renamer(kind.slugForms(from), kind.slugForms(to), oldName, newName);
+
+  it("a slug of one word stays valid PHP when the copy has two", () => {
+    const r = rename(wordpressPlugin, "faq", "faq-copy", "FAQ", "FAQ copy");
+    const php = (text: string) => r(text, "faq.php");
+    expect(php(" * Plugin Name: FAQ")).toBe(" * Plugin Name: FAQ copy");
+    expect(php(" * Text Domain: faq")).toBe(" * Text Domain: faq-copy");
+    expect(php("define( 'FAQ_VERSION', '1.0' );")).toBe("define( 'FAQ_COPY_VERSION', '1.0' );");
+    expect(php("function faq_init() { $faq = faq(); }")).toBe(
+      "function faq_copy_init() { $faq_copy = faq_copy(); }",
+    );
+    expect(php("class Faq extends Base {}")).toBe("class Faq_Copy extends Base {}");
+    expect(php("esc_html__( 'FAQ', 'faq' )")).toBe("esc_html__( 'FAQ copy', 'faq-copy' )");
+    expect(php("plugins_url( 'css/faq.css' )")).toBe("plugins_url( 'css/faq-copy.css' )");
+    expect(r("css/faq.css")).toBe("css/faq-copy.css");
+    // The same in the markup and in the style sheet.
+    expect(php(`echo '<div class="faq faq__item faq-x">';`)).toContain(
+      `class="faq-copy faq_copy__item faq-copy-x"`,
+    );
+    expect(r(".faq .faq__item .faq-x {}", "faq.css")).toBe(
+      ".faq-copy .faq_copy__item .faq-copy-x {}",
+    );
+    expect(r("const faq = {}; faq.open('.faq');", "faq.js")).toBe(
+      "const faq_copy = {}; faq_copy.open('.faq-copy');",
+    );
+  });
+
+  it("Joomla's class names come from the manifest, and other words stay", () => {
+    const meta = { name: "", version: "", description: "", recognized: true };
+    const old = joomlaPlugin.slugForms("emailcloak", {
+      ...meta,
+      slug: "",
+      className: "EmailCloak",
+    });
+    const r = renamer(old, joomlaPlugin.slugForms("mailhider"), "Email Cloaking", "Mail Hider");
+    expect(r("Joomla\\Plugin\\Content\\EmailCloak\\Extension\\EmailCloak")).toBe(
+      "Joomla\\Plugin\\Content\\Mailhider\\Extension\\Mailhider",
+    );
+    expect(r('PLG_CONTENT_EMAILCLOAK="Content - Email Cloaking"')).toBe(
+      'PLG_CONTENT_MAILHIDER="Content - Mail Hider"',
+    );
+  });
+
+  it("Drupal: every form of the machine name", () => {
+    const r = rename(drupalModule, "event_list", "team_page", "Event list", "Team page");
+    expect(r("namespace Drupal\\event_list\\Hook;\nfinal class EventListHooks {", "a.php")).toBe(
+      "namespace Drupal\\team_page\\Hook;\nfinal class TeamPageHooks {",
+    );
+    expect(r("Drupal.behaviors.eventList = once('event_list', '.event-list__item');", "a.js")).toBe(
+      "Drupal.behaviors.teamPage = once('team_page', '.team-page__item');",
+    );
+    expect(r("name: 'Event list'")).toBe("name: 'Team page'");
+  });
+});
+
+describe("the Plugin Creator", () => {
+  const generate = async (dialog: HTMLElement, name: string, request: string) => {
+    fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: name } });
+    fireEvent.change(within(dialog).getByLabelText("What should it do and look like?"), {
+      target: { value: request },
+    });
+    fireEvent.click(within(dialog).getByRole("button", { name: "Generate plugin" }));
+  };
+  const savedZip = async (sdk: ReturnType<typeof fakeSdk>) => {
+    press("Download ZIP");
+    await waitFor(() => expect(sdk.files.save).toHaveBeenCalled());
+    const [name, bytes] = sdk.files.save.mock.calls[0] as [string, Uint8Array];
+    return { name, zip: await JSZip.loadAsync(bytes) };
+  };
+
+  it("makes a Joomla plugin of a group, and nothing it writes leaves the folder", async () => {
+    const { api, fs } = memoryFolder();
+    const sdk = fakeSdk(api);
+    const files = joomlaPluginFiles("system", "price");
+    sdk.ai.json.mockResolvedValue({
+      summary: "Made it.",
+      files: [...Object.keys(files), "../../evil/readme.txt"].map((path) => ({
+        path,
+        action: "create",
+        purpose: "x",
+      })),
+    });
+    sdk.ai.text.mockImplementation(writesFiles((path) => files[path] ?? "notes"));
+    mountPluginCreator();
+    expect(await screen.findByText(/No plugins in addons yet/)).toBeInTheDocument();
+    press("New plugin");
+    const dialog = screen.getByRole("dialog", { name: "New plugin" });
+    // WordPress has no groups.
+    expect(within(dialog).queryByLabelText("Plugin group")).toBeNull();
+    fireEvent.change(within(dialog).getByLabelText("Kind"), { target: { value: "joomla-plugin" } });
+    fireEvent.change(within(dialog).getByLabelText("Plugin group"), {
+      target: { value: "system" },
+    });
+    await generate(dialog, "Price", "A price in every page");
+    // The class is opened, not the first file with code.
+    expect(await codeOf(/Extension\/Price\.php$/)).toBeInTheDocument();
+    expect(await screen.findByRole("heading", { level: 1, name: "Price tag" })).toBeInTheDocument();
+
+    const ask = sdk.ai.json.mock.calls[0]?.[0] as { system: string; prompt: string };
+    expect(ask.system).toContain("You write Joomla plugins");
+    expect(ask.prompt).toContain("Group (G): system");
+    expect(
+      [...fs.keys()].filter((p) => !/^(\.oxide-history\/)?plg_system_price\//.test(p)),
+    ).toEqual([]);
+    expect(fs.get("plg_system_price/evil/readme.txt")).toBe("notes\n");
+    // It isn't listed in the manifest, and the app says so.
+    expect(screen.getByText(/price\.xml doesn't list evil/)).toBeInTheDocument();
+
+    const { name, zip } = await savedZip(sdk);
+    expect(name).toBe("plg_system_price-v1.0.0.zip");
+    expect(Object.values(zip.files).every((f) => f.name.startsWith("plg_system_price/"))).toBe(
+      true,
+    );
+    expect(zip.file("plg_system_price/price.xml")).toBeTruthy();
+  });
+
+  it("an idea for a group chooses the group", async () => {
+    fakeSdk(memoryFolder().api);
+    mountPluginCreator();
+    await screen.findByText(/No plugins in addons yet/);
+    press("New plugin");
+    const dialog = screen.getByRole("dialog", { name: "New plugin" });
+    fireEvent.change(within(dialog).getByLabelText("Kind"), { target: { value: "joomla-plugin" } });
+    expect(within(dialog).getByLabelText("Plugin group")).toHaveValue("content");
+    fireEvent.click(within(dialog).getByRole("button", { name: /^System: a notice bar/ }));
+    expect(within(dialog).getByLabelText("Plugin group")).toHaveValue("system");
+  });
+
+  it("changes a plugin from a ZIP: other files stay, and images are in the ZIP", async () => {
+    const { api, fs } = memoryFolder();
+    const sdk = fakeSdk(api);
+    const logo = new Uint8Array([137, 80, 78, 71, 0, 255]);
+    const old = "<?php\n/* Plugin Name: Old\n * Version: 1.0.0 */\ndefined( 'ABSPATH' ) || exit;\n";
+    sdk.files.pick.mockResolvedValue([
+      await zipFile("old.zip", {
+        "old/old.php": old,
+        "old/logo.png": logo,
+        "old/inc/keep.php": "<?php // keep",
+        "../outside.php": "<?php // out",
+      }),
+    ]);
+    mountPluginCreator();
+    await screen.findByText(/No plugins in addons yet/);
+    await act(async () => press("Import ZIP"));
+    // Two folders at the top, one of them trying to leave: nothing is written outside.
+    expect(await screen.findByText(/couldn't be imported/)).toBeInTheDocument();
+    expect(fs.size).toBe(0);
+
+    sdk.files.pick.mockResolvedValue([
+      await zipFile("old.zip", {
+        "old/old.php": old,
+        "old/logo.png": logo,
+        "old/inc/keep.php": "<?php // keep",
+      }),
+    ]);
+    await act(async () => press("Import ZIP"));
+    expect(await screen.findByRole("heading", { level: 1, name: "Old" })).toBeInTheDocument();
+    sdk.ai.json.mockResolvedValue({
+      summary: "Renamed things.",
+      files: [{ path: "old.php", action: "edit", purpose: "names" }],
+    });
+    sdk.ai.edit.mockImplementation(async (o: { content: string }) =>
+      edited(`${o.content}// new\n`),
+    );
+    fireEvent.change(screen.getByLabelText("What to change"), { target: { value: "Rename" } });
+    press("Apply changes");
+    expect(await screen.findByText("Renamed things.")).toBeInTheDocument();
+    const ask = sdk.ai.json.mock.calls[0]?.[0] as { prompt: string };
+    expect(ask.prompt).toContain('Change this WordPress plugin (slug "old"), version 1.0.0.');
+    expect(ask.prompt).toContain("--- FILE: logo.png (binary or too large; kept as it is) ---");
+
+    await waitFor(() => expect(screen.getByRole("button", { name: "Download ZIP" })).toBeEnabled());
+    const { zip } = await savedZip(sdk);
+    expect(await zip.file("old/old.php")?.async("string")).toBe(`${old}// new\n`);
+    expect(await zip.file("old/inc/keep.php")?.async("string")).toBe("<?php // keep");
+    expect(await zip.file("old/logo.png")?.async("uint8array")).toEqual(logo);
+  });
+
+  it("lists each plugin with its kind, and says which kinds it takes", async () => {
+    const { api } = memoryFolder({
+      ...inFolder("event-list", wpFiles()),
+      ...inFolder("plg_content_price", joomlaPluginFiles()),
+      ...inFolder("mod_hours", joomlaModuleFiles()),
+      ...inFolder("event_list", drupalFiles()),
+      "notes/a.txt": "x",
+    });
+    const sdk = fakeSdk(api);
+    mountPluginCreator();
+    for (const text of [
+      "WordPress plugin · Shows the coming events.",
+      "Joomla plugin · Shows prices.",
+      "Joomla module · When we are open.",
+      "Drupal module · Shows the coming events.",
+      "This folder isn't a plugin.",
+    ]) {
+      expect(await screen.findByText(text)).toBeInTheDocument();
+    }
+    sdk.files.pick.mockResolvedValue([await zipFile("theme.zip", { "x/style.css": "a{}" })]);
+    await act(async () => press("Import ZIP"));
+    expect(
+      await screen.findByText(
+        /doesn't look like one of these: WordPress plugin, Joomla plugin, Joomla module, Drupal module\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("a Drupal module's .install file is edited and shown to the model", async () => {
+    const { api } = memoryFolder(inFolder("event_list", drupalFiles()));
+    const sdk = fakeSdk(api);
+    mountPluginCreator();
+    fireEvent.click(await screen.findByRole("button", { name: "Edit Event list" }));
+    fireEvent.click(await screen.findByRole("button", { name: "event_list.install" }));
+    expect((await codeOf(/install$/)).value).toContain("function event_list_uninstall");
+    sdk.ai.json.mockRejectedValue(new Error("No model."));
+    fireEvent.change(screen.getByLabelText("What to change"), { target: { value: "x" } });
+    press("Apply changes");
+    await screen.findByText("No model.");
+    expect(sdk.ai.json.mock.calls[0]?.[0].prompt).toContain("function event_list_uninstall");
+    expect(screen.getByRole("button", { name: "Download ZIP" }).title).toContain("modules/custom");
+  });
+
+  it("clones a Joomla plugin in its own group", async () => {
+    const { api, fs } = memoryFolder(inFolder("plg_system_price", joomlaPluginFiles("system")));
+    fakeSdk(api);
+    mountPluginCreator();
+    fireEvent.click(await screen.findByRole("button", { name: "Clone Price tag" }));
+    const dialog = screen.getByRole("dialog", { name: "Clone Price tag" });
+    fireEvent.change(within(dialog).getByLabelText("Name of the copy"), {
+      target: { value: "Rebate" },
+    });
+    expect(within(dialog).getByText(/Folder: plg_system_rebate/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Clone" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Rebate" })).toBeInTheDocument();
+    expect(fs.get("plg_system_rebate/src/Extension/Rebate.php")).toContain(
+      "namespace Acme\\Plugin\\System\\Rebate\\Extension;",
+    );
+    expect(screen.queryByText(/to check/)).toBeNull();
+  });
+});
+
+describe("the AI panel's log", () => {
+  const FAQ = "plg_sppagebuilder_c10faq";
+  const LOG = `.oxide-history/${FAQ}/log.json`;
+  const entry = (request: string, checkpoint?: string) => ({
+    at: 1,
+    request,
+    summary: `${request} done.`,
+    changed: [],
+    checkpoint,
+  });
+  const open = async (folder: ReturnType<typeof memoryFolder>, stored = {}) => {
+    const sdk = fakeSdk(folder.api, stored);
+    mount(sppbApp);
+    fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
+    await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
+    await waitFor(() => expect(screen.getByRole("button", { name: "Checkpoints" })).toBeEnabled());
+    return sdk;
+  };
+  const setVersion = async () => {
+    press(/^Version/);
+    fireEvent.click(await screen.findByRole("button", { name: "Set everywhere" }));
+    await screen.findByText(/Set the version to/);
+    await waitFor(() => expect(screen.getByRole("button", { name: "Checkpoints" })).toBeEnabled());
+  };
+
+  it("is kept with the plugin, and isn't taken for a checkpoint", async () => {
+    const one = memoryFolder(inFolder(FAQ, sppbFiles()));
+    const sdk = await open(one);
+    await setVersion();
+    expect(one.fs.has(LOG)).toBe(true);
+    expect(await checkpointsOf(FAQ)).toHaveLength(1);
+    expect(Object.keys(plugins(one.fs)).some((p) => p.includes("log.json"))).toBe(false);
+    cleanup();
+
+    // Another folder of the same app, with an addon of the same name.
+    await open(memoryFolder(inFolder(FAQ, sppbFiles())), Object.fromEntries(sdk.store));
+    expect(screen.queryByText(/Set the version to/)).toBeNull();
+    cleanup();
+    await open(one, Object.fromEntries(sdk.store));
+    expect(await screen.findByText(/Set the version to/)).toBeInTheDocument();
+  });
+
+  it("the logs from before are still there, each with its own plugin", async () => {
+    const stored = { [`history:${FAQ}`]: [entry("Old request")] };
+    const folder = memoryFolder(inFolder(FAQ, sppbFiles()));
+    await open(folder, stored);
+    expect(await screen.findByText("Old request done.")).toBeInTheDocument();
+    await setVersion();
+    expect(screen.getByText("Old request done.")).toBeInTheDocument();
+    expect(JSON.parse(folder.fs.get(LOG) as string)).toHaveLength(2);
+    cleanup();
+
+    // One that names checkpoints is of the plugin that has them.
+    const named = { [`history:${FAQ}`]: [entry("Of another", "20261225-120000-abcd")] };
+    const sdk = await open(memoryFolder(inFolder(FAQ, sppbFiles())), named);
+    expect(screen.queryByText("Of another done.")).toBeNull();
+    expect(sdk.store.has(`history:${FAQ}`)).toBe(true);
+  });
+
+  it("one that can't be read isn't written over", async () => {
+    const folder = memoryFolder({ ...inFolder(FAQ, sppbFiles()), [LOG]: "{damaged" });
+    await open(folder);
+    await setVersion();
+    expect(folder.fs.get(LOG)).toBe("{damaged");
+    // Nor does it keep contents that no checkpoint needs any more.
+    for (let i = 0; i < MOST_CHECKPOINTS + 2; i++) {
+      folder.fs.set(`${FAQ}/a.txt`, `text ${i}`);
+      await snapshot(FAQ, await loadPlugin(FAQ), { kind: "ai", label: "", name: "", version: "" });
+    }
+    const texts = [...folder.fs].filter(
+      ([p, v]) => p.includes("/blobs/") && /^text \d+$/.test(String(v)),
+    );
+    expect(texts).toHaveLength(MOST_CHECKPOINTS);
+  });
+
+  it("goes when the plugin is deleted for good", async () => {
+    const folder = memoryFolder(inFolder(FAQ, sppbFiles()));
+    await open(folder);
+    await setVersion();
+    press("Delete");
+    fireEvent.click(
+      within(screen.getByRole("dialog", { name: /^Delete C10/ })).getByRole("button", {
+        name: "Delete",
+      }),
+    );
+    fireEvent.click(await screen.findByRole("button", { name: /1 deleted addon can be restored/ }));
+    press("Delete for good…");
+    expect(folder.fs.has(LOG)).toBe(true);
+    press("Delete for good");
+    await waitFor(() => expect(folder.fs.size).toBe(0));
+  });
+});

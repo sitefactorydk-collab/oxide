@@ -1,6 +1,6 @@
 import { ArchiveRestore, Copy, Download, Pencil, Trash2, Upload, Plus } from "lucide-react";
 import { Badge, Button, IconButton } from "oxide/ui";
-import { plural, withArticle, type Item, type Platform } from "./types";
+import { plural, pluginNoun, withArticle, type Item, type Platform } from "./types";
 
 /** The plugins in the app's folder. */
 export function Browser({
@@ -94,7 +94,7 @@ export function Browser({
                 </p>
                 <p className="mt-1 mb-3 line-clamp-2 min-h-[36px] text-[13px] leading-[18px] text-fg-muted">
                   {!i.meta.recognized
-                    ? `This folder isn't ${withArticle(P.noun)} plugin.`
+                    ? `This folder isn't ${withArticle(pluginNoun(P.noun))}.`
                     : P.kinds.length > 1
                       ? [i.kind.label, i.meta.description].filter(Boolean).join(" · ")
                       : i.meta.description}

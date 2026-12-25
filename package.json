@@ -14,7 +14,7 @@
     "format:check": "prettier --check .",
     "test": "vitest run",
     "bindings": "cargo test -p oxide --lib export_bindings",
-    "sdk-types": "node scripts/sdk-dts.mjs",
+    "sdk-types": "node scripts/sdk-dts.mjs && node scripts/ui-dts.mjs",
     "game-bridge": "node scripts/build-game-bridge.mjs",
     "game-libs": "node scripts/build-game-libs.mjs",
     "game-runtime": "node scripts/build-game-runtime.mjs",

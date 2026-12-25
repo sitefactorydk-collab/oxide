@@ -216,6 +216,7 @@ export interface NewPlugin {
   kind: Kind;
   name: string;
   slug: string;
+  group?: string;
   request: string;
   images: File[];
 }
@@ -239,6 +240,7 @@ export function NewDialog({
 }) {
   const id = useId();
   const [kindId, setKind] = useState(P.kinds[0].id);
+  const [groupId, setGroup] = useState<string | null>(null);
   const [name, setName] = useState("");
   /** Null: made from the name. */
   const [ownSlug, setSlug] = useState<string | null>(null);
@@ -246,7 +248,15 @@ export function NewDialog({
   const [images, setImages] = useState<File[]>([]);
   const kind = P.kinds.find((k) => k.id === kindId) ?? P.kinds[0];
   const slug = ownSlug ?? kind.slugify(name);
-  const taken = items.some((i) => i.folderName === kind.folderName(slug));
+  const groups = kind.groups;
+  const group = groups && (groupId ?? groups.options[0]?.value);
+  const takeIdea = (idea: string) => {
+    setRequest(idea);
+    const own = groups?.options.find((o) => idea.toLowerCase().startsWith(`${o.value}:`));
+    if (own) setGroup(own.value);
+  };
+  const folderName = kind.folderName(slug, group);
+  const taken = items.some((i) => i.folderName === folderName);
   const problem = slug ? (taken ? "That name is taken." : kind.slugProblem(slug)) : null;
   const ready =
     name.trim() !== "" && slug !== "" && !problem && (request.trim() !== "" || images.length > 0);
@@ -273,18 +283,32 @@ export function NewDialog({
         onSubmit={(e: FormEvent) => {
           e.preventDefault();
           if (ready && !run.busy)
-            onCreate({ kind, name: name.trim(), slug, request: request.trim(), images });
+            onCreate({ kind, name: name.trim(), slug, group, request: request.trim(), images });
         }}
       >
-        {P.kinds.length > 1 && (
-          <Field label="Kind">
-            <Select
-              value={kind.id}
-              disabled={run.busy}
-              onChange={(e) => setKind(e.target.value)}
-              options={P.kinds.map((k) => ({ value: k.id, label: k.label }))}
-            />
-          </Field>
+        {(P.kinds.length > 1 || groups) && (
+          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+            {P.kinds.length > 1 && (
+              <Field label="Kind">
+                <Select
+                  value={kind.id}
+                  disabled={run.busy}
+                  onChange={(e) => setKind(e.target.value)}
+                  options={P.kinds.map((k) => ({ value: k.id, label: k.label }))}
+                />
+              </Field>
+            )}
+            {groups && (
+              <Field label={groups.label} hint={groups.hint}>
+                <Select
+                  value={group}
+                  disabled={run.busy}
+                  onChange={(e) => setGroup(e.target.value)}
+                  options={groups.options}
+                />
+              </Field>
+            )}
+          </div>
         )}
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
           <Field label="Name">
@@ -299,7 +323,7 @@ export function NewDialog({
           <Field
             label="Machine name"
             error={problem}
-            hint={slug ? `Folder: ${kind.folderName(slug)}` : "Made from the name."}
+            hint={slug ? `Folder: ${folderName}` : "Made from the name."}
           >
             <TextInput
               className={mono}
@@ -321,7 +345,7 @@ export function NewDialog({
         {!request && !run.busy && (
           <div className="-mt-1 flex flex-wrap gap-1.5">
             {kind.ideas.map((idea) => (
-              <Button key={idea} size="sm" title={idea} onClick={() => setRequest(idea)}>
+              <Button key={idea} size="sm" title={idea} onClick={() => takeIdea(idea)}>
                 {brief(idea, 48)}
               </Button>
             ))}
@@ -351,7 +375,8 @@ export function CloneDialog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const slug = item.kind.slugify(name);
-  const taken = items.some((i) => i.folderName === item.kind.folderName(slug));
+  const folderName = item.kind.folderName(slug, item.meta.group);
+  const taken = items.some((i) => i.folderName === folderName);
   const problem = !slug
     ? "Give it a name."
     : taken
@@ -389,7 +414,7 @@ export function CloneDialog({
         <Field
           label="Name of the copy"
           error={problem}
-          hint={`Folder: ${item.kind.folderName(slug)} · ${item.meta.slug} becomes ${slug}`}
+          hint={`Folder: ${folderName} · ${item.meta.slug} becomes ${slug}`}
         >
           <TextInput autoFocus value={name} onChange={(e) => setName(e.target.value)} />
         </Field>

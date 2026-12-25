@@ -177,6 +177,40 @@ async fn the_prompt_lists_installed_skills_and_points_to_ai_agent() {
     assert!(none.contains("Installed skills: none."), "{none}");
 }
 
+/// New apps get Oxide's look; one made before the kit keeps its own (Phase 53e).
+#[tokio::test]
+async fn the_prompt_teaches_the_ui_kit_and_leaves_older_apps_their_style() {
+    let f = fixture().await;
+    let id = f
+        .builder
+        .open(None, MODEL)
+        .await
+        .expect("open")
+        .app
+        .manifest
+        .id;
+    let new = f.builder.prompt(&id, &[]).await;
+    assert!(new.contains("`oxide/ui` (Oxide's UI kit)"), "{new}");
+    assert!(new.contains("export declare function ToolShell"), "{new}");
+    assert!(new.contains("<ToolShell"), "{new}");
+    assert!(new.contains("no `dark:`"), "{new}");
+    assert!(!new.contains("style of its own"), "{new}");
+    // The template, the kit and the example together leave local models room to work.
+    assert!(new.len() < 55_000, "{}", new.len());
+
+    f.builder
+        .run(
+            &id,
+            BuilderOp::Write,
+            &json!({"path": "App.tsx", "content":
+                "export default function App() { return <p className=\"dark:text-white\">Old</p> }"}),
+        )
+        .await;
+    let old = f.builder.prompt(&id, &[]).await;
+    assert!(old.contains("**This app has a style of its own**"), "{old}");
+    assert!(old.contains("don't move it to the kit unasked"), "{old}");
+}
+
 #[tokio::test]
 async fn builder_tools_stay_inside_the_draft() {
     let f = fixture().await;

@@ -80,6 +80,7 @@ import {
   type Loaded,
 } from "./disk";
 import { FileTree } from "./FileTree";
+import { forgetLog, readLog, writeLog } from "./log";
 import { MAX_PROMPT_FILE, planProblem, runPlan, type PlanStep } from "./plan";
 import type { Question } from "./Steps";
 import { baseName, brief, cleanPath, formatSize, message, renamer, when } from "./text";
@@ -87,6 +88,7 @@ import {
   capital,
   DEFAULT_SETTINGS,
   plural,
+  pluginNoun,
   type Change,
   type Item,
   type LogEntry,
@@ -123,12 +125,6 @@ interface Comparing {
   others: string[];
 }
 
-const MOST_LOG = 30;
-const logKey = (folderName: string) => `history:${folderName}`;
-const readLog = async (folderName: string): Promise<LogEntry[]> => {
-  const list = await storage.get<LogEntry[]>(logKey(folderName)).catch(() => undefined);
-  return Array.isArray(list) ? list : [];
-};
 const inside = (path: string, dir: string) => path === dir || path.startsWith(`${dir}/`);
 
 export function Workbench({ platform: P }: { platform: Platform }) {
@@ -249,9 +245,9 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       await scan();
     });
 
-  const addLog = async (folderName: string, entry: Omit<LogEntry, "at">) => {
-    const list = [{ ...entry, at: Date.now() }, ...(await readLog(folderName))].slice(0, MOST_LOG);
-    await storage.set(logKey(folderName), list).catch(() => undefined);
+  /** `fresh`: the plugin was just made, so what older ones of its name did isn't its own. */
+  const addLog = async (folderName: string, entry: Omit<LogEntry, "at">, fresh = false) => {
+    const list = await writeLog(folderName, { ...entry, at: Date.now() }, fresh);
     if (folderName === now.current.open) setLog(list);
   };
 
@@ -283,7 +279,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
   const openEditor = (folderName: string) =>
     doing("Opening…", async () => {
       const plugin = await loadPlugin(folderName);
-      show(folderName, plugin);
+      const { kind } = show(folderName, plugin);
       now.current.open = folderName;
       setOpen(folderName);
       setDrafts({});
@@ -293,7 +289,9 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       setComparing(null);
       setPane("main");
       const code = plugin.list.filter((f) => f.content !== null);
+      const main = kind.mainFile?.(plugin.list);
       const first =
+        code.find((f) => f.path === main) ??
         code.find((f) => /(admin|site)\.php$/.test(f.path)) ??
         code.find((f) => f.path.endsWith(".php")) ??
         code[0];
@@ -436,7 +434,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
   const create = (o: NewPlugin) =>
     void run.start(async (c) => {
       const { settings: s } = now.current;
-      const folderName = o.kind.folderName(o.slug);
+      const folderName = o.kind.folderName(o.slug, o.group);
       if (now.current.items?.some((i) => i.folderName === folderName)) {
         throw new Error(`The folder ${folderName} already exists. Pick another name.`);
       }
@@ -446,7 +444,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
         settings: s,
         system: o.kind.system(s),
         before: [],
-        base: o.kind.newPrompt({ name: o.name, slug: o.slug, request: o.request, settings: s }),
+        base: o.kind.newPrompt({ ...o, settings: s }),
         images: o.images,
         label: `Making ${o.name}`,
         fresh: true,
@@ -457,13 +455,17 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       });
       if (r.changed.length === 0) throw r.error ?? new Error("The model wrote no files.");
       const failure = planProblem(r);
-      await addLog(folderName, {
-        request: o.request || "(see the screenshots)",
-        summary: [r.summary || `Made ${o.name}.`, failure ? `(${failure})` : ""]
-          .filter(Boolean)
-          .join(" "),
-        changed: r.labels,
-      });
+      await addLog(
+        folderName,
+        {
+          request: o.request || "(see the screenshots)",
+          summary: [r.summary || `Made ${o.name}.`, failure ? `(${failure})` : ""]
+            .filter(Boolean)
+            .join(" "),
+          changed: r.labels,
+        },
+        true,
+      );
       await openEditor(folderName);
       setModal(null);
       setLastChanged(r.changed);
@@ -581,12 +583,12 @@ export function Workbench({ platform: P }: { platform: Platform }) {
 
   const cloneItem = async (item: Item, name: string, slug: string) => {
     const { kind, meta } = item;
-    const folderName = kind.folderName(slug);
+    const folderName = kind.folderName(slug, meta.group);
     if (items?.some((i) => i.folderName === folderName)) {
       throw new Error(`The folder ${folderName} already exists. Pick another name.`);
     }
     const { list } = await loadPlugin(item.folderName);
-    const rename = renamer(kind.slugForms(meta.slug), kind.slugForms(slug), meta.name, name);
+    const rename = renamer(kind.slugForms(meta.slug, meta), kind.slugForms(slug), meta.name, name);
     await swapIn({
       folderName,
       noun,
@@ -596,17 +598,21 @@ export function Workbench({ platform: P }: { platform: Platform }) {
           await folder.write(
             `${into}/${rename(f.path)}`,
             f.content !== null
-              ? rename(f.content)
+              ? rename(f.content, f.path)
               : await folder.readBytes(`${item.folderName}/${f.path}`),
           );
         }
       },
     });
-    await addLog(folderName, {
-      request: `Clone of ${meta.name}`,
-      summary: `Copied ${item.folderName} and renamed ${meta.slug} to ${slug}.`,
-      changed: [],
-    });
+    await addLog(
+      folderName,
+      {
+        request: `Clone of ${meta.name}`,
+        summary: `Copied ${item.folderName} and renamed ${meta.slug} to ${slug}.`,
+        changed: [],
+      },
+      true,
+    );
     await openEditor(folderName);
     setModal(null);
   };
@@ -640,8 +646,8 @@ export function Workbench({ platform: P }: { platform: Platform }) {
 
   const forgetGone = (g: Gone) =>
     doing("Deleting…", async () => {
+      await forgetLog(g.folderName);
       await forget(g.folderName);
-      await storage.delete(logKey(g.folderName)).catch(() => undefined);
       setGone((list) => list.filter((x) => x.folderName !== g.folderName));
     });
 
@@ -667,11 +673,15 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       } finally {
         swapping.current = false;
       }
-      await addLog(folderName, {
-        request: "Import",
-        summary: `Imported from a ZIP file (${plural(list.length, "file")}).`,
-        changed: [],
-      });
+      await addLog(
+        folderName,
+        {
+          request: "Import",
+          summary: `Imported from a ZIP file (${plural(list.length, "file")}).`,
+          changed: [],
+        },
+        !replace,
+      );
       await openEditor(folderName);
     });
 
@@ -683,7 +693,11 @@ export function Workbench({ platform: P }: { platform: Platform }) {
       const asFiles = asPluginFiles(list);
       const folderName = kinds.map((k) => k.importFolder(top, asFiles)).find(Boolean);
       if (!folderName) {
-        throw new Error(`This ZIP doesn't look like an installable ${noun} plugin.`);
+        throw new Error(
+          kinds.length > 1
+            ? `This ZIP doesn't look like one of these: ${kinds.map((k) => k.label).join(", ")}.`
+            : `This ZIP doesn't look like an installable ${pluginNoun(noun)}.`,
+        );
       }
       if (items?.some((i) => i.folderName.toLowerCase() === folderName.toLowerCase())) {
         setModal({ kind: "replace", folderName, files: list });
@@ -1118,7 +1132,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
             </IconButton>
             <Button
               size="sm"
-              title={`Download as a ZIP that installs in ${kind.installsIn}`}
+              title={kind.zipHelp ?? `Download as a ZIP that installs in ${kind.installsIn}`}
               disabled={locked}
               onClick={() => void download(item)}
             >
@@ -1224,6 +1238,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
           children: (
             <AiPanel
               noun={noun}
+              example={P.changeExample ?? "add a style tab with the title color and typography"}
               log={log}
               checkpoints={points}
               request={request}

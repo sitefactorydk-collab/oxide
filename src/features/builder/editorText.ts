@@ -17,6 +17,13 @@ export function languageOf(path: string): string {
     svg: "xml",
     xml: "xml",
     php: "php",
+    // Drupal's names for PHP.
+    module: "php",
+    install: "php",
+    theme: "php",
+    profile: "php",
+    inc: "php",
+    engine: "php",
     ini: "ini",
     scss: "scss",
     less: "less",

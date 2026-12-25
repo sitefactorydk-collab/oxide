@@ -50,6 +50,7 @@ const WORKBENCH: Files = files!("_shared":
     "workbench/diff.ts",
     "workbench/disk.ts",
     "workbench/index.ts",
+    "workbench/log.ts",
     "workbench/plan.ts",
     "workbench/sha256.ts",
     "workbench/text.ts",
@@ -67,7 +68,8 @@ static APPS: &[Builtin] = &[
     app!("multi-purpose-ai-translator" + SCRIPTS:
         "oxide-app.json", "App.tsx", "Dialogs.tsx", "Passages.tsx", "doc.ts", "engine.ts",
         "languages.ts", "rtf.ts", "styles.ts"),
-    app!("ai-plugin-creator": "oxide-app.json", "App.tsx"),
+    app!("ai-plugin-creator" + WORKBENCH:
+        "oxide-app.json", "App.tsx", "common.ts", "drupal.ts", "joomla.ts", "wordpress.ts"),
     app!("llms-txt-generator" + SCRIPTS: "oxide-app.json", "App.tsx", "Review.tsx", "site.ts", "sort.ts"),
     app!("sp-page-builder-addon-creator" + WORKBENCH: "oxide-app.json", "App.tsx"),
     app!("elementor-widget-creator" + WORKBENCH: "oxide-app.json", "App.tsx"),

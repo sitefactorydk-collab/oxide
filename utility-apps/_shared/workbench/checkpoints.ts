@@ -5,6 +5,7 @@
  *   .oxide-history/<plugin's folder>/<id>.json       one checkpoint
  *   .oxide-history/<plugin's folder>/blobs/<sha256>  the files' contents, each once
  *   .oxide-history/<plugin's folder>/<id>/           a whole plugin that was moved here
+ *   .oxide-history/<plugin's folder>/log.json        what the AI panel lists (`log.ts`)
  *
  * Before a change in place (the AI, a restore) the files are copied. A plugin that is deleted
  * or replaced is moved: that works or it doesn't, so there is never half a plugin.
@@ -57,7 +58,9 @@ export interface About {
   version: string;
 }
 
-const homeOf = (folderName: string) => `${HOME}/${folderName}`;
+export const homeOf = (folderName: string) => `${HOME}/${folderName}`;
+/** The AI panel's log, which isn't a checkpoint. */
+export const logOf = (folderName: string) => `${homeOf(folderName)}/log.json`;
 const jsonOf = (folderName: string, id: string) => `${homeOf(folderName)}/${id}.json`;
 const blobOf = (folderName: string, hash: string) => `${homeOf(folderName)}/blobs/${hash}`;
 const bytesOf = (content: string | Uint8Array) =>
@@ -99,7 +102,7 @@ async function readAll(folderName: string): Promise<{ list: Checkpoint[]; broken
   const list: Checkpoint[] = [];
   let broken = false;
   for (const e of entries) {
-    if (e.kind !== "file" || !e.path.endsWith(".json")) continue;
+    if (e.kind !== "file" || !e.path.endsWith(".json") || e.path === logOf(folderName)) continue;
     try {
       const c = JSON.parse(await folder.readText(e.path)) as Checkpoint;
       const moved = `${homeOf(folderName)}/${c.id}`;

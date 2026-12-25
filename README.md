@@ -49,15 +49,16 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 | Readability & Tone | Content | Measures how easy a page, text or Word file is to read (LIX, and Flesch for English), finds its tone and audience, and marks passages to improve, each with a rewrite to apply |
 | Meta Tags | SEO | Titles and descriptions for a page, from its address or its HTML: shows the tags it has now, three suggestions as Google would show them, and the finished tags (Open Graph and X too) to copy |
 | llms.txt | SEO | Reads your site, lets AI describe and sort its pages, lets you change everything, and writes `llms.txt` and `llms-full.txt` |
-| AI Plugin Creator | Code | Generates installable WordPress plugins, Joomla plugins and modules, and Drupal modules, or modifies one you upload as a ZIP |
 | SP Page Builder Addons | Code | Makes and edits SP Page Builder 6 addons as installable Joomla 5/6 plugins from a description and screenshots, in a folder you choose. Changes with AI are planned first and then made file by file; you see what changed line by line and can put back one file or all of it. **Checkpoints** keep the addon as it was before every change, also when you replace or delete it. A code editor with colours and find, checks with **Fix with AI**, one version number everywhere, and **Download ZIP** |
 | Elementor Widgets | Code | The same for Elementor widgets as installable WordPress plugins (classic widgets for Elementor 3 and 4) |
+| Plugin Creator | Code | The same for WordPress plugins, Joomla plugins (you pick the group) and modules, and Drupal modules. It checks what each system trips over: headers and manifests, files that are named but missing, namespaces. **Import ZIP** opens a plugin you have, to change it with AI or by hand |
 | Table from Image | Code | Reads the tables in screenshots, photos and PDFs; correct the cells beside the picture, copy them for Excel, or save HTML, CSV, Markdown or JSON |
 | SVG Creator | Design | Draws icons and graphics from a description or a reference, keeps every version, and saves SVG, PNG, React or CSS |
 
 **Make your own.** **New app** opens a builder in the style of Google AI Studio's build mode:
 - **Chat and preview.** You describe the app in a chat on the left, and a model writes it while **Preview** reloads live on the right.
 - **Code.** **Code** shows every file in a highlighted editor, so you can change anything by hand.
+- **Oxide's look.** New apps are made from the same parts as the built-in ones (light and dark, Stop, saved inputs, History). An app you made earlier keeps its own style until you ask for another one.
 - **Self-checks.** The model can check the preview for errors and take screenshots of it to fix its own mistakes. **Fix with AI** sends an error back to it.
 - **Checkpoints.** Every model turn and every save is a checkpoint you can restore.
 - **Drafts.** An app stays a draft until **Save to Utility Apps**.

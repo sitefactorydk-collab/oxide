@@ -10,6 +10,7 @@ import type { LogEntry } from "./types";
 /** What was asked for and done, and the field for the next change. */
 export function AiPanel({
   noun,
+  example,
   log,
   checkpoints,
   request,
@@ -25,6 +26,8 @@ export function AiPanel({
   onCompare,
 }: {
   noun: string;
+  /** A change one could ask for. */
+  example: string;
   /** The newest first. */
   log: LogEntry[];
   checkpoints: Checkpoint[];
@@ -58,8 +61,7 @@ export function AiPanel({
       >
         {log.length === 0 && (
           <li className="text-[13px] leading-relaxed text-fg-muted">
-            Ask for a change, e.g. “add a style tab with the title color and typography”.
-            Screenshots help.
+            Ask for a change, e.g. “{example}”. Screenshots help.
           </li>
         )}
         {[...log].reverse().map((h) => {
