@@ -4,7 +4,7 @@
   "description": "Titles and descriptions for a web page, from its address or its HTML, with a Google preview and tags ready to paste.",
   "icon": "search",
   "category": "SEO",
-  "version": "2.0.1",
+  "version": "2.0.2",
   "entry": "App.tsx",
   "capabilities": ["text", "webFetch"],
   "author": "Oxide (ported from AI-Toolkit)"

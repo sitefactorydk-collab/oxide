@@ -9,8 +9,6 @@ const files = import.meta.glob<string>("../../../utility-apps/*/*.{ts,tsx}", {
 
 /** Apps that aren't on the UI kit yet. This list only gets shorter. */
 const NOT_YET = [
-  "multi-purpose-ai-translator",
-  "llms-txt-generator",
   "ai-plugin-creator",
   "sp-page-builder-addon-creator",
   "elementor-widget-creator",

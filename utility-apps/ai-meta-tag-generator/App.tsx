@@ -75,7 +75,7 @@ const SCHEMA = {
   required: ["suggestions"],
 };
 
-const ANSWER = `Answer with JSON: {"suggestions": [{"title": "…", "description": "…", "reasoning": "one sentence on why it works"}]}.`;
+const ANSWER = `Answer with JSON: {"suggestions": [{"title": "…", "description": "…", "reasoning": "one sentence on why it works, in the same language as the title"}]}.`;
 
 const SYSTEM = `You are an SEO copywriter. You write titles and meta descriptions for web pages.
 - A title has 45 to 57 characters, a description 115 to 135, spaces included. Search results cut what is longer.

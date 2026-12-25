@@ -7,7 +7,7 @@ use serde::Serialize;
 use url::Url;
 
 use crate::tools::WebTools;
-use crate::tools::html::html_to_markdown;
+use crate::tools::html::{about, html_to_markdown};
 
 /// Most pages one crawl reads.
 pub const MAX_CRAWL_PAGES: usize = 50;
@@ -25,6 +25,8 @@ struct Rule {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Robots {
     rules: Vec<Rule>,
+    /// The `Sitemap:` lines.
+    sitemaps: Vec<String>,
 }
 
 impl Robots {
@@ -33,6 +35,7 @@ impl Robots {
     pub fn parse(text: &str) -> Self {
         let mut groups: Vec<(Vec<String>, Vec<Rule>)> = Vec::new();
         let mut in_agents = false;
+        let mut sitemaps = Vec::new();
         for raw in text.lines() {
             let line = raw.split('#').next().unwrap_or("").trim();
             let Some((key, value)) = line.split_once(':') else {
@@ -41,6 +44,8 @@ impl Robots {
             let key = key.trim().to_ascii_lowercase();
             let value = value.trim();
             match key.as_str() {
+                // Belongs to no group.
+                "sitemap" => sitemaps.push(value.to_owned()),
                 "user-agent" => {
                     if !in_agents || groups.is_empty() {
                         groups.push((Vec::new(), Vec::new()));
@@ -81,7 +86,7 @@ impl Robots {
         } else {
             pick(&|a: &str| a == "*")
         };
-        Self { rules }
+        Self { rules, sitemaps }
     }
 
     /// Whether a path (with its query) may be read. The longest matching rule wins; `Allow`
@@ -186,6 +191,75 @@ pub fn links(html: &str, base: &Url) -> Vec<Url> {
     out
 }
 
+/// Most addresses taken from a site's sitemaps, and most sitemap files opened for them.
+const MAX_SITEMAP_URLS: usize = 500;
+const MAX_SITEMAPS: usize = 6;
+
+/// The addresses in a sitemap (`<loc>`), and whether they are more sitemaps.
+fn sitemap_locs(xml: &str) -> (Vec<String>, bool) {
+    let index = xml.contains("<sitemapindex");
+    let mut out = Vec::new();
+    let mut rest = xml;
+    while let Some(at) = rest.find("<loc>") {
+        rest = &rest[at + 5..];
+        let Some(end) = rest.find("</loc>") else {
+            break;
+        };
+        let raw = rest[..end].trim();
+        let raw = raw
+            .strip_prefix("<![CDATA[")
+            .and_then(|r| r.strip_suffix("]]>"))
+            .unwrap_or(raw)
+            .trim();
+        out.push(crate::tools::html::decode_entities(raw));
+        rest = &rest[end..];
+    }
+    (out, index)
+}
+
+/// Pages the site's own sitemaps name (the ones in `robots.txt`, else `/sitemap.xml`).
+async fn sitemap_pages(web: &WebTools, start: &Url, robots: &Robots) -> Vec<Url> {
+    let mut files: VecDeque<String> = if robots.sitemaps.is_empty() {
+        start
+            .join("/sitemap.xml")
+            .map(|u| u.to_string())
+            .into_iter()
+            .collect()
+    } else {
+        robots.sitemaps.iter().cloned().collect()
+    };
+    let origin = start.origin();
+    let ours = |s: &str| {
+        Url::parse(s)
+            .ok()
+            .filter(|u| u.origin() == origin)
+            .map(|mut u| {
+                u.set_fragment(None);
+                u
+            })
+    };
+    let mut out = Vec::new();
+    for _ in 0..MAX_SITEMAPS {
+        let Some(file) = files.pop_front() else { break };
+        // Only the site itself is asked, also for files a sitemap names.
+        let Some(url) = ours(&file) else { continue };
+        let Ok(page) = web.fetch_raw(url.as_str()).await else {
+            continue;
+        };
+        let (locs, index) = sitemap_locs(&page.text);
+        if index {
+            files.extend(locs);
+        } else {
+            out.extend(locs.iter().filter_map(|l| ours(l)));
+        }
+        if out.len() >= MAX_SITEMAP_URLS {
+            break;
+        }
+    }
+    out.truncate(MAX_SITEMAP_URLS);
+    out
+}
+
 /// What a crawl found.
 #[derive(Debug, Clone, Serialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
@@ -194,6 +268,8 @@ pub struct CrawlResult {
     pub skipped: Vec<SkippedPage>,
     /// `robots.txt` was found and followed.
     pub robots: bool,
+    /// Pages found but not opened, because the limit was reached first.
+    pub left: usize,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -204,6 +280,9 @@ pub struct CrawledPage {
     /// Markdown, or the page's HTML when asked for.
     pub content: String,
     pub depth: u32,
+    /// The page's own description and language, when it gives them.
+    pub description: Option<String>,
+    pub lang: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, PartialEq)]
@@ -221,6 +300,11 @@ pub struct CrawlRequest {
     pub max_depth: u32,
     /// Keep the pages' HTML instead of Markdown.
     pub html: bool,
+    /// Only pages whose path fits one of these are kept (`/blog/*`; none: all). The start page
+    /// is always read for its links.
+    pub include: Vec<String>,
+    /// Pages whose path fits one of these aren't opened.
+    pub exclude: Vec<String>,
 }
 
 /// A page read or skipped, as it happens.
@@ -274,7 +358,11 @@ pub async fn crawl(
         pages: Vec::new(),
         skipped: Vec::new(),
         robots: found,
+        left: 0,
     };
+    let excluded = |u: &Url| req.exclude.iter().any(|p| matches(p, u.path()));
+    let included =
+        |u: &Url| req.include.is_empty() || req.include.iter().any(|p| matches(p, u.path()));
     let skip = |result: &mut CrawlResult, url: &Url, reason: String, waiting: usize| {
         heard(CrawlProgress {
             url: url.to_string(),
@@ -291,9 +379,31 @@ pub async fn crawl(
     let mut seen: HashSet<String> = HashSet::new();
     let mut queue: VecDeque<(Url, u32)> = VecDeque::new();
     seen.insert(start.to_string());
-    queue.push_back((start, 0));
-    while let Some((url, depth)) = queue.pop_front() {
-        if result.pages.len() >= max_pages || cancelled() {
+    queue.push_back((start.clone(), 0));
+    let mut sitemap_read = false;
+    loop {
+        if cancelled() {
+            break;
+        }
+        // The site's links come first: they show what matters. Its sitemap fills the rest.
+        if queue.is_empty() && !sitemap_read && result.pages.len() < max_pages && req.max_depth > 0
+        {
+            sitemap_read = true;
+            for u in sitemap_pages(web, &start, &robots).await {
+                if !looks_like_file(&u)
+                    && included(&u)
+                    && !excluded(&u)
+                    && seen.insert(u.to_string())
+                {
+                    queue.push_back((u, 1));
+                }
+            }
+        }
+        let Some((url, depth)) = queue.pop_front() else {
+            break;
+        };
+        if result.pages.len() >= max_pages {
+            result.left = queue.len() + 1;
             break;
         }
         let path_q = match url.query() {
@@ -326,7 +436,11 @@ pub async fn crawl(
         let readable = is_html.then(|| html_to_markdown(&page.text, Some(&final_url)));
         if is_html && depth < req.max_depth {
             for link in links(&page.text, &final_url) {
-                if link.origin() != origin || looks_like_file(&link) {
+                if link.origin() != origin
+                    || looks_like_file(&link)
+                    || !included(&link)
+                    || excluded(&link)
+                {
                     continue;
                 }
                 if seen.insert(link.to_string()) {
@@ -334,6 +448,15 @@ pub async fn crawl(
                 }
             }
         }
+        // The start page was only read for its links.
+        if depth == 0 && !included(&final_url) {
+            continue;
+        }
+        let about = if is_html {
+            about(&page.text)
+        } else {
+            Default::default()
+        };
         let (title, content) = match readable {
             Some(r) if !req.html => (r.title, r.markdown),
             Some(r) => (r.title, page.text),
@@ -351,6 +474,8 @@ pub async fn crawl(
             title,
             content,
             depth,
+            description: about.description,
+            lang: about.lang,
         });
     }
     Ok(result)
@@ -385,6 +510,24 @@ mod tests {
         assert!(r.allows("/y"));
         assert!(Robots::parse("").allows("/z"));
         assert!(Robots::parse("User-agent: *\nDisallow:\n").allows("/z"));
+    }
+
+    #[test]
+    fn sitemaps_give_their_addresses() {
+        let r = Robots::parse(
+            "Sitemap: https://a.b/one.xml\nUser-agent: *\nDisallow: /x\nsitemap: https://a.b/two.xml\n",
+        );
+        assert_eq!(
+            r.sitemaps,
+            vec!["https://a.b/one.xml", "https://a.b/two.xml"]
+        );
+        assert!(!r.allows("/x"));
+        let (locs, index) = sitemap_locs(
+            "<urlset><url><loc> https://a.b/?a=1&amp;b=2 </loc></url><url><loc><![CDATA[https://a.b/c]]></loc></url></urlset>",
+        );
+        assert_eq!(locs, vec!["https://a.b/?a=1&b=2", "https://a.b/c"]);
+        assert!(!index);
+        assert!(sitemap_locs("<sitemapindex><sitemap><loc>x</loc></sitemap></sitemapindex>").1);
     }
 
     #[test]

@@ -4,7 +4,7 @@
   "description": "Draws icons and graphics from a description or a reference, refines them step by step with every version kept, and saves SVG, PNG, React or CSS.",
   "icon": "pen-tool",
   "category": "Design",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "entry": "App.tsx",
   "capabilities": ["text"],
   "author": "Oxide (ported from AI-Toolkit)"

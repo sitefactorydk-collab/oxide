@@ -631,10 +631,20 @@ export interface Page {
 }
 
 export interface CrawlResult {
-  pages: Array<{ url: string; title: string | null; content: string; depth: number }>;
+  pages: Array<{
+    url: string;
+    title: string | null;
+    content: string;
+    depth: number;
+    /** The page's own description and language (`<html lang>`), when it gives them. */
+    description?: string | null;
+    lang?: string | null;
+  }>;
   skipped: Array<{ url: string; reason: string }>;
   /** The site had a robots.txt (which was followed). */
   robots: boolean;
+  /** Pages found but not opened, because `maxPages` was reached first. */
+  left?: number;
 }
 
 /** A page a crawl just read, or skipped (`skipped` says why). */
@@ -660,13 +670,20 @@ export const web = {
   ): Promise<Page> {
     return call("web.fetch", { url, format: o.format }, { signal: o.signal });
   },
-  /** Reads pages of one site, breadth first, following its robots.txt (at most 50 pages). */
+  /**
+   * Reads pages of one site, breadth first, following its robots.txt (at most 50 pages). When
+   * its links run out, the pages in its sitemap follow.
+   */
   crawl(
     url: string,
     o: {
       maxPages?: number;
       maxDepth?: number;
       format?: "markdown" | "html";
+      /** Only pages whose path starts like one of these (`/blog/`, `*` for anything). */
+      include?: string[];
+      /** Pages to leave alone, written the same way. */
+      exclude?: string[];
       /** Hears each page as it is read or skipped. */
       onPage?: (p: CrawlProgress) => void;
       signal?: AbortSignal;
@@ -674,7 +691,14 @@ export const web = {
   ): Promise<CrawlResult> {
     return call(
       "web.crawl",
-      { url, maxPages: o.maxPages, maxDepth: o.maxDepth, format: o.format },
+      {
+        url,
+        maxPages: o.maxPages,
+        maxDepth: o.maxDepth,
+        format: o.format,
+        include: o.include,
+        exclude: o.exclude,
+      },
       {
         signal: o.signal,
         onEvent: (e) => {

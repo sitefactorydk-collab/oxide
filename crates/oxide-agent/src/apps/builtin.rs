@@ -26,9 +26,11 @@ static APPS: &[Builtin] = &[
         "oxide-app.json", "App.tsx", "Marked.tsx", "pieces.ts", "report.ts", "source.ts", "text.ts"),
     app!("ai-html-table-from-image": "oxide-app.json", "App.tsx", "Grid.tsx", "Picture.tsx", "table.ts"),
     app!("ai-svg-creator": "oxide-app.json", "App.tsx", "prompts.ts", "svg.ts"),
-    app!("multi-purpose-ai-translator": "oxide-app.json", "App.tsx"),
+    app!("multi-purpose-ai-translator":
+        "oxide-app.json", "App.tsx", "Dialogs.tsx", "Passages.tsx", "doc.ts", "engine.ts",
+        "languages.ts", "rtf.ts", "styles.ts"),
     app!("ai-plugin-creator": "oxide-app.json", "App.tsx"),
-    app!("llms-txt-generator": "oxide-app.json", "App.tsx"),
+    app!("llms-txt-generator": "oxide-app.json", "App.tsx", "Review.tsx", "site.ts", "sort.ts"),
     app!("sp-page-builder-addon-creator": "oxide-app.json", "App.tsx", "Workbench.tsx"),
     app!("elementor-widget-creator": "oxide-app.json", "App.tsx", "Workbench.tsx"),
 ];

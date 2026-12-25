@@ -70,6 +70,21 @@ fn str_param<'a>(p: &'a Value, key: &str) -> Option<&'a str> {
         .filter(|s| !s.is_empty())
 }
 
+/// A list of path patterns (`/blog/*`), without empty ones.
+fn patterns(p: &Value, key: &str) -> Vec<String> {
+    p.get(key)
+        .and_then(Value::as_array)
+        .map(|a| {
+            a.iter()
+                .filter_map(Value::as_str)
+                .map(str::trim)
+                .filter(|s| !s.is_empty())
+                .map(str::to_owned)
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
 fn lock<T>(m: &Mutex<T>) -> std::sync::MutexGuard<'_, T> {
     m.lock().unwrap_or_else(|e| e.into_inner())
 }
@@ -491,6 +506,8 @@ impl AppRuntime {
                     max_pages: p.get("maxPages").and_then(Value::as_u64).unwrap_or(10) as usize,
                     max_depth: p.get("maxDepth").and_then(Value::as_u64).unwrap_or(2).min(10) as u32,
                     html: str_param(p, "format") == Some("html"),
+                    include: patterns(p, "include"),
+                    exclude: patterns(p, "exclude"),
                 };
                 let stop = cancel.clone();
                 let hear = move |p: CrawlProgress| {

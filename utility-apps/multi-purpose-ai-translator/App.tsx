@@ -1,819 +1,824 @@
-import { useEffect, useRef, useState } from "react";
 import {
-  AlertCircle,
-  ArrowLeftRight,
-  ArrowRight,
-  Check,
-  ChevronDown,
-  Copy,
-  Cpu,
-  Download,
+  BookA,
   FileText,
+  Image as ImageIcon,
   Languages,
-  Loader2,
-  Pencil,
-  Plus,
+  RefreshCw,
   Settings2,
-  Sparkles,
-  Square,
-  Trash2,
-  Upload,
   X,
 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import { ai, app, files, storage, type FileInput } from "oxide";
+import { ai, files, storage, type FileInput } from "oxide";
+import {
+  Button,
+  CodeView,
+  CopyButton,
+  EmptyState,
+  Field,
+  FileDrop,
+  HistoryButton,
+  IconButton,
+  Notice,
+  Options,
+  SaveMenu,
+  Segmented,
+  Select,
+  TextArea,
+  TextInput,
+  Toggle,
+  ToolShell,
+  useDraft,
+  useHistory,
+  useRun,
+  type RunContext,
+  type SaveOption,
+} from "oxide/ui";
+import { GlossaryDialog, StylesDialog } from "./Dialogs";
+import {
+  build,
+  extOf,
+  KINDS,
+  kindOfFile,
+  kindOfText,
+  split,
+  whole,
+  withNotes,
+  type Doc,
+  type Kind,
+} from "./doc";
+import { glossaryFor, translate, type Rules, type Term } from "./engine";
+import { codeOf, LANGUAGES } from "./languages";
+import { Passages } from "./Passages";
+import { toRtf, withBreaks } from "./rtf";
+import { DEFAULT_STYLES, readStyles, type Style } from "./styles";
 
-const LANGUAGES = [
-  "English",
-  "Chinese (Simplified)",
-  "Danish",
-  "Dutch",
-  "Finnish",
-  "French",
-  "German",
-  "Icelandic",
-  "Italian",
-  "Japanese",
-  "Korean",
-  "Norwegian",
-  "Portuguese",
-  "Spanish",
-  "Swedish",
+/** Kept under this name since the first version. */
+const STYLES_KEY = "instructions";
+const GLOSSARY_KEY = "glossary";
+const PICTURES = [".png", ".jpg", ".jpeg", ".webp"];
+const ACCEPT = [
+  ...[".txt", ".md", ".markdown", ".html", ".htm", ".ini", ".po", ".pot", ".json", ".xml", ".csv"],
+  ...[".pdf", ...PICTURES, "image/png", "image/jpeg", "image/webp", "application/pdf"],
 ];
 
-interface Instruction {
-  id: string;
-  name: string;
-  description: string;
-}
-
-const DEFAULT_INSTRUCTIONS: Instruction[] = [
-  {
-    id: "standard",
-    name: "Standard Professional",
-    description: "Translate accurately and professionally, maintaining the original tone.",
-  },
-  {
-    id: "casual",
-    name: "Casual / Colloquial",
-    description: "Translate into casual, conversational language. Use idioms where appropriate.",
-  },
-  {
-    id: "summarized",
-    name: "Summarized Translation",
-    description:
-      "Provide a concise summary of the content in the target language, rather than a word-for-word translation.",
-  },
-  {
-    id: "technical",
-    name: "Code/Technical Fix",
-    description:
-      "Translate technical documentation accurately. Do not translate variable names or code snippets.",
-  },
-];
-
-const STORAGE_KEY = "instructions";
-const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPT = ".pdf,.txt,.html,.htm,.md,.xml,.json,.csv,.png,.jpg,.jpeg,.webp";
-const IMAGE_TYPES: Record<string, string> = {
-  png: "image/png",
-  jpg: "image/jpeg",
-  jpeg: "image/jpeg",
-  webp: "image/webp",
-};
-const TEXT_EXTENSIONS = ["txt", "html", "htm", "md", "xml", "json", "csv"];
-
-type Kind = "image" | "pdf" | "text";
-
-function extension(name: string): string {
-  return name.toLowerCase().split(".").pop() ?? "";
-}
-
-/** What kind of document a file is (by its type, else its extension); null if unsupported. */
-function fileKind(file: File): Kind | null {
-  const ext = extension(file.name);
-  if (file.type.startsWith("image/") || ext in IMAGE_TYPES) return "image";
-  if (file.type === "application/pdf" || ext === "pdf") return "pdf";
-  if (file.type.startsWith("text/") || TEXT_EXTENSIONS.includes(ext)) return "text";
-  return null;
-}
-
-/** Keeps single line breaks as breaks (like remark-breaks), outside code blocks. */
-function withBreaks(md: string): string {
-  let fence = false;
-  const lines = md.split("\n");
-  return lines
-    .map((line, i) => {
-      if (/^\s*(```|~~~)/.test(line)) {
-        fence = !fence;
-        return line;
-      }
-      const next = lines[i + 1];
-      if (fence || next === undefined || next.trim() === "" || line.trim() === "") return line;
-      return line.endsWith("  ") ? line : `${line}  `;
-    })
-    .join("\n");
-}
-
-/** The translation as a Rich Text file (headings, bold, italics and bullets kept). */
-function toRtf(markdown: string): string {
-  const escape = (s: string) =>
-    Array.from(s)
-      .map((ch) => {
-        const code = ch.codePointAt(0) ?? 0;
-        if (code > 0xffff) {
-          // Outside the BMP: RTF wants the UTF-16 halves.
-          return Array.from(ch.split(""), (u) => {
-            const c = u.charCodeAt(0);
-            return `\\u${c > 32767 ? c - 65536 : c}?`;
-          }).join("");
-        }
-        if (code > 127) return `\\u${code > 32767 ? code - 65536 : code}?`;
-        if (ch === "\\") return "\\\\";
-        if (ch === "{") return "\\{";
-        if (ch === "}") return "\\}";
-        return ch;
-      })
-      .join("");
-  let rtf =
-    "{\\rtf1\\ansi\\ansicpg1252\\uc1\\deff0\\deflang1033{\\fonttbl{\\f0\\fnil\\fcharset0 Calibri;}}\n";
-  rtf += "\\pard\\sa200\\sl276\\slmult1\\f0\\fs22\n";
-  for (const raw of markdown.split("\n")) {
-    let line = escape(raw);
-    if (/^###\s+/.test(line)) line = `\\fs28\\b ${line.replace(/^###\s+/, "")}\\b0\\fs22`;
-    else if (/^##\s+/.test(line)) line = `\\fs32\\b ${line.replace(/^##\s+/, "")}\\b0\\fs22`;
-    else if (/^#\s+/.test(line)) line = `\\fs36\\b ${line.replace(/^#\s+/, "")}\\b0\\fs22`;
-    line = line.replace(/\*\*(.*?)\*\*/g, "\\b $1\\b0 ");
-    line = line.replace(/\*(.*?)\*/g, "\\i $1\\i0 ");
-    if (/^[-*]\s+/.test(line)) line = `\\bullet  ${line.replace(/^[-*]\s+/, "")}`;
-    rtf += `${line}\\par\n`;
-  }
-  return `${rtf}}`;
-}
-
-function commentsSection(commentsLanguage: string): string {
-  return `**COMMENTS SECTION FORMAT**:
-- Add a horizontal rule (---) before this section.
-- Header: "💡 **Comments from the translator**" (translated into ${commentsLanguage}).
-- Use bullet points for the comments.
-- Write the comments in ${commentsLanguage}.`;
-}
-
-function layoutFormat(target: string, comments: string): string {
-  return `OUTPUT FORMAT (Strict Markdown):
-1. **Introduction**: Start with a brief sentence in ${comments} explaining the structure.
-2. **Layout Sections**: Use **Bold Headers** for layout groups (e.g., "**Images top row (left to right)**"). Translate these headers into ${comments}.
-3. **Items**: Use **Bold** for item identifiers (e.g., "**Image 1**").
-4. **Sub-labels**: Use *Italics* for specific text locations (e.g., "*Text on image:*", "*Text under image:*"). Translate these labels into ${comments}.
-5. **Content**: The actual translated text follows the sub-labels, in ${target}.
-
-IMPORTANT: Ensure there is a blank line between every line of text to ensure proper formatting.
-
-Example structure:
-**Header in ${comments}**
-
-**Image 1**
-
-*Label in ${comments}:* Translated Text
-
-*Label in ${comments}:* Translated Text
-
-**COMMENTS SECTION**:
-If there are typos in the source, ambiguities, or clarifications:
-${commentsSection(comments).split("\n").slice(1).join("\n")}`;
-}
-
-/** The instruction to the model (the original's wording). */
-function buildPrompt(o: {
+interface Result {
+  docs: Doc[];
   target: string;
-  instruction: Instruction | undefined;
-  style: string;
-  extra: string;
-  commentsLanguage: string;
-  includeComments: boolean;
-  source: { kind: "text"; text: string; name?: string } | { kind: "image" | "pdf" };
-}): string {
-  let p = `Translate the following content to ${o.target}. `;
-  p += o.instruction
-    ? `\nStyle/Instruction: ${o.instruction.description}\n`
-    : `Use a ${o.style} style. `;
-  if (o.extra.trim()) p += `\nAdditional instructions: ${o.extra.trim()}\n`;
-  if (o.source.kind !== "text") return `${p}\n\n${layoutFormat(o.target, o.commentsLanguage)}`;
-  const preserve =
-    "CRITICAL: Preserve all original formatting, paragraph breaks, and newlines exactly as they appear in the source text.";
-  if (o.includeComments) {
-    p += `\nIMPORTANT: Output the translated text/HTML first. Then, add translator comments if there are typos in the source, ambiguities, or clarifications.
-
-${commentsSection(o.commentsLanguage)}
-
-${preserve} Do not include any other conversational text or markdown formatting blocks (like \`\`\`html) around the translated content.\n`;
-  } else {
-    p += `\nIMPORTANT: Output ONLY the translated text/HTML. ${preserve} Do not include any conversational text, explanations, comments, or markdown formatting blocks (like \`\`\`html). Just the raw translated content.\n`;
-  }
-  const label = o.source.name
-    ? `Content to translate (${o.source.name}):`
-    : "Content to translate:";
-  return `${p}\n${label}\n${o.source.text}`;
+  /** The translator's remarks on the source. */
+  notes: string;
 }
 
-function Select(props: {
-  value: string;
-  onChange: (v: string) => void;
-  options: string[];
-  label: string;
-  className?: string;
-}) {
-  return (
-    <span className="relative inline-flex items-center">
-      <select
-        aria-label={props.label}
-        className={
-          props.className ??
-          "cursor-pointer appearance-none rounded-xl border border-neutral-200 bg-neutral-50 py-2 pl-4 pr-10 text-sm font-medium text-neutral-900 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:border-neutral-800 dark:bg-neutral-900 dark:text-white dark:focus:border-white dark:focus:ring-white"
-        }
-        value={props.value}
-        onChange={(e) => props.onChange(e.target.value)}
-      >
-        {props.options.map((o) => (
-          <option key={o} value={o}>
-            {o}
-          </option>
-        ))}
-      </select>
-      <ChevronDown className="pointer-events-none absolute right-3 h-4 w-4 text-neutral-500" />
-    </span>
-  );
+interface Upload {
+  id: number;
+  file: File;
 }
+
+type View = "result" | "passages" | "page" | "notes";
+
+const isPicture = (f: File) =>
+  f.type.startsWith("image/") || PICTURES.includes(`.${extOf(f.name)}`);
+const isPdf = (f: File) => f.type === "application/pdf" || extOf(f.name) === "pdf";
+
+/** What a picture or PDF is to the model. */
+function forModel(f: File): { images?: FileInput[]; documents?: FileInput[] } {
+  if (!isPdf(f)) return { images: [f] };
+  return {
+    documents: [
+      f.type === "application/pdf" ? f : new File([f], f.name, { type: "application/pdf" }),
+    ],
+  };
+}
+
+/** The page for looking at: its links lead to a new window, which its frame can't open. */
+const withoutLinks = (html: string) => {
+  const base = '<base target="_blank">';
+  return /<head\b[^>]*>/i.test(html)
+    ? html.replace(/<head\b[^>]*>/i, (head) => head + base)
+    : html.replace(/^\s*(?:<!doctype[^>]*>)?/i, (start) => start + base);
+};
+
+/** Notes begin with a heading, also when the model forgot it. */
+const headed = (notes: string) =>
+  !notes || /^#/.test(notes) ? notes : `## Translator's notes\n\n${notes}`;
+
+const words = (s: string) => (s.match(/[\p{L}\p{N}]+/gu) ?? []).length;
 
 export default function App() {
-  const [tab, setTab] = useState<"text" | "document">("text");
-  const [target, setTarget] = useState("English");
-  const [style, setStyle] = useState(DEFAULT_INSTRUCTIONS[0]?.name ?? "");
-  const [commentsLanguage, setCommentsLanguage] = useState("English");
-  const [text, setText] = useState("");
-  const [extra, setExtra] = useState("");
-  const [file, setFile] = useState<File | null>(null);
-  const [preview, setPreview] = useState<string | null>(null);
-  const [includeComments, setIncludeComments] = useState(false);
-  const [output, setOutput] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-  const [model, setModel] = useState("");
-  const [copied, setCopied] = useState(false);
-  const [dragging, setDragging] = useState(false);
-  const [instructions, setInstructions] = useState<Instruction[]>(DEFAULT_INSTRUCTIONS);
-  const [manage, setManage] = useState(false);
-  const [editing, setEditing] = useState<Instruction | "new" | null>(null);
-  const [form, setForm] = useState({ name: "", description: "" });
-  const abort = useRef<AbortController | null>(null);
+  const [d, set] = useDraft({
+    from: "text" as "text" | "files",
+    text: "",
+    treatAs: "auto" as "auto" | Kind,
+    target: "English",
+    recent: [] as string[],
+    style: "standard",
+    extra: "",
+    onlyMissing: true,
+    notes: false,
+    notesIn: "English",
+    copyNotes: true,
+  });
+  const run = useRun();
+  const history = useHistory<Result>();
+  const [styles, setStyles] = useState<Style[]>(DEFAULT_STYLES);
+  const [glossary, setGlossary] = useState<Term[]>([]);
+  const [dialog, setDialog] = useState<"styles" | "glossary" | null>(null);
+  const [uploads, setUploads] = useState<Upload[]>([]);
+  const [result, setResult] = useState<Result | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [tab, setTab] = useState(0);
+  const [view, setView] = useState<View>("result");
+  const [problem, setProblem] = useState<string | null>(null);
+  const count = useRef(0);
 
   useEffect(() => {
     void storage
-      .get<Instruction[]>(STORAGE_KEY)
-      .then((saved) => {
-        if (Array.isArray(saved) && saved.length > 0) {
-          setInstructions(saved);
-          setStyle((s) => (saved.some((i) => i.name === s) ? s : (saved[0]?.name ?? "")));
-        }
-      })
+      .get(STYLES_KEY)
+      .then((s) => s !== undefined && setStyles(readStyles(s)))
+      .catch(() => undefined);
+    void storage
+      .get<Term[]>(GLOSSARY_KEY)
+      .then((g) => Array.isArray(g) && setGlossary(g))
       .catch(() => undefined);
   }, []);
-
-  const saveInstructions = (next: Instruction[]) => {
-    setInstructions(next);
-    void storage.set(STORAGE_KEY, next).catch(() => undefined);
+  const keepStyles = (next: Style[]) => {
+    setStyles(next);
+    void storage.set(STYLES_KEY, next).catch(() => undefined);
   };
-
-  const choose = (f: File | undefined) => {
-    if (!f) return;
-    const kind = fileKind(f);
-    if (!kind) {
-      setError("Use a PDF, TXT, HTML, Markdown, XML, JSON, CSV, PNG, JPG or WEBP file.");
-      return;
-    }
-    if (f.size > MAX_BYTES) {
-      setError("The file is larger than 10 MB.");
-      return;
-    }
-    setError(null);
-    setFile(f);
-    if (preview) URL.revokeObjectURL(preview);
-    setPreview(kind === "image" ? URL.createObjectURL(f) : null);
+  const keepGlossary = (next: Term[]) => {
+    setGlossary(next);
+    void storage.set(GLOSSARY_KEY, next).catch(() => undefined);
   };
+  const style = styles.find((s) => s.id === d.style) ?? styles[0] ?? (DEFAULT_STYLES[0] as Style);
 
-  const pick = () => void files.pick({ accept: ACCEPT }).then((f) => choose(f[0]));
-
-  const translate = async () => {
-    if (tab === "text" ? !text.trim() : !file) return;
-    setBusy(true);
-    setError(null);
-    setOutput("");
-    setModel("");
-    const controller = new AbortController();
-    abort.current = controller;
-    try {
-      const instruction = instructions.find((i) => i.name === style);
-      const base = { target, instruction, style, extra, commentsLanguage, includeComments };
-      let prompt: string;
-      const images: FileInput[] = [];
-      const documents: FileInput[] = [];
-      if (tab === "text") {
-        prompt = buildPrompt({ ...base, source: { kind: "text", text } });
-      } else {
-        const f = file as File;
-        const kind = fileKind(f);
-        if (kind === "text") {
-          // Text files are read here and translated like pasted text, with comments.
-          prompt = buildPrompt({
-            ...base,
-            includeComments: true,
-            source: { kind: "text", text: await files.readText(f), name: f.name },
-          });
-        } else {
-          prompt = buildPrompt({ ...base, source: { kind: kind === "image" ? "image" : "pdf" } });
-          const mediaType =
-            kind === "image"
-              ? f.type || IMAGE_TYPES[extension(f.name)] || "image/png"
-              : "application/pdf";
-          const input: FileInput = { mediaType, data: await files.toBase64(f), name: f.name };
-          (kind === "image" ? images : documents).push(input);
-        }
-      }
-      const result = await ai.text({
-        prompt,
-        images: images.length ? images : undefined,
-        documents: documents.length ? documents : undefined,
-        signal: controller.signal,
-        onText: (_delta, all) => setOutput(all),
-      });
-      setOutput(result.text.trim());
-      setModel(result.model);
-      if (!result.text.trim()) setError("The model returned an empty translation. Try again.");
-    } catch (e) {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      abort.current = null;
-      setBusy(false);
-    }
+  // The newest result: many passages arrive between two drawings.
+  const now = useRef<{ result: Result | null; id: string | null }>({ result: null, id: null });
+  const frame = useRef<ReturnType<typeof setTimeout>>(undefined);
+  const saving = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(
+    () => () => {
+      clearTimeout(frame.current);
+      clearTimeout(saving.current);
+    },
+    [],
+  );
+  const draw = () => {
+    clearTimeout(frame.current);
+    frame.current = undefined;
+    setResult(now.current.result);
   };
-
-  const copy = async () => {
-    if (!output) return;
-    await app.copy(output);
-    setCopied(true);
-    setTimeout(() => setCopied(false), 2000);
+  const change = (next: Result) => {
+    now.current.result = next;
+    frame.current ??= setTimeout(draw, 80);
   };
-
-  const saveRtf = () => {
-    const date = new Date().toISOString().split("T")[0];
-    void files.save(`${target}-translation-${date}.rtf`, toRtf(output), {
-      mediaType: "application/rtf",
+  const keep = () => {
+    clearTimeout(saving.current);
+    saving.current = setTimeout(() => {
+      const { id, result: r } = now.current;
+      if (id && r) history.update(id, r);
+    }, 500);
+  };
+  const putUnit = (doc: number, unit: number, target: string | null, why?: string) => {
+    const r = now.current.result;
+    if (!r) return;
+    change({
+      ...r,
+      docs: r.docs.map((x, i) =>
+        i === doc
+          ? {
+              ...x,
+              units: x.units.map((u, j) => (j === unit ? { ...u, target, problem: why } : u)),
+            }
+          : x,
+      ),
     });
   };
 
-  const startEdit = (i: Instruction | "new") => {
-    setEditing(i);
-    setForm(
-      i === "new" ? { name: "", description: "" } : { name: i.name, description: i.description },
+  const rules = (): Rules => ({
+    target: d.target.trim(),
+    style: style.description,
+    extra: d.extra,
+    glossary,
+  });
+
+  /** Translates some passages of one document. */
+  const passages = (c: RunContext, doc: number, which: number[], r: Rules, of: string) =>
+    translate(
+      now.current.result?.docs[doc]?.units ?? [],
+      which,
+      r,
+      async (o, onText) => {
+        const a = await ai.text({
+          ...o,
+          signal: c.signal,
+          onText: (_piece, all) => onText(all),
+        });
+        return { text: a.text, truncated: a.truncated === true };
+      },
+      (i, target, why) => putUnit(doc, i, target, why),
+      (done, all) => {
+        c.step(of);
+        c.note(all > 1 ? `${done} of ${all} passages` : null);
+      },
     );
+
+  /** A picture, a PDF or a summary: one answer, as Markdown. `from` goes on with a cut one. */
+  const oneGo = async (
+    c: RunContext,
+    doc: number,
+    r: Rules,
+    file: File | null,
+    source: string,
+    from = "",
+  ) => {
+    c.step(file ? `Reading ${file.name}` : "Writing");
+    const a = await ai.text({
+      system: [
+        `You are a professional translator. You translate into ${r.target}.`,
+        `Style: ${r.style}`,
+        file
+          ? `Translate all the text in the file, in reading order, as Markdown: headings, lists and tables where the original has them. When text stands in separate places in a picture (a sign, a label, a caption), begin each with a short name of the place in bold, in ${r.target}.`
+          : `Answer in ${r.target}, as Markdown.`,
+        "Answer with the result alone: no introduction and no comments.",
+      ].join("\n"),
+      prompt: [
+        r.extra.trim() && `For this text: ${r.extra.trim()}`,
+        glossaryFor(source, r.glossary) ||
+          (file && r.glossary.length
+            ? glossaryFor(r.glossary.map((t) => t.word).join(" "), r.glossary)
+            : ""),
+        file ? `Translate this file into ${r.target}.` : `The text:\n\n${source}`,
+        from &&
+          `You have written the first part already. It ends like this:\n\n${from.slice(-600)}\n\nGo on from exactly there, without repeating anything.`,
+      ]
+        .filter(Boolean)
+        .join("\n\n"),
+      ...(file ? forModel(file) : {}),
+      signal: c.signal,
+      onText: (_piece, all) => {
+        c.note(`${words(all).toLocaleString("en")} words`);
+        putUnit(doc, 0, from + all);
+      },
+    });
+    putUnit(doc, 0, a.truncated ? from + a.text : (from + a.text).trim());
+    if (a.truncated) c.cutOff();
   };
 
-  const saveEdit = () => {
-    const name = form.name.trim();
-    const description = form.description.trim();
-    if (!name || !description) return;
-    if (editing === "new") {
-      saveInstructions([...instructions, { id: Date.now().toString(), name, description }]);
-      setStyle(name);
-    } else if (editing) {
-      saveInstructions(
-        instructions.map((i) => (i.id === editing.id ? { ...i, name, description } : i)),
-      );
-      if (style === editing.name) setStyle(name);
-    }
-    setEditing(null);
+  /** Remarks on the source, apart from the translation. */
+  const remarks = async (c: RunContext, r: Rules) => {
+    c.step("Writing the notes");
+    const docs = now.current.result?.docs ?? [];
+    const pairs = docs
+      .flatMap((x) => x.units)
+      .filter((u) => u.target)
+      .map((u) => (u.source ? `${u.source}\n→ ${u.target}` : u.target))
+      .join("\n\n")
+      .slice(0, 16_000);
+    const a = await ai.text({
+      system: `You are a translator writing to the person who ordered a translation into ${r.target}. Write short notes in ${d.notesIn}. Begin with the heading “## Translator's notes”, translated into ${d.notesIn}; then a Markdown list: mistakes in the source, unclear places and how you understood them, and choices worth knowing. Only what is useful; when there is nothing, say so in one sentence.`,
+      prompt: `The source and its translation:\n\n${pairs}`,
+      signal: c.signal,
+    });
+    if (now.current.result) change({ ...now.current.result, notes: headed(a.text.trim()) });
   };
 
-  const remove = (id: string) => {
-    const gone = instructions.find((i) => i.id === id);
-    const next = instructions.filter((i) => i.id !== id);
-    saveInstructions(next);
-    if (gone && style === gone.name) setStyle(next[0]?.name ?? "");
+  const start = () => {
+    setProblem(null);
+    const r = rules();
+    const list = d.from === "files" ? uploads.map((u) => u.file) : null;
+    set({
+      target: r.target,
+      recent: [r.target, ...d.recent.filter((x) => x !== r.target)].slice(0, 5),
+    });
+    void run.start(async (c) => {
+      c.step("Reading");
+      const code = codeOf(r.target);
+      const options = { onlyMissing: d.onlyMissing, code };
+      const sources: Array<{ file: File | null; text: string }> = [];
+      const docs: Doc[] = [];
+      if (list) {
+        for (const f of list) {
+          if (isPdf(f) || isPicture(f)) {
+            docs.push(whole(f.name, "scan", ""));
+            sources.push({ file: f, text: "" });
+            continue;
+          }
+          const text = await files.readText(f);
+          docs.push(
+            style.whole
+              ? whole(f.name, "markdown", text)
+              : split(f.name, kindOfFile(f.name) ?? kindOfText(text), text, options),
+          );
+          sources.push({ file: null, text });
+        }
+      } else {
+        const kind = d.treatAs === "auto" ? kindOfText(d.text) : d.treatAs;
+        docs.push(
+          style.whole ? whole("Text", "markdown", d.text) : split("Text", kind, d.text, options),
+        );
+        sources.push({ file: null, text: d.text });
+      }
+      if (docs.every((x) => x.units.length === 0)) {
+        throw new Error(
+          docs.some((x) => x.kind === "po") && d.onlyMissing
+            ? "Everything in this file is translated already. Turn off “Only what is missing” to translate it again."
+            : "There is nothing to translate in it.",
+        );
+      }
+      now.current = { result: { docs, target: r.target, notes: "" }, id: null };
+      setSaved(null);
+      setTab(0);
+      setView("result");
+      draw();
+      const title = list
+        ? list.map((f) => f.name).join(", ")
+        : d.text
+            .trim()
+            .split("\n")[0]
+            ?.replace(/<[^>]*>/g, " ")
+            .trim() || "Text";
+      now.current.id = await history.add({
+        title,
+        note: r.target,
+        data: now.current.result as Result,
+      });
+      setSaved(now.current.id);
+      try {
+        for (const [i, doc] of docs.entries()) {
+          if (docs.length > 1) setTab(i);
+          const src = sources[i];
+          if (doc.kind === "scan" || style.whole) {
+            await oneGo(c, i, r, src?.file ?? null, src?.text ?? "");
+          } else {
+            const of = docs.length > 1 ? `Translating ${i + 1} of ${docs.length}` : "Translating";
+            await passages(
+              c,
+              i,
+              doc.units.map((_, n) => n),
+              r,
+              of,
+            );
+          }
+        }
+        if (d.notes) await remarks(c, r);
+      } finally {
+        // Also what had come when it was stopped or failed.
+        draw();
+        keep();
+      }
+    });
   };
 
-  const ready = tab === "text" ? text.trim() !== "" : file !== null;
-  const tabClass = (active: boolean) =>
-    `flex flex-1 items-center justify-center gap-2 border-b-2 px-4 py-4 text-sm font-medium transition-colors ${
-      active
-        ? "border-neutral-900 text-neutral-900 dark:border-white dark:text-white"
-        : "border-transparent text-neutral-500 hover:text-neutral-700 dark:text-neutral-400 dark:hover:text-neutral-300"
-    }`;
-  const field =
-    "w-full rounded-xl border border-neutral-200 bg-neutral-50 p-3 text-sm text-neutral-800 placeholder:text-neutral-400 focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 dark:border-neutral-800 dark:bg-neutral-900 dark:text-neutral-200 dark:focus:border-white dark:focus:ring-white";
+  const again = (which: number[], doc = at) => {
+    // The language it was made in, whatever is chosen now.
+    const r = { ...rules(), target: result?.target ?? d.target };
+    void run.start(async (c) => {
+      try {
+        await passages(c, doc, which, r, "Translating again");
+      } finally {
+        draw();
+        keep();
+      }
+    });
+  };
+
+  const at = Math.min(tab, Math.max(0, (result?.docs.length ?? 1) - 1));
+  const doc = result?.docs[at];
+  const open = doc?.units.flatMap((u, i) => (u.target === null ? [i] : [])) ?? [];
+  const toCheck = doc?.units.filter((u) => u.problem && u.target !== null).length ?? 0;
+  const single = doc?.kind === "scan" || (doc?.pieces.length === 1 && doc.units[0]?.raw === "");
+  const text = doc ? build(doc) : "";
+  const copied = doc && d.copyNotes ? withNotes(text, doc.kind, result?.notes ?? "") : text;
+  const code = result ? codeOf(result.target) || result.target.toLowerCase().slice(0, 12) : "";
+  /** `side.html` → `side.da.html` */
+  const nameOf = (x: Doc, ext?: string) => {
+    const base = x.name.replace(/\.[^.]+$/, "") || "translation";
+    const own = extOf(x.name);
+    const e = ext ?? (x.kind === "scan" || !own ? KINDS[x.kind].ext : own === "pot" ? "po" : own);
+    return `${x.name === "Text" ? "translation" : base}.${code}.${e}`;
+  };
+  const showsMarkdown = doc?.kind === "markdown" || doc?.kind === "scan";
+  const isProse = showsMarkdown || doc?.kind === "text";
+
+  const goOn = () => {
+    const last = doc?.units[0]?.target ?? "";
+    const file = uploads.find((u) => u.file.name === doc?.name)?.file ?? null;
+    const source = doc?.units[0]?.source ?? "";
+    if (!last || (doc?.kind === "scan" && !file)) return;
+    const r = { ...rules(), target: result?.target ?? d.target };
+    void run.start(async (c) => {
+      try {
+        await oneGo(c, at, r, file, source, last);
+      } finally {
+        draw();
+        keep();
+      }
+    });
+  };
+
+  const canRun =
+    d.target.trim() !== "" && (d.from === "text" ? d.text.trim() !== "" : uploads.length > 0);
+  const kindNow = d.text.trim() ? kindOfText(d.text) : null;
+  const hasPo =
+    d.from === "files"
+      ? uploads.some((u) => kindOfFile(u.file.name) === "po")
+      : (d.treatAs === "auto" ? kindNow : d.treatAs) === "po";
+  const needsVision = d.from === "files" && uploads.some((u) => isPicture(u.file));
+
+  const saveOptions: SaveOption[] = doc
+    ? [
+        {
+          label: KINDS[doc.kind].label.replace("Picture or PDF", "Markdown"),
+          name: nameOf(doc),
+          mediaType: KINDS[doc.kind].type,
+          data: () => text,
+        },
+        ...(isProse
+          ? [
+              {
+                label: "Rich Text (Word)",
+                name: nameOf(doc, "rtf"),
+                mediaType: "application/rtf",
+                data: () => toRtf(text),
+              },
+            ]
+          : []),
+        ...((result?.docs.length ?? 0) > 1
+          ? [
+              {
+                label: "All files (ZIP)",
+                name: `translation.${code}.zip`,
+                mediaType: "application/zip",
+                data: () =>
+                  files.zip(
+                    (result as Result).docs.map((x, i) => ({
+                      // Two files may have the same name.
+                      name:
+                        (result as Result).docs.findIndex((y) => nameOf(y) === nameOf(x)) === i
+                          ? nameOf(x)
+                          : `${i + 1}-${nameOf(x)}`,
+                      data: build(x),
+                    })),
+                  ),
+              },
+            ]
+          : []),
+      ]
+    : [];
+
+  const views: Array<{ value: View; label: string }> = [
+    { value: "result", label: doc && !isProse ? "Code" : "Translation" },
+    ...(doc?.kind === "html" ? [{ value: "page" as const, label: "Page" }] : []),
+    ...(doc && !single ? [{ value: "passages" as const, label: "Side by side" }] : []),
+    ...(result?.notes ? [{ value: "notes" as const, label: "Notes" }] : []),
+  ];
+  const shownView = views.some((v) => v.value === view) ? view : "result";
 
   return (
-    <div className="mx-auto max-w-6xl space-y-6 p-6">
-      <header className="mb-8 text-center">
-        <h1 className="mb-3 flex items-center justify-center gap-3 text-3xl font-bold text-neutral-900 dark:text-white">
-          <span className="rounded-xl bg-neutral-900 p-2 text-white dark:bg-white dark:text-neutral-900">
-            <Languages className="h-7 w-7" />
-          </span>
-          Multi Purpose AI Translator
-        </h1>
-        <p className="mx-auto max-w-2xl text-neutral-600 dark:text-neutral-400">
-          Translate text, HTML, images, and PDF files.
-        </p>
-      </header>
-
-      <div className="flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-neutral-200 bg-white p-4 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="flex flex-wrap items-center gap-6">
-          <div className="flex items-center gap-3">
-            <span className="flex items-center gap-1.5 text-xs font-semibold tracking-wider text-neutral-500 dark:text-neutral-400">
-              TRANSLATE TO <ArrowLeftRight className="h-3 w-3" />
-            </span>
-            <Select label="Translate to" value={target} onChange={setTarget} options={LANGUAGES} />
-          </div>
-          <div className="hidden h-8 w-px bg-neutral-200 sm:block dark:bg-neutral-800" />
-          <div className="flex items-center gap-3">
-            <span className="text-xs font-semibold tracking-wider text-neutral-500 dark:text-neutral-400">
-              STYLE
-            </span>
-            <Select
-              label="Style"
-              value={style}
-              onChange={setStyle}
-              options={instructions.map((i) => i.name)}
+    <>
+      <ToolShell
+        halves
+        inputTitle="Source"
+        needsVision={needsVision}
+        inputActions={
+          <HistoryButton
+            history={history}
+            current={saved}
+            disabled={run.busy}
+            onOpen={(data, id) => {
+              run.clear();
+              now.current = { result: data, id };
+              setResult(data);
+              setSaved(id);
+              setTab(0);
+              setView("result");
+            }}
+          />
+        }
+        run={run}
+        runLabel={`Translate${d.target.trim() ? ` into ${d.target.trim()}` : ""}`}
+        canRun={canRun}
+        onRun={start}
+        onContinue={single ? goOn : undefined}
+        input={
+          <>
+            <Segmented
+              fill
+              label="What to translate"
+              value={d.from}
+              onChange={(from) => set({ from })}
+              options={[
+                { value: "text", label: "Text" },
+                { value: "files", label: uploads.length ? `Files (${uploads.length})` : "Files" },
+              ]}
             />
-            <button
-              type="button"
-              title="Manage styles"
-              className="text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
-              onClick={() => setManage(true)}
-            >
-              <Settings2 className="h-5 w-5" />
-            </button>
-          </div>
-        </div>
-        {busy ? (
-          <button
-            type="button"
-            className="flex items-center gap-2 rounded-xl border border-neutral-300 px-6 py-2.5 text-sm font-semibold text-neutral-800 hover:bg-neutral-100 dark:border-neutral-700 dark:text-neutral-200 dark:hover:bg-neutral-900"
-            onClick={() => abort.current?.abort()}
-          >
-            <Square className="h-4 w-4" /> Stop
-          </button>
-        ) : (
-          <button
-            type="button"
-            className="flex items-center gap-2 rounded-xl bg-neutral-900 px-6 py-2.5 text-sm font-semibold text-white hover:bg-neutral-800 disabled:opacity-50 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200"
-            onClick={() => void translate()}
-            disabled={!ready}
-          >
-            <Sparkles className="h-4 w-4" /> Translate
-          </button>
-        )}
-      </div>
-
-      {error && (
-        <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-          <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-          {error}
-        </div>
-      )}
-
-      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
-        <section className="flex flex-col rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-          <div className="flex border-b border-neutral-200 dark:border-neutral-800">
-            <button
-              type="button"
-              className={tabClass(tab === "text")}
-              onClick={() => setTab("text")}
-            >
-              <FileText className="h-4 w-4" /> Text / HTML
-            </button>
-            <button
-              type="button"
-              className={tabClass(tab === "document")}
-              onClick={() => setTab("document")}
-            >
-              <Upload className="h-4 w-4" /> Document / Image
-            </button>
-          </div>
-
-          <div className="flex flex-1 flex-col p-6">
-            {tab === "text" ? (
-              <div className="flex flex-1 flex-col">
-                <textarea
-                  className="min-h-[320px] flex-1 resize-none border-none bg-transparent text-base text-neutral-700 placeholder:text-neutral-400 focus:outline-none dark:text-neutral-300 dark:placeholder:text-neutral-600"
-                  placeholder="Paste your text or HTML here..."
-                  value={text}
-                  onChange={(e) => setText(e.target.value)}
-                />
-                <div className="mt-4 flex flex-wrap items-center gap-4 border-t border-neutral-100 pt-4 dark:border-neutral-800">
-                  <label className="flex cursor-pointer items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                    <input
-                      type="checkbox"
-                      className="h-4 w-4 rounded border-neutral-300 dark:border-neutral-700"
-                      checked={includeComments}
-                      onChange={(e) => setIncludeComments(e.target.checked)}
-                    />
-                    Include translator comments
-                  </label>
-                  {includeComments && (
-                    <span className="flex items-center gap-2 text-sm">
-                      <span className="text-neutral-500 dark:text-neutral-400">in</span>
-                      <Select
-                        label="Comments language"
-                        value={commentsLanguage}
-                        onChange={setCommentsLanguage}
-                        options={LANGUAGES}
-                        className="cursor-pointer appearance-none bg-transparent py-1 pl-2 pr-8 font-medium text-neutral-900 focus:outline-none dark:text-white"
-                      />
-                    </span>
-                  )}
-                </div>
-              </div>
-            ) : (
-              <div className="flex flex-1 flex-col items-center justify-center rounded-2xl border-2 border-dashed border-neutral-200 bg-neutral-50/50 p-6 text-center dark:border-neutral-800 dark:bg-neutral-900/50">
-                <div className="mb-6 flex items-center gap-3 rounded-xl border border-neutral-200 bg-white px-4 py-2 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-                  <span className="text-xs font-semibold tracking-wider text-neutral-500 dark:text-neutral-400">
-                    COMMENTS IN
-                  </span>
-                  <Select
-                    label="Comments language"
-                    value={commentsLanguage}
-                    onChange={setCommentsLanguage}
-                    options={LANGUAGES}
-                    className="cursor-pointer appearance-none bg-transparent py-1 pl-2 pr-8 text-sm font-medium text-neutral-900 focus:outline-none dark:text-white"
-                  />
-                </div>
-                <div
-                  role="button"
-                  tabIndex={0}
-                  onClick={pick}
-                  onKeyDown={(e) => e.key === "Enter" && pick()}
-                  onDragOver={(e) => {
-                    e.preventDefault();
-                    setDragging(true);
-                  }}
-                  onDragLeave={() => setDragging(false)}
-                  onDrop={(e) => {
-                    e.preventDefault();
-                    setDragging(false);
-                    choose(e.dataTransfer.files[0]);
-                  }}
-                  className={`flex w-full cursor-pointer flex-col items-center justify-center rounded-xl p-8 transition-colors ${
-                    dragging ? "bg-neutral-100 dark:bg-neutral-800/60" : ""
-                  }`}
-                >
-                  {file ? (
-                    <div className="flex flex-col items-center gap-4">
-                      {preview ? (
-                        <img
-                          src={preview}
-                          alt="Preview"
-                          className="h-32 w-32 rounded-xl border border-neutral-200 object-cover shadow-sm dark:border-neutral-800"
-                        />
-                      ) : (
-                        <span className="flex h-32 w-32 items-center justify-center rounded-xl border border-neutral-200 bg-neutral-100 shadow-sm dark:border-neutral-800 dark:bg-neutral-800">
-                          <FileText className="h-12 w-12 text-neutral-400" />
-                        </span>
-                      )}
-                      <span>
-                        <span className="block max-w-[280px] truncate font-medium text-neutral-900 dark:text-white">
-                          {file.name}
-                        </span>
-                        <span className="mt-1 block text-xs text-neutral-500 dark:text-neutral-400">
-                          Click or drag to replace
-                        </span>
-                      </span>
-                    </div>
-                  ) : (
-                    <>
-                      <span className="mb-4 flex h-16 w-16 items-center justify-center rounded-full bg-neutral-100 text-neutral-900 dark:bg-neutral-800 dark:text-white">
-                        <Upload className="h-8 w-8" />
-                      </span>
-                      <span className="mb-2 text-lg font-semibold text-neutral-900 dark:text-white">
-                        Drag & drop a file here, or click to select
-                      </span>
-                      <span className="max-w-[280px] text-sm text-neutral-500 dark:text-neutral-400">
-                        Supports PDF, TXT, HTML, PNG, JPG, WEBP
-                      </span>
-                    </>
-                  )}
-                </div>
-              </div>
-            )}
-
-            <label className="mt-6 block">
-              <span className="mb-2 block text-xs font-semibold tracking-wider text-neutral-500 dark:text-neutral-400">
-                Additional Instructions
-              </span>
-              <textarea
-                className={`${field} resize-none`}
-                rows={3}
-                placeholder='e.g., "Keep the tone professional" or "Translate only the headings"'
-                value={extra}
-                onChange={(e) => setExtra(e.target.value)}
-              />
-            </label>
-          </div>
-
-          <div className="flex items-center justify-between border-t border-neutral-200 bg-neutral-50/50 px-6 py-3 text-xs text-neutral-500 dark:border-neutral-800 dark:bg-neutral-900/50 dark:text-neutral-400">
-            <span>
-              {tab === "text"
-                ? `${text.length.toLocaleString()} characters`
-                : file
-                  ? "1 selected file"
-                  : "No file selected"}
-            </span>
-            <span className="flex items-center gap-1.5">
-              <span className="h-1.5 w-1.5 rounded-full bg-neutral-900 dark:bg-white" />
-              Using: {style}
-            </span>
-          </div>
-        </section>
-
-        <section className="flex flex-col rounded-2xl border border-neutral-200 bg-white shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-          <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4 dark:border-neutral-800">
-            <h2 className="flex items-center gap-2 font-semibold text-neutral-900 dark:text-white">
-              <span className="h-2 w-2 rounded-full bg-emerald-500" /> Translated Output
-            </h2>
-            {output && !busy && (
-              <div className="flex items-center gap-4">
-                {tab === "document" && (
-                  <button
-                    type="button"
-                    onClick={saveRtf}
-                    className="flex items-center gap-1.5 text-sm font-medium text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
-                  >
-                    <Download className="h-4 w-4" /> Save as Rich Text file
-                  </button>
-                )}
-                <button
-                  type="button"
-                  onClick={() => void copy()}
-                  className="flex items-center gap-1.5 text-sm font-medium text-neutral-500 hover:text-neutral-800 dark:text-neutral-400 dark:hover:text-neutral-200"
-                >
-                  {copied ? (
-                    <Check className="h-4 w-4 text-emerald-500" />
-                  ) : (
-                    <Copy className="h-4 w-4" />
-                  )}
-                  {copied ? "Copied!" : "Copy"}
-                </button>
-              </div>
-            )}
-          </div>
-
-          <div className="flex flex-1 flex-col p-6">
-            {output ? (
-              <div className="flex-1 space-y-3 leading-relaxed text-neutral-700 dark:text-neutral-300 [&_a]:underline [&_code]:font-mono [&_h1]:text-xl [&_h1]:font-bold [&_h2]:text-lg [&_h2]:font-bold [&_h3]:font-semibold [&_hr]:my-4 [&_hr]:border-neutral-200 dark:[&_hr]:border-neutral-800 [&_li]:ml-5 [&_ol]:list-decimal [&_table]:w-full [&_td]:border [&_td]:border-neutral-200 [&_td]:p-2 dark:[&_td]:border-neutral-800 [&_th]:border [&_th]:border-neutral-200 [&_th]:p-2 dark:[&_th]:border-neutral-800 [&_ul]:list-disc">
-                <ReactMarkdown remarkPlugins={[remarkGfm]}>{withBreaks(output)}</ReactMarkdown>
-              </div>
-            ) : busy ? (
-              <div className="flex flex-1 flex-col items-center justify-center text-center">
-                <Loader2 className="mb-4 h-8 w-8 animate-spin text-emerald-500" />
-                <span className="text-lg font-semibold text-neutral-900 dark:text-white">
-                  Translating...
-                </span>
-              </div>
-            ) : (
-              <div className="flex flex-1 flex-col items-center justify-center text-center">
-                <span className="mb-6 flex h-20 w-20 items-center justify-center rounded-full bg-neutral-100 text-neutral-400 dark:bg-neutral-900 dark:text-neutral-500">
-                  <ArrowRight className="h-8 w-8" />
-                </span>
-                <span className="mb-2 text-lg font-semibold text-neutral-400 dark:text-neutral-500">
-                  Ready to translate
-                </span>
-                <span className="max-w-[240px] text-sm text-neutral-400/80 dark:text-neutral-500/80">
-                  Select your content and click Translate to see the magic happen.
-                </span>
-              </div>
-            )}
-          </div>
-
-          {model && (
-            <div className="flex items-center gap-1.5 border-t border-neutral-200 px-6 py-3 font-mono text-xs text-neutral-500 dark:border-neutral-800 dark:text-neutral-400">
-              <Cpu className="h-3.5 w-3.5" /> {model}
-            </div>
-          )}
-        </section>
-      </div>
-
-      {manage && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-6">
-          <div className="flex max-h-[85vh] w-full max-w-lg flex-col overflow-hidden rounded-2xl border border-neutral-200 bg-white shadow-2xl dark:border-neutral-800 dark:bg-neutral-950">
-            <div className="flex items-center justify-between border-b border-neutral-200 px-6 py-4 dark:border-neutral-800">
-              <h3 className="font-semibold text-neutral-900 dark:text-white">
-                {editing === "new" ? "New style" : editing ? "Edit style" : "Translation styles"}
-              </h3>
-              <button
-                type="button"
-                aria-label="Close"
-                className="p-1 text-neutral-400 hover:text-neutral-700 dark:hover:text-neutral-200"
-                onClick={() => {
-                  setManage(false);
-                  setEditing(null);
-                }}
+            {d.from === "text" ? (
+              <Field
+                label="Text"
+                aside={
+                  d.text.trim()
+                    ? `${words(d.text).toLocaleString("en")} words · ${KINDS[d.treatAs === "auto" ? (kindNow ?? "text") : d.treatAs].label}`
+                    : undefined
+                }
               >
-                <X className="h-5 w-5" />
-              </button>
-            </div>
-            {editing ? (
-              <div className="space-y-4 p-6">
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                    Name
-                  </span>
-                  <input
-                    className={field}
-                    value={form.name}
-                    placeholder="e.g. Marketing copy"
-                    onChange={(e) => setForm({ ...form, name: e.target.value })}
-                  />
-                </label>
-                <label className="block space-y-1.5">
-                  <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                    Instruction
-                  </span>
-                  <textarea
-                    className={`${field} resize-y`}
-                    rows={4}
-                    value={form.description}
-                    placeholder="How the model should translate in this style"
-                    onChange={(e) => setForm({ ...form, description: e.target.value })}
-                  />
-                </label>
-                <div className="flex justify-end gap-2">
-                  <button
-                    type="button"
-                    className="rounded-lg px-4 py-2 text-sm font-medium text-neutral-600 hover:bg-neutral-100 dark:text-neutral-300 dark:hover:bg-neutral-900"
-                    onClick={() => setEditing(null)}
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="button"
-                    className="rounded-lg bg-neutral-900 px-4 py-2 text-sm font-semibold text-white disabled:opacity-50 dark:bg-white dark:text-neutral-900"
-                    disabled={!form.name.trim() || !form.description.trim()}
-                    onClick={saveEdit}
-                  >
-                    Save style
-                  </button>
-                </div>
-              </div>
+                <TextArea
+                  rows={12}
+                  placeholder="Paste text, HTML or a language file here"
+                  value={d.text}
+                  onChange={(e) => set({ text: e.target.value })}
+                />
+              </Field>
             ) : (
-              <div className="flex-1 overflow-y-auto p-4">
-                <ul className="space-y-2">
-                  {instructions.map((i) => (
+              uploads.length > 0 && (
+                <ul aria-label="Files" className="flex flex-col gap-1.5">
+                  {uploads.map((u) => (
                     <li
-                      key={i.id}
-                      className="flex items-start justify-between gap-3 rounded-xl border border-neutral-200 p-3 dark:border-neutral-800"
+                      key={u.id}
+                      className="flex items-center gap-2.5 rounded-[8px] border border-line bg-raised py-1 pr-1 pl-3"
                     >
-                      <span>
-                        <span className="block text-sm font-semibold text-neutral-900 dark:text-white">
-                          {i.name}
-                        </span>
-                        <span className="block text-xs text-neutral-500 dark:text-neutral-400">
-                          {i.description}
-                        </span>
+                      <span className="text-fg-muted [&_svg]:size-4">
+                        {isPicture(u.file) ? <ImageIcon /> : <FileText />}
                       </span>
-                      <span className="flex shrink-0 gap-1">
-                        <button
-                          type="button"
-                          title={`Edit ${i.name}`}
-                          className="rounded p-1.5 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-900"
-                          onClick={() => startEdit(i)}
-                        >
-                          <Pencil className="h-4 w-4" />
-                        </button>
-                        <button
-                          type="button"
-                          title={`Delete ${i.name}`}
-                          className="rounded p-1.5 text-neutral-500 hover:bg-red-50 hover:text-red-600 disabled:opacity-40 dark:hover:bg-red-950/40"
-                          disabled={instructions.length <= 1}
-                          onClick={() => remove(i.id)}
-                        >
-                          <Trash2 className="h-4 w-4" />
-                        </button>
+                      <span className="min-w-0 flex-1 truncate text-[13px]" title={u.file.name}>
+                        {u.file.name}
                       </span>
+                      <IconButton
+                        label={`Remove ${u.file.name}`}
+                        disabled={run.busy}
+                        onClick={() => setUploads(uploads.filter((x) => x.id !== u.id))}
+                      >
+                        <X />
+                      </IconButton>
                     </li>
                   ))}
                 </ul>
-                <button
-                  type="button"
-                  className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-neutral-300 py-3 text-sm font-medium text-neutral-700 hover:bg-neutral-50 dark:border-neutral-700 dark:text-neutral-300 dark:hover:bg-neutral-900"
-                  onClick={() => startEdit("new")}
-                >
-                  <Plus className="h-4 w-4" /> New style
-                </button>
+              )
+            )}
+            <FileDrop
+              multiple
+              compact={d.from === "text" || uploads.length > 0}
+              icon={<FileText />}
+              label={uploads.length ? "Add more files" : "Add files"}
+              hint="Text, Markdown, HTML, ini, po, JSON, XML, CSV, pictures or PDF"
+              accept={ACCEPT}
+              disabled={run.busy}
+              onFiles={(list) => {
+                setUploads((old) => [
+                  ...old,
+                  ...list.map((file) => ({ id: ++count.current, file })),
+                ]);
+                set({ from: "files" });
+              }}
+            />
+            <Field label="Into" hint="Choose a language or write any other.">
+              <TextInput
+                list="languages"
+                value={d.target}
+                onFocus={(e) => e.target.select()}
+                onChange={(e) => set({ target: e.target.value })}
+              />
+            </Field>
+            <datalist id="languages">
+              {[...new Set([...d.recent, ...LANGUAGES])].map((l) => (
+                <option key={l} value={l} />
+              ))}
+            </datalist>
+            {d.recent.filter((l) => l !== d.target).length > 0 && (
+              <div className="-mt-2 flex flex-wrap gap-1.5">
+                {d.recent
+                  .filter((l) => l !== d.target)
+                  .slice(0, 4)
+                  .map((l) => (
+                    <Button key={l} size="sm" onClick={() => set({ target: l })}>
+                      {l}
+                    </Button>
+                  ))}
+              </div>
+            )}
+            <Field
+              label="Style"
+              aside={
+                <Button size="sm" kind="ghost" onClick={() => setDialog("styles")}>
+                  <Settings2 /> Styles
+                </Button>
+              }
+            >
+              <Select
+                value={style.id}
+                onChange={(e) => set({ style: e.target.value })}
+                options={styles.map((s) => ({ value: s.id, label: s.name }))}
+              />
+            </Field>
+            {hasPo && (
+              <Toggle
+                label="Only what is missing"
+                hint="Texts in the .po file that have a translation keep it."
+                checked={d.onlyMissing}
+                onChange={(onlyMissing) => set({ onlyMissing })}
+              />
+            )}
+            <Options
+              summary={[
+                glossary.length
+                  ? `${glossary.length} ${glossary.length === 1 ? "word" : "words"}`
+                  : "",
+                d.extra.trim() ? "instructions" : "",
+                d.notes ? "notes" : "",
+              ]
+                .filter(Boolean)
+                .join(", ")}
+            >
+              <Button className="self-start" onClick={() => setDialog("glossary")}>
+                <BookA /> Glossary{glossary.length ? ` (${glossary.length})` : ""}
+              </Button>
+              <Field label="Instructions for this text">
+                <TextArea
+                  rows={2}
+                  placeholder="e.g. it is for children; keep the headings short"
+                  value={d.extra}
+                  onChange={(e) => set({ extra: e.target.value })}
+                />
+              </Field>
+              {d.from === "text" && (
+                <Field label="Treat the text as">
+                  <Select
+                    value={d.treatAs}
+                    onChange={(e) => set({ treatAs: e.target.value as "auto" | Kind })}
+                    options={[
+                      { value: "auto", label: "Detect automatically" },
+                      ...(Object.keys(KINDS) as Kind[])
+                        .filter((k) => k !== "scan")
+                        .map((k) => ({ value: k, label: KINDS[k].label })),
+                    ]}
+                  />
+                </Field>
+              )}
+              <Toggle
+                label="Notes from the translator"
+                hint="On mistakes and unclear places in the source, and on choices worth knowing."
+                checked={d.notes}
+                onChange={(notes) => set({ notes })}
+              />
+              {d.notes && (
+                <Field label="Notes in">
+                  <TextInput
+                    list="languages"
+                    value={d.notesIn}
+                    onChange={(e) => set({ notesIn: e.target.value })}
+                  />
+                </Field>
+              )}
+              {(d.notes || result?.notes) && (
+                <Toggle
+                  label="Include the notes when copying"
+                  hint="After the translation; in code as comments. JSON, CSV and saved files stay without."
+                  checked={d.copyNotes}
+                  onChange={(copyNotes) => set({ copyNotes })}
+                />
+              )}
+            </Options>
+          </>
+        }
+        resultTabs={
+          doc && <Segmented label="View" value={shownView} onChange={setView} options={views} />
+        }
+        resultActions={
+          doc && (
+            <>
+              <SaveMenu onError={setProblem} options={saveOptions} disabled={run.busy} />
+              <CopyButton
+                text={() => (shownView === "notes" ? (result?.notes ?? "") : copied)}
+                disabled={run.busy}
+              />
+            </>
+          )
+        }
+        fill={Boolean(doc)}
+      >
+        {!doc || !result ? (
+          <EmptyState icon={<Languages />} title="Translate texts and whole files">
+            Long texts are translated passage by passage, so nothing is cut off. In web pages and
+            language files only the words change; tags, keys and placeholders stay.
+          </EmptyState>
+        ) : (
+          <div className="flex min-h-0 flex-1 flex-col">
+            {(result.docs.length > 1 ||
+              problem ||
+              (!run.busy && ((open.length > 0 && !single) || toCheck > 0))) && (
+              <div className="flex shrink-0 flex-col gap-2.5 border-b border-line px-4 py-2.5">
+                {result.docs.length > 1 && (
+                  <div className="overflow-x-auto">
+                    <Segmented
+                      label="Files"
+                      value={String(at)}
+                      onChange={(v) => setTab(Number(v))}
+                      options={result.docs.map((x, i) => ({ value: String(i), label: x.name }))}
+                    />
+                  </div>
+                )}
+                {problem && (
+                  <Notice kind="error" onClose={() => setProblem(null)}>
+                    {problem}
+                  </Notice>
+                )}
+                {!run.busy && open.length > 0 && !single && (
+                  <Notice
+                    kind="warning"
+                    title={`${open.length} of ${doc.units.length} passages aren't translated`}
+                    actions={
+                      <Button size="sm" onClick={() => again(open)}>
+                        <RefreshCw /> Translate the rest
+                      </Button>
+                    }
+                  >
+                    They are in the file as they were.
+                  </Notice>
+                )}
+                {!run.busy && toCheck > 0 && (
+                  <Notice
+                    kind="warning"
+                    title={`${toCheck} ${toCheck === 1 ? "passage needs" : "passages need"} a look`}
+                    actions={
+                      shownView !== "passages" &&
+                      !single && (
+                        <Button size="sm" onClick={() => setView("passages")}>
+                          Show side by side
+                        </Button>
+                      )
+                    }
+                  >
+                    A placeholder, a link or a word that should stay has changed.
+                  </Notice>
+                )}
+              </div>
+            )}
+            {shownView === "page" ? (
+              <iframe
+                title="The translated page"
+                // Nothing in the page runs, and it can't reach the app.
+                sandbox=""
+                srcDoc={withoutLinks(text)}
+                className="min-h-0 w-full flex-1 border-0"
+                style={{ background: "#ffffff" }}
+              />
+            ) : shownView === "result" && !isProse ? (
+              <CodeView name={`x.${KINDS[doc.kind].ext}`} value={text} />
+            ) : (
+              <div className="min-h-0 flex-1 overflow-y-auto p-4">
+                {shownView === "passages" ? (
+                  <Passages
+                    key={`${saved}-${at}`}
+                    doc={doc}
+                    busy={run.busy}
+                    onAgain={again}
+                    onEdit={(i, t) => {
+                      putUnit(at, i, t);
+                      draw();
+                      keep();
+                    }}
+                  />
+                ) : shownView === "notes" ? (
+                  <Markdown text={result.notes} />
+                ) : showsMarkdown ? (
+                  <Markdown text={text} />
+                ) : (
+                  <p className="text-[14px] leading-[1.7] break-words whitespace-pre-wrap select-text">
+                    {text}
+                  </p>
+                )}
               </div>
             )}
           </div>
-        </div>
-      )}
+        )}
+      </ToolShell>
+      <StylesDialog
+        open={dialog === "styles"}
+        styles={styles}
+        onClose={() => setDialog(null)}
+        onChange={keepStyles}
+        onChoose={(id) => set({ style: id })}
+      />
+      <GlossaryDialog
+        open={dialog === "glossary"}
+        terms={glossary}
+        onClose={() => setDialog(null)}
+        onChange={keepGlossary}
+      />
+    </>
+  );
+}
+
+function Markdown({ text }: { text: string }) {
+  return (
+    <div className="space-y-3 text-[14px] leading-[1.7] break-words select-text [&_blockquote]:border-l-2 [&_blockquote]:border-line-strong [&_blockquote]:pl-3 [&_code]:font-[family-name:var(--ox-font-mono)] [&_code]:text-[13px] [&_h1]:text-[20px] [&_h1]:font-medium [&_h2]:text-[17px] [&_h2]:font-medium [&_h3]:font-medium [&_hr]:border-line [&_ol]:list-decimal [&_ol]:pl-5 [&_pre]:overflow-x-auto [&_td]:border [&_td]:border-line [&_td]:px-2 [&_td]:py-1 [&_th]:border [&_th]:border-line [&_th]:px-2 [&_th]:py-1 [&_ul]:list-disc [&_ul]:pl-5">
+      <ReactMarkdown
+        remarkPlugins={[remarkGfm]}
+        // A link would open in place of the app.
+        components={{ a: ({ children, href }) => <u title={href}>{children}</u> }}
+      >
+        {withBreaks(text)}
+      </ReactMarkdown>
     </div>
   );
 }

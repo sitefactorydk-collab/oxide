@@ -254,7 +254,7 @@ export async function toPng(svg: string, side: number, color?: string): Promise<
 }
 
 const SMALL = new Set(
-  "a an the of for with and in on icon logo svg simple minimal clean en et af til med og på i der som ikon enkel enkelt".split(
+  "a an the of for with and in on at by to near beside next under over icon logo svg simple minimal clean small little big en et af til med og på i der som ved under over ikon enkel enkelt lille stor".split(
     " ",
   ),
 );
@@ -272,5 +272,5 @@ export function fileNameOf(description: string): string {
     .split(" ")
     .filter(Boolean);
   const main = words.filter((w) => !SMALL.has(w));
-  return (main.length ? main : words).slice(0, 4).join("-").slice(0, 40) || "drawing";
+  return (main.length ? main : words).slice(0, 3).join("-").slice(0, 40) || "drawing";
 }

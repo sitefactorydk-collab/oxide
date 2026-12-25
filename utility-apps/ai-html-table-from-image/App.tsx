@@ -60,7 +60,8 @@ const SYSTEM = `You read tables in pictures and write them as HTML.
 - Copy every text, number, unit and sign exactly as it is written. Don't translate, round, correct or leave out anything. A cell you can't read: write [?].
 - An empty cell is an empty <td></td>. Every row covers all the columns.
 - Merged cells: colspan and rowspan. Headings, of columns and of rows: <th>. Everything else: <td>.
-- A line break in a cell: <br>. A title above a table: <caption>.
+- A line break in a cell: <br>.
+- Look right above each table: a title there belongs to it, as <caption>, the first thing in the <table>.
 - The only style allowed is style="text-align: right" (or center) where the picture shows it.`;
 
 interface Source {

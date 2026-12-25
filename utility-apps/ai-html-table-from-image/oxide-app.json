@@ -4,7 +4,7 @@
   "description": "Reads the tables in screenshots, photos and PDFs. Correct the cells beside the picture, then copy them for Excel or save HTML, CSV, Markdown or JSON.",
   "icon": "table",
   "category": "Code",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "entry": "App.tsx",
   "capabilities": ["text"],
   "author": "Oxide (ported from AI-Toolkit)"

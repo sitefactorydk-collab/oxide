@@ -555,7 +555,7 @@ async fn site(pages: HashMap<&'static str, (&'static str, String)>) -> String {
                 let req = String::from_utf8_lossy(&buf[..n]).to_string();
                 let path = req.split_whitespace().nth(1).unwrap_or("/").to_owned();
                 let (status, ctype, body) = match pages.get(path.as_str()) {
-                    Some((ct, b)) => ("200 OK", *ct, b.clone()),
+                    Some((ct, b)) => ("200 OK", *ct, b.replace("BASE", &format!("http://{addr}"))),
                     None => ("404 Not Found", "text/plain", "nope".to_owned()),
                 };
                 let resp = format!(
@@ -688,6 +688,62 @@ async fn web_fetch_gives_markdown_or_html_and_crawl_respects_robots() {
         .await
         .expect("crawls");
     assert_eq!(one["pages"].as_array().map(Vec::len), Some(1));
+}
+
+#[tokio::test]
+async fn a_crawl_follows_patterns_and_uses_the_sitemap() {
+    let mut pages = HashMap::new();
+    pages.insert(
+        "/",
+        page(
+            "Home",
+            "<a href=\"/blog/1\">1</a> <a href=\"/shop/1\">s</a> <a href=\"/blog/draft/2\">d</a>",
+        ),
+    );
+    pages.insert(
+        "/blog/1",
+        (
+            "text/html",
+            "<html lang=\"da\"><head><title>Et</title><META NAME=\"Description\" content=\"Om  nr.\n1\"></head><body><p>Hej</p></body></html>"
+                .to_owned(),
+        ),
+    );
+    pages.insert("/blog/hidden", page("Hidden", "<p>Only in the sitemap</p>"));
+    pages.insert("/shop/1", page("Shop", "<p>Buy</p>"));
+    pages.insert(
+        "/sitemap.xml",
+        (
+            "text/xml",
+            "<urlset><url><loc>BASE/blog/hidden</loc></url><url><loc>BASE/blog/1</loc></url><url><loc>https://elsewhere.example/blog/x</loc></url></urlset>"
+                .to_owned(),
+        ),
+    );
+    let base = site(pages).await;
+    let f = fixture(vec![]).await;
+    allow(&f, META, &[AppCapability::WebFetch]).await;
+    let crawl = |params: Value| f.runtime.call(META, "w", "web.crawl", params, quiet());
+    let urls = |r: &Value| -> Vec<String> {
+        r["pages"]
+            .as_array()
+            .expect("pages")
+            .iter()
+            .map(|p| p["url"].as_str().unwrap_or("").replace(&base, ""))
+            .collect()
+    };
+    let r = crawl(json!({
+        "url": format!("{base}/"), "include": ["/blog/", " "], "exclude": ["/blog/draft/*"],
+    }))
+    .await
+    .expect("crawls");
+    assert_eq!(urls(&r), vec!["/blog/1", "/blog/hidden"]);
+    assert_eq!(r["pages"][0]["lang"], "da");
+    assert_eq!(r["pages"][0]["description"], "Om nr. 1");
+    assert_eq!(r["left"], 0);
+    let r = crawl(json!({ "url": format!("{base}/"), "maxPages": 2 }))
+        .await
+        .expect("crawls");
+    assert_eq!(urls(&r), vec!["/", "/blog/1"]);
+    assert_eq!(r["left"], 2);
 }
 
 #[tokio::test]

@@ -45,10 +45,10 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 
 | App | Category | What it does |
 |---|---|---|
-| Multi Purpose AI Translator | Content | Translates text, HTML, images and PDFs into 15 languages in a style you choose, with optional translator comments; saves as Rich Text |
+| Translator | Content | Texts and whole files (HTML, `.ini`, `.po`, JSON, XML, CSV, pictures, PDF) into any language, passage by passage; tags, keys and placeholders stay. Side by side, glossary, your own styles |
 | Readability & Tone | Content | Measures how easy a page, text or Word file is to read (LIX, and Flesch for English), finds its tone and audience, and marks passages to improve, each with a rewrite to apply |
 | Meta Tags | SEO | Titles and descriptions for a page, from its address or its HTML: shows the tags it has now, three suggestions as Google would show them, and the finished tags (Open Graph and X too) to copy |
-| llms.txt Generator | SEO | Crawls your site, lets AI pick the pages worth reading, and bundles `llms.txt` and `llms-full.txt` |
+| llms.txt | SEO | Reads your site, lets AI describe and sort its pages, lets you change everything, and writes `llms.txt` and `llms-full.txt` |
 | AI Plugin Creator | Code | Generates installable WordPress plugins, Joomla plugins and modules, and Drupal modules, or modifies one you upload as a ZIP |
 | SP Page Builder Addon Creator | Code | Makes and edits SP Page Builder 6 addons as installable Joomla 5/6 plugins from a description and screenshots, in a folder you choose: a browser of your addons (edit, clone, delete, import a ZIP), a file tree, a code editor, and **Download installable zip**. Changes are planned first and then made file by file with edit blocks; **Settings → Thinking** turns the model's thinking on or off for the plan and for each file |
 | Elementor Widget Creator | Code | The same for Elementor widgets as installable WordPress plugins (classic widgets for Elementor 3 and 4) |

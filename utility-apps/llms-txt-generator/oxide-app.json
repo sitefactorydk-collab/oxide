@@ -1,10 +1,10 @@
 {
   "id": "llms-txt-generator",
-  "name": "llms.txt Generator",
-  "description": "Crawls your website (following robots.txt), lets AI pick the pages worth reading, and bundles llms.txt and llms-full.txt for its root folder.",
+  "name": "llms.txt",
+  "description": "Reads your website, sorts its pages by topic with a line about each, lets you decide what goes in, and writes llms.txt and llms-full.txt for its root folder.",
   "icon": "globe",
   "category": "SEO",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entry": "App.tsx",
   "capabilities": ["text", "webFetch"],
   "author": "Oxide (ported from AI-Toolkit)"

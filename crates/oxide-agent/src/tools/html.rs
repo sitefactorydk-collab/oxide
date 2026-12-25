@@ -61,6 +61,33 @@ const NOISE: &[&str] = &[
     "skip-link",
 ];
 
+/// What a page says about itself.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct About {
+    /// `<html lang>`, as written (`da`, `en-GB`).
+    pub lang: Option<String>,
+    /// `<meta name="description">`, else Open Graph's.
+    pub description: Option<String>,
+}
+
+/// Reads a page's language and description.
+pub fn about(html: &str) -> About {
+    let root = parse(html);
+    let clean = |s: Option<&str>| s.map(collapse).filter(|s| !s.is_empty());
+    let mut metas = Vec::new();
+    collect(&root, "meta", &mut metas);
+    let meta = |attr: &str, name: &str| {
+        metas
+            .iter()
+            .find(|m| m.attr(attr).is_some_and(|n| n.eq_ignore_ascii_case(name)))
+            .and_then(|m| clean(m.attr("content")))
+    };
+    About {
+        lang: find_first(&root, "html").and_then(|e| clean(e.attr("lang"))),
+        description: meta("name", "description").or_else(|| meta("property", "og:description")),
+    }
+}
+
 /// Converts `html` (fetched from `base`) to Markdown.
 pub fn html_to_markdown(html: &str, base: Option<&Url>) -> Readable {
     let root = parse(html);

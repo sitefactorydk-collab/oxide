@@ -9,9 +9,7 @@ import * as RemarkGfm from "remark-gfm";
 import { describe, expect, it, vi } from "vitest";
 import type { Transform } from "@/frame/run";
 import { appComponent, loadApp } from "@/appframe/loader";
-import translatorApp from "../../../utility-apps/multi-purpose-ai-translator/App.tsx?raw";
 import pluginApp from "../../../utility-apps/ai-plugin-creator/App.tsx?raw";
-import llmsApp from "../../../utility-apps/llms-txt-generator/App.tsx?raw";
 
 const transform = ((Babel as { transform?: Transform }).transform ??
   (Babel as unknown as { default: { transform: Transform } }).default.transform) as Transform;
@@ -62,76 +60,6 @@ function mount(source: string, sdk: ReturnType<typeof fakeSdk>) {
 }
 
 describe("the built-in Utility Apps", () => {
-  it("Translator: streams a translation of pasted text in the chosen language and style", async () => {
-    const sdk = fakeSdk();
-    sdk.ai.text.mockImplementation(async (o: { onText?: (d: string, t: string) => void }) => {
-      o.onText?.("Hej", "Hej");
-      return { text: "Hej verden\nAnden linje", model: "lmstudio/fake-model" };
-    });
-    const { container } = mount(translatorApp, sdk);
-    fireEvent.change(screen.getByLabelText("Translate to"), { target: { value: "Danish" } });
-    fireEvent.change(screen.getByLabelText("Style"), { target: { value: "Casual / Colloquial" } });
-    fireEvent.change(screen.getByPlaceholderText("Paste your text or HTML here..."), {
-      target: { value: "Hello world" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Translate" }));
-    expect(await screen.findByText(/Hej verden/)).toBeInTheDocument();
-    expect(container.querySelector("br")).toBeTruthy();
-    expect(screen.getByText("lmstudio/fake-model")).toBeInTheDocument();
-    const req = sdk.ai.text.mock.calls[0]?.[0] as { prompt: string; images?: unknown };
-    expect(req.prompt).toContain("Translate the following content to Danish");
-    expect(req.prompt).toContain("casual, conversational language");
-    expect(req.prompt).toContain("Hello world");
-    expect(req.images).toBeUndefined();
-    fireEvent.click(screen.getByRole("button", { name: /Copy/ }));
-    await waitFor(() => expect(sdk.app.copy).toHaveBeenCalledWith("Hej verden\nAnden linje"));
-  });
-
-  it("Translator: saves a new style and translates a PDF with it, then saves Rich Text", async () => {
-    const sdk = fakeSdk();
-    const pdf = new File(["%PDF"], "flyer.pdf", { type: "application/pdf" });
-    sdk.files.pick.mockResolvedValue([pdf] as never);
-    sdk.ai.text.mockResolvedValue({ text: "**Overskrift**\n\n*Tekst:* Hej", model: "m" });
-    mount(translatorApp, sdk);
-    fireEvent.click(screen.getByTitle("Manage styles"));
-    fireEvent.click(screen.getByRole("button", { name: /New style/ }));
-    fireEvent.change(screen.getByPlaceholderText("e.g. Marketing copy"), {
-      target: { value: "Marketing" },
-    });
-    fireEvent.change(screen.getByPlaceholderText(/How the model should translate/), {
-      target: { value: "Make it punchy." },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save style" }));
-    await waitFor(() => expect(sdk.storage.set).toHaveBeenCalled());
-    const saved = sdk.storage.set.mock.calls[0] as unknown as [string, Array<{ name: string }>];
-    expect(saved[1].map((i) => i.name)).toContain("Marketing");
-    fireEvent.click(screen.getByRole("button", { name: "Close" }));
-    expect((screen.getByLabelText("Style") as HTMLSelectElement).value).toBe("Marketing");
-    fireEvent.click(screen.getByRole("button", { name: /Document \/ Image/ }));
-    await act(async () => {
-      fireEvent.click(screen.getByText(/Drag & drop a file here/));
-    });
-    expect(await screen.findByText("flyer.pdf")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Translate" }));
-    expect(await screen.findByText("Overskrift")).toBeInTheDocument();
-    const req = sdk.ai.text.mock.calls[0]?.[0] as {
-      prompt: string;
-      documents: Array<{ mediaType: string; data: string; name: string }>;
-    };
-    expect(req.prompt).toContain("Make it punchy.");
-    expect(req.prompt).toContain("OUTPUT FORMAT");
-    expect(req.documents[0]).toEqual({
-      mediaType: "application/pdf",
-      data: "QkFTRTY0",
-      name: "flyer.pdf",
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Save as Rich Text file/ }));
-    const [name, rtf] = sdk.files.save.mock.calls[0] as unknown as [string, string];
-    expect(name).toMatch(/^English-translation-\d{4}-\d{2}-\d{2}\.rtf$/);
-    expect(rtf).toContain("\\rtf1");
-    expect(rtf).toContain("\\b Overskrift\\b0");
-  });
-
   it("Plugin Creator: generates a WordPress plugin, shows its files and saves a ZIP", async () => {
     const sdk = fakeSdk();
     sdk.ai.json.mockResolvedValue({
@@ -237,70 +165,5 @@ describe("the built-in Utility Apps", () => {
     fireEvent.click(screen.getByText("Drag & drop a ZIP file here"));
     await screen.findByText("other.zip");
     expect(await savedLogo()).toEqual([1]);
-  });
-
-  it("llms.txt Generator: crawls, lets the model triage and bundles both files", async () => {
-    const sdk = fakeSdk();
-    sdk.web.crawl.mockResolvedValue({
-      pages: [
-        { url: "https://ex.com/", title: "Home", content: "# Welcome", depth: 0 },
-        { url: "https://ex.com/docs", title: "Docs", content: "Docs body", depth: 1 },
-        { url: "https://ex.com/login", title: "Login", content: "Sign in", depth: 1 },
-        { url: "https://ex.com/logo.png", title: null, content: "x", depth: 1 },
-      ],
-      skipped: [{ url: "https://ex.com/private", reason: "robots.txt disallows it" }],
-      robots: true,
-    });
-    sdk.ai.json.mockResolvedValue({
-      highValue: [
-        {
-          language: "en",
-          pages: [
-            { url: "https://ex.com/", title: "x" },
-            { url: "https://ex.com/docs", title: "Docs" },
-            { url: "https://ex.com/made-up", title: "?" },
-          ],
-        },
-      ],
-      lowValue: [],
-    });
-    mount(llmsApp, sdk);
-    const urls = screen.getByLabelText("Website URLs (one per line)");
-    fireEvent.change(urls, { target: { value: "not a url" } });
-    fireEvent.click(screen.getByRole("button", { name: "Generate Files" }));
-    expect(await screen.findByText(/isn't a valid URL/)).toBeInTheDocument();
-    expect(sdk.web.crawl).not.toHaveBeenCalled();
-    fireEvent.change(urls, { target: { value: "https://ex.com" } });
-    fireEvent.click(screen.getByLabelText(/Markdown Ready/));
-    fireEvent.click(screen.getByRole("button", { name: "Generate Files" }));
-    expect(await screen.findByText("Analysis Complete!")).toBeInTheDocument();
-    expect(sdk.web.crawl).toHaveBeenCalledWith(
-      "https://ex.com/",
-      expect.objectContaining({ maxPages: 50, maxDepth: 5 }),
-    );
-    const req = sdk.ai.json.mock.calls[0]?.[0] as { prompt: string };
-    expect(req.prompt).toContain('"url":"https://ex.com/docs"');
-    expect(req.prompt).not.toContain("logo.png");
-    const entries =
-      (
-        sdk.files.zip.mock.calls as unknown as Array<[Array<{ name: string; data: string }>]>
-      )[0]?.[0] ?? [];
-    expect(entries.map((e) => e.name)).toEqual(["llms.txt", "llms-full.txt"]);
-    const llms = entries[0]?.data ?? "";
-    expect(llms).toContain("# ex.com\n\n## Guidance");
-    expect(llms).toContain(
-      "## High Value Pages (en)\n- [Home](https://ex.com/)\n- [Docs](https://ex.com/docs)",
-    );
-    expect(llms).toContain("## Low Value Pages\n- [Login](https://ex.com/login)");
-    expect(llms).not.toContain("made-up");
-    const full = entries[1]?.data ?? "";
-    expect(full).toContain("# Docs\n\nSource: https://ex.com/docs\n\nDocs body");
-    expect(full).not.toContain("Sign in");
-    expect(screen.getByLabelText("llms.txt").textContent).toContain("# ex.com");
-    expect(screen.getByText(/1 skipped/)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: /Download .zip Bundle/ }));
-    expect(sdk.files.save).toHaveBeenCalledWith("llms-pack.zip", expect.any(Blob), {
-      mediaType: "application/zip",
-    });
   });
 });
