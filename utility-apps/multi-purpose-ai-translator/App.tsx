@@ -49,6 +49,7 @@ import {
   type Kind,
 } from "./doc";
 import { glossaryFor, translate, type Rules, type Term } from "./engine";
+import { foreignCharacters } from "./scripts";
 import { codeOf, LANGUAGES } from "./languages";
 import { Passages } from "./Passages";
 import { toRtf, withBreaks } from "./rtf";
@@ -231,7 +232,8 @@ export default function App() {
     file: File | null,
     source: string,
     from = "",
-  ) => {
+    wrong = "",
+  ): Promise<void> => {
     c.step(file ? `Reading ${file.name}` : "Writing");
     const a = await ai.text({
       system: [
@@ -249,6 +251,7 @@ export default function App() {
             ? glossaryFor(r.glossary.map((t) => t.word).join(" "), r.glossary)
             : ""),
         file ? `Translate this file into ${r.target}.` : `The text:\n\n${source}`,
+        wrong && `Last time the answer had ${wrong}. Write it in ${r.target} alone.`,
         from &&
           `You have written the first part already. It ends like this:\n\n${from.slice(-600)}\n\nGo on from exactly there, without repeating anything.`,
       ]
@@ -262,7 +265,14 @@ export default function App() {
       },
     });
     putUnit(doc, 0, a.truncated ? from + a.text : (from + a.text).trim());
-    if (a.truncated) c.cutOff();
+    if (a.truncated) return c.cutOff();
+    // What a picture says isn't known here, so only a text can be checked.
+    const strange =
+      !file &&
+      foreignCharacters(from + a.text, r.target, [source, r.extra, ...r.glossary.map((t) => t.to)]);
+    if (!strange) return;
+    if (!wrong) return oneGo(c, doc, r, file, source, from, strange);
+    putUnit(doc, 0, (from + a.text).trim(), strange);
   };
 
   /** Remarks on the source, apart from the translation. */
@@ -748,7 +758,9 @@ export default function App() {
                       )
                     }
                   >
-                    A placeholder, a link or a word that should stay has changed.
+                    {single
+                      ? `It has ${doc.units[0]?.problem}.`
+                      : "A placeholder, a link or a word that should stay has changed, or there are characters from another language in it."}
                   </Notice>
                 )}
               </div>

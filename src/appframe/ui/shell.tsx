@@ -13,6 +13,7 @@ import { cn } from "@/lib/cn";
 import { app, storage } from "../sdk";
 import { Button, Notice } from "./parts";
 import { useModel, type Run } from "./run";
+import { useWidth } from "./width";
 
 /** From this width (of the app itself) the two sides are beside each other. */
 const SIDE_BY_SIDE = 720;
@@ -21,22 +22,43 @@ const MIN_RIGHT = 340;
 const DEFAULT_LEFT = 360;
 const LEFT_KEY = "ui:left";
 
-/** An element's width as it changes. */
-function useWidth() {
-  const ref = useRef<HTMLDivElement>(null);
-  const [width, setWidth] = useState(() => window.innerWidth);
-  useEffect(() => {
-    const el = ref.current;
-    if (!el || typeof ResizeObserver === "undefined") return;
-    const o = new ResizeObserver(([e]) => e && setWidth(e.contentRect.width));
-    o.observe(el);
-    return () => o.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
-
 function clock(s: number): string {
   return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${s % 60} s`;
+}
+
+/** The model's name without its provider. */
+export function ModelName({ model }: { model: ReturnType<typeof useModel> }) {
+  return (
+    <span className="min-w-0 truncate" title={model.textModel ?? undefined}>
+      {model.textModel
+        ? model.textModel.replace(/^[^/]+\//, "")
+        : model.loading
+          ? "Looking up the model…"
+          : "No chat model available"}
+    </span>
+  );
+}
+
+/** What is happening now, how long it has taken, and Stop. */
+export function RunProgress({ run }: { run: Run }) {
+  return (
+    <div className="flex items-center gap-2.5" role="status">
+      <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-accent" />
+      {/* Two lines: in a narrow column one would be cut off. */}
+      <span className="min-w-0 flex-1 text-[13px] leading-[18px]">
+        <span className="block truncate" title={run.label}>
+          {run.label}
+        </span>
+        <span className="block truncate text-[12px] text-fg-muted tabular-nums">
+          {run.detail && `${run.detail} · `}
+          {clock(run.seconds)}
+        </span>
+      </span>
+      <Button onClick={run.stop}>
+        <Square /> Stop
+      </Button>
+    </div>
+  );
 }
 
 /** How the last run ended, when that needs saying, and what to do about it. */
@@ -192,13 +214,7 @@ export function ToolShell(p: ToolShellProps) {
 
   const status = (
     <footer className="flex h-8 shrink-0 items-center gap-3 border-t border-line bg-app px-4 text-[12px] text-fg-muted">
-      <span className="min-w-0 truncate" title={model.textModel ?? undefined}>
-        {model.textModel
-          ? model.textModel.replace(/^[^/]+\//, "")
-          : model.loading
-            ? "Looking up the model…"
-            : "No chat model available"}
-      </span>
+      <ModelName model={model} />
       {p.needsVision && model.vision === true && <span>sees images</span>}
       <span className="ml-auto tabular-nums">
         {run.status !== "idle" && !run.busy && clock(run.seconds)}
@@ -251,18 +267,7 @@ export function ToolShell(p: ToolShellProps) {
             )}
           >
             {run.busy ? (
-              <div className="flex items-center gap-2.5" role="status">
-                <LoaderCircle aria-hidden className="size-4 shrink-0 animate-spin text-accent" />
-                <span className="min-w-0 flex-1 truncate text-[13px]">
-                  {run.label}
-                  <span className="text-fg-muted tabular-nums">
-                    {run.detail && ` · ${run.detail}`} · {clock(run.seconds)}
-                  </span>
-                </span>
-                <Button onClick={run.stop}>
-                  <Square /> Stop
-                </Button>
-              </div>
+              <RunProgress run={run} />
             ) : (
               <Button
                 kind="primary"

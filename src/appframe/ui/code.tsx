@@ -10,11 +10,14 @@ export function CodeView({
   name,
   value,
   onChange,
+  onSave,
 }: {
   /** The file's name: its ending says the language. */
   name: string;
   value: string;
   onChange?: (value: string) => void;
+  /** Ctrl+S. */
+  onSave?: () => void;
 }) {
   return (
     // The editor's font is Oxide's here too, whatever the app does with `font-mono`.
@@ -29,7 +32,13 @@ export function CodeView({
           </pre>
         }
       >
-        <Editor path={name} value={value} readOnly={!onChange} onChange={onChange ?? (() => {})} />
+        <Editor
+          path={name}
+          value={value}
+          readOnly={!onChange}
+          onChange={onChange ?? (() => {})}
+          onSave={onSave}
+        />
       </Suspense>
     </div>
   );

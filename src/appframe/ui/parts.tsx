@@ -287,13 +287,22 @@ const control =
   "w-full rounded-[8px] border border-line bg-raised px-3 text-[14px] text-fg placeholder:text-fg-subtle " +
   "outline-none focus:border-accent aria-invalid:border-danger disabled:opacity-60";
 
-export const TextInput = forwardRef<HTMLInputElement, InputHTMLAttributes<HTMLInputElement>>(
-  function TextInput({ className, id, ...rest }, ref) {
-    return (
-      <input ref={ref} {...useField(id)} className={cn(control, "h-9", className)} {...rest} />
-    );
-  },
-);
+export const TextInput = forwardRef<
+  HTMLInputElement,
+  InputHTMLAttributes<HTMLInputElement> & {
+    /** As high as a small button, for a bar. */
+    compact?: boolean;
+  }
+>(function TextInput({ className, id, compact, ...rest }, ref) {
+  return (
+    <input
+      ref={ref}
+      {...useField(id)}
+      className={cn(control, compact ? "h-7" : "h-9", className)}
+      {...rest}
+    />
+  );
+});
 
 export const TextArea = forwardRef<
   HTMLTextAreaElement,
@@ -322,15 +331,18 @@ export function Select({
   options,
   className,
   id,
+  compact,
   ...rest
 }: Omit<SelectHTMLAttributes<HTMLSelectElement>, "children"> & {
   options: Array<string | { value: string; label: string }>;
+  /** As high as a small button, for a bar. */
+  compact?: boolean;
 }) {
   return (
     <span className="relative flex items-center">
       <select
         {...useField(id)}
-        className={cn(control, "h-9 appearance-none pr-9", className)}
+        className={cn(control, compact ? "h-7" : "h-9", "appearance-none pr-9", className)}
         {...rest}
       >
         {options.map((o) => {

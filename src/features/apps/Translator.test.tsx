@@ -7,11 +7,13 @@ import engineSource from "../../../utility-apps/multi-purpose-ai-translator/engi
 import languagesSource from "../../../utility-apps/multi-purpose-ai-translator/languages.ts?raw";
 import passagesSource from "../../../utility-apps/multi-purpose-ai-translator/Passages.tsx?raw";
 import rtfSource from "../../../utility-apps/multi-purpose-ai-translator/rtf.ts?raw";
+import scriptsSource from "../../../utility-apps/_shared/scripts.ts?raw";
 import stylesSource from "../../../utility-apps/multi-purpose-ai-translator/styles.ts?raw";
 import {
   build,
   check,
   kindOfText,
+  readableText,
   split,
   type Doc,
   withNotes,
@@ -24,6 +26,7 @@ import {
   type Ask,
   type Rules,
 } from "../../../utility-apps/multi-purpose-ai-translator/engine";
+import { foreignCharacters } from "../../../utility-apps/_shared/scripts";
 import { readStyles } from "../../../utility-apps/multi-purpose-ai-translator/styles";
 import { fakeHost, mountApp, type Answer } from "@/test/mountApp";
 
@@ -35,6 +38,7 @@ const FILES = {
   "engine.ts": engineSource,
   "languages.ts": languagesSource,
   "rtf.ts": rtfSource,
+  "scripts.ts": scriptsSource,
   "styles.ts": stylesSource,
 };
 
@@ -222,6 +226,41 @@ const passagesIn = (prompt: string) =>
     text: m[2] as string,
   }));
 
+describe("Translator: characters that don't belong", () => {
+  it("are found when neither the source nor the language has them", () => {
+    const text = "Faciliteter包括 servicebygninger";
+    expect(foreignCharacters(text, "Danish", ["Facilities include"])).toMatch(/Chinese.*包括/);
+    for (const into of ["Chinese (Simplified)", "zh-Hans", "Japanese", "kinesisk", "日本語"]) {
+      expect(foreignCharacters(text, into, ["Facilities"]), into).toBeNull();
+    }
+    // A name the source has may stay.
+    expect(foreignCharacters("Baren 包括 er åben", "Danish", ["The bar 包括 is open"])).toBeNull();
+    expect(foreignCharacters("Hej と dig", "Chinese", ["Hello"])).toMatch(/Japanese/);
+    expect(foreignCharacters("Hej 그리고 dig", "Dansk", ["Hello"])).toMatch(/Korean/);
+    expect(foreignCharacters("Bad，toilet", "Danish", ["Bath, toilet"])).toMatch(/punctuation/);
+    expect(foreignCharacters("Blåbærgrød – “æøå” Ελλάδα Привет", "Danish", [""])).toBeNull();
+  });
+});
+
+describe("Translator: side by side", () => {
+  it("keeps the words beside a line break apart, and names attributes in plain words", () => {
+    const [u] = split("x", "html", "<p>Welcome to the fjord<br>Open all <b>year</b></p>").units;
+    expect(readableText(u!.source, u!.tags)).toBe("Welcome to the fjord Open all year");
+    const cut = split("x", "html", "<p>Camping<wbr>plads er her</p>").units[0]!;
+    expect(readableText(cut.source, cut.tags)).toBe("Campingplads er her");
+    const hints = split(
+      "x",
+      "html",
+      `<meta name="description" content="Buy things"><meta property="og:title" content="Our shop"><img alt="A cat">`,
+    ).units.map((x) => x.hint);
+    expect(hints).toEqual([
+      "Description",
+      "Title when the page is shared",
+      "Description of a picture",
+    ]);
+  });
+});
+
 describe("Translator: notes in the copied text", () => {
   it("come after a text, and as comments in code", () => {
     const notes = "## Noter\n\n- **Ét** -- to -->";
@@ -297,6 +336,43 @@ describe("Translator: the engine", () => {
       n++ === 0 ? { text: "@@1@@\nALPHA ONE\n\n@@2@@\nBE", truncated: true } : good(o, on),
     );
     expect(build(d)).toBe("ALPHA ONE\n\nBETA TWO");
+  });
+
+  it("asks again for a passage with characters from another language, then marks it", async () => {
+    const prompts: string[] = [];
+    const slips: Ask = async ({ prompt }) => {
+      prompts.push(prompt);
+      return {
+        text: passagesIn(prompt)
+          .map((p) => `@@${p.n}@@\n${p.text === "Always" || prompts.length === 1 ? "包括 " : ""}ok`)
+          .join("\n"),
+        truncated: false,
+      };
+    };
+    const d = await run("Once\n\nAlways", slips);
+    expect(prompts).toHaveLength(2);
+    expect(prompts[1]).toContain("Chinese characters");
+    expect(d.units[0]).toMatchObject({ target: "ok", problem: undefined });
+    expect(d.units[1]?.problem).toContain("包括");
+    prompts.length = 0;
+    await run("Once\n\nAlways", slips, rules({ target: "Chinese (Simplified)" }));
+    expect(prompts).toHaveLength(1);
+  });
+
+  it("gives each portion the end of the one before it, and keeps that short", async () => {
+    const prompts: string[] = [];
+    const text = Array.from({ length: 150 }, (_, i) => `The grown-ups in tent ${i} are asleep.`);
+    const d = await run(text.join("\n\n"), (o, on) => (prompts.push(o.prompt), good(o, on)));
+    expect(prompts.length).toBeGreaterThan(1);
+    expect(prompts[0]).not.toContain("right before");
+    const first = passagesIn(prompts[1]!)[0]!;
+    const n = Number(/tent (\d+)/.exec(first.text)?.[1]);
+    const before = prompts[1]!.slice(0, prompts[1]!.indexOf("Translate into Danish"));
+    expect(before).toContain(`tent ${n - 1} are asleep.\n→ THE GROWN-UPS IN TENT ${n - 1}`);
+    expect(before.length).toBeLessThan(1200);
+    // Nothing is translated twice.
+    expect(prompts.flatMap((p) => passagesIn(p))).toHaveLength(150);
+    expect(build(d)).toBe(text.join("\n\n").toUpperCase());
   });
 
   it("sends only the glossary's words that are in the text, and the same text once", async () => {
@@ -383,7 +459,10 @@ describe("Translator: the app", () => {
     await waitFor(() =>
       expect(within(list).getByLabelText("Translation of passage 2")).toHaveValue("Ny tekst"),
     );
-    expect(String(host.of("text.generate")[1]?.prompt)).not.toContain("Hello there");
+    // Only that one is asked for; the one before it goes along as the text it follows.
+    const prompt = String(host.of("text.generate")[1]?.prompt);
+    expect(passagesIn(prompt).map((p) => p.text)).toEqual(["Second part."]);
+    expect(prompt).toContain("Hello there.\n→ Hej med dig.");
     expect(within(list).getByLabelText("Translation of passage 1")).toHaveValue("Hej med dig.");
   });
 
@@ -440,6 +519,21 @@ describe("Translator: the app", () => {
     fireEvent.click(screen.getByRole("button", { name: /^Cop/ }));
     await waitFor(() => expect(host.of("app.copy")).toHaveLength(2));
     expect(Object.values(host.of("app.copy")[1]!)).toContain("HELLO THERE.");
+  });
+
+  it("asks once more for a summary with characters from another language", async () => {
+    const answers = ["En 包括 historie", "En historie"];
+    const host = fakeHost({
+      "text.generate": () => ({ text: answers.shift(), model: "m", truncated: false }),
+    });
+    mountApp(FILES);
+    say("Text", "A long story.");
+    say("Into", "Danish");
+    say("Style", "summarized");
+    go();
+    await screen.findByText("En historie");
+    expect(String(host.of("text.generate")[1]?.prompt)).toContain("包括");
+    expect(host.of("text.generate")).toHaveLength(2);
   });
 
   it("goes on with a summary that was cut off", async () => {

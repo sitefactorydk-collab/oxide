@@ -1,4 +1,5 @@
 /** A site as it goes into llms.txt, the changes to it, and the files made of it. */
+import { foreignCharacters } from "./scripts";
 
 export interface Page {
   url: string;
@@ -35,6 +36,67 @@ export interface Site {
   texts: Record<string, string>;
   /** Why the AI didn't sort the pages. */
   unsorted: string | null;
+}
+
+const plainName = (s: string) =>
+  s
+    .toLocaleLowerCase()
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
+    .trim();
+const SEPARATOR = /\s*\|\s*|\s+[-–—]\s+/g;
+
+/** Whether this is the site's front page. */
+const isHome = (s: Site, p: Page) => p.url === s.start || new URL(p.url).pathname === "/";
+
+/**
+ * The pages' titles without the site's name at the end (“Pool - Fjord Camping” → “Pool”). The
+ * name is the site's title, what the front page is called, or the part of its title that other
+ * pages end with too. The front page keeps its title.
+ */
+export function withoutSiteName(s: Site): Site {
+  const all = [...s.sections.flatMap((x) => x.pages), ...s.optional, ...s.out];
+  const home = all.find((p) => isHome(s, p))?.title ?? "";
+  const names = new Set([s.title, home, s.host].map(plainName).filter(Boolean));
+  /** What stands after each separator, with the place of the separator. */
+  const ends = (title: string) =>
+    [...title.matchAll(SEPARATOR)].map((m) => ({
+      at: m.index,
+      end: plainName(title.slice(m.index + m[0].length)),
+    }));
+  for (const part of home.split(SEPARATOR).map(plainName).filter(Boolean)) {
+    const same = all.filter((p) => !isHome(s, p) && ends(p.title).some((e) => e.end === part));
+    if (same.length >= 2) names.add(part);
+  }
+  const short = (p: Page): Page => {
+    if (isHome(s, p)) return p;
+    const cut = ends(p.title).find((e) => names.has(e.end));
+    const title = cut && p.title.slice(0, cut.at).trim();
+    return title ? { ...p, title } : p;
+  };
+  return {
+    ...s,
+    sections: s.sections.map((x) => ({ ...x, pages: x.pages.map(short) })),
+    optional: s.optional.map(short),
+    out: s.out.map(short),
+  };
+}
+
+/**
+ * Characters in a page's description that neither the page nor its language has. Null when the
+ * page's text isn't here to compare with.
+ */
+export function strangeInPage(s: Site, p: Page): string | null {
+  const text = s.texts[p.url];
+  return text === undefined ? null : foreignCharacters(p.description, p.lang, [p.title, text]);
+}
+
+/** The same for what is said about the whole site: its title, summary and section names. */
+export function strangeInSite(s: Site, words: string): string | null {
+  const texts = Object.values(s.texts);
+  if (texts.length === 0) return null;
+  const all = [...s.sections.flatMap((x) => x.pages), ...s.optional, ...s.out];
+  const lang = all.map((p) => p.lang).find((l) => /^(?:zh|ja|ko)\b/i.test(l)) ?? "";
+  return foreignCharacters(words, lang, [...all.map((p) => p.title), ...texts]);
 }
 
 /** Where a page is: a section's number, `optional` or `out`. */

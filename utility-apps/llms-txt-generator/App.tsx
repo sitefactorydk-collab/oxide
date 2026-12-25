@@ -23,7 +23,16 @@ import {
   type RunContext,
 } from "oxide/ui";
 import { Review } from "./Review";
-import { llmsFull, llmsTxt, patternsIn, sitesIn, sizeOf, type Page, type Site } from "./site";
+import {
+  llmsFull,
+  llmsTxt,
+  patternsIn,
+  sitesIn,
+  sizeOf,
+  withoutSiteName,
+  type Page,
+  type Site,
+} from "./site";
 import { sortSite } from "./sort";
 
 interface Result {
@@ -115,7 +124,7 @@ export default function App() {
       signal: c.signal,
       onPage: (p) => {
         setSeen((old) => [...old, p]);
-        c.note(`${p.read} read, ${p.waiting} waiting`);
+        c.note(`${p.read} read, ${p.waiting} to go`);
       },
     });
     const texts: Record<string, string> = {};
@@ -144,7 +153,7 @@ export default function App() {
       .fetch(new URL("/llms.txt", start).href, { format: "html", signal: c.signal })
       .then((p) => (/^\s*(?:<|$)/.test(p.content) ? null : p.content))
       .catch(() => null);
-    return {
+    return withoutSiteName({
       start,
       host,
       title: pages[0]?.title ?? host,
@@ -157,7 +166,7 @@ export default function App() {
       current,
       texts,
       unsorted: null,
-    };
+    });
   };
 
   const start = () => {

@@ -1,5 +1,5 @@
 import { ArrowDown, ArrowUp, FolderPlus, Trash2, Undo2 } from "lucide-react";
-import { Button, Field, IconButton, Select, TextArea, TextInput } from "oxide/ui";
+import { Badge, Button, Field, IconButton, Select, TextArea, TextInput } from "oxide/ui";
 import {
   addSection,
   changePage,
@@ -9,12 +9,23 @@ import {
   renameSection,
   shiftPage,
   shiftSection,
+  strangeInPage,
+  strangeInSite,
   type Place,
   type Site,
 } from "./site";
 
 const quiet =
   "w-full rounded-[6px] border border-transparent bg-transparent px-1.5 text-fg outline-none placeholder:text-fg-subtle hover:border-line focus:border-accent disabled:hover:border-transparent";
+
+/** Something the model wrote that needs a look; it goes when it is corrected. */
+function Mark({ wrong }: { wrong: string | null }) {
+  return wrong ? (
+    <p className="px-[7px] py-0.5">
+      <Badge tone="bad">{wrong}</Badge>
+    </p>
+  ) : null;
+}
 
 /** Everything that goes into the files, to rename, reorder, move and leave out. */
 export function Review({
@@ -66,6 +77,7 @@ export function Review({
                   className={`${quiet} field-sizing-content block resize-none py-0.5 text-[13px] leading-snug text-fg-muted`}
                 />
               )}
+              {at !== "out" && <Mark wrong={strangeInPage(site, p)} />}
               <p className="truncate px-[7px] text-[12px] text-fg-muted select-text" title={p.url}>
                 {p.url.replace(/^https?:\/\/[^/]+/, "") || "/"}
               </p>
@@ -120,14 +132,18 @@ export function Review({
   const head = "flex min-h-10 items-center gap-1 border-b border-line py-1 pr-2 pl-2";
   return (
     <div className="mx-auto flex w-full max-w-[860px] flex-col gap-4">
-      <Field label="Name of the site">
+      <Field label="Name of the site" error={strangeInSite(site, site.title)}>
         <TextInput
           value={site.title}
           disabled={locked}
           onChange={(e) => onChange({ ...site, title: e.target.value })}
         />
       </Field>
-      <Field label="Summary" hint="One or two sentences: what the site is and offers.">
+      <Field
+        label="Summary"
+        hint="One or two sentences: what the site is and offers."
+        error={strangeInSite(site, site.summary)}
+      >
         <TextArea
           rows={2}
           value={site.summary}
@@ -171,6 +187,7 @@ export function Review({
               <Trash2 />
             </IconButton>
           </div>
+          <Mark wrong={strangeInSite(site, s.name)} />
           {list(i, `Pages in ${s.name || `section ${i + 1}`}`)}
         </section>
       ))}

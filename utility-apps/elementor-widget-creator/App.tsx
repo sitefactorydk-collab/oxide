@@ -1,11 +1,14 @@
 import { LayoutTemplate } from "lucide-react";
 import {
+  phpVersions,
+  versionIn,
   Workbench,
+  type Kind,
   type Platform,
   type PluginFile,
   type PluginMeta,
   type Settings,
-} from "./Workbench";
+} from "./workbench";
 
 // Elementor widgets, each packaged as an installable WordPress plugin (`<slug>/<slug>.php`).
 // The widgets are classic widgets (`\Elementor\Widget_Base`), which Elementor 3 and Elementor 4
@@ -68,12 +71,9 @@ $settings = $this->get_settings_for_display(); build attributes with $this->add_
 - Every PHP file starts with the ABSPATH guard; all strings are translatable with the text domain S; CSS classes are prefixed with S; output is accessible and responsive.
 - Author: ${settings.author.trim() || "(use a neutral placeholder)"}${settings.authorEmail.trim() ? `, ${settings.authorEmail.trim()}` : ""}${settings.authorUrl.trim() ? `, ${settings.authorUrl.trim()}` : ""}.${settings.instructions.trim() ? `\n- The user always wants: ${settings.instructions.trim()}` : ""}`;
 
-const platform: Platform = {
-  title: "Elementor Widget Creator",
-  tagline: "Make and edit Elementor widgets as installable WordPress plugins.",
-  Icon: LayoutTemplate,
-  noun: "widget",
-  nounPlural: "widgets",
+const widget: Kind = {
+  id: "elementor",
+  label: "Elementor widget",
   installsIn: "WordPress",
   slugify: (name) =>
     name
@@ -142,6 +142,14 @@ const platform: Platform = {
     }
     return problems;
   },
+  versions: (meta, files) => [
+    ...versionIn(mainFile(files), /^[\s*#/]*Version\s*:\s*/im),
+    ...phpVersions(files, snake(meta.slug).toUpperCase(), meta.version),
+    ...versionIn(
+      files.find((f) => f.path.toLowerCase() === "readme.txt"),
+      /^Stable tag:\s*/im,
+    ),
+  ],
   slugForms: (slug) => [
     slug,
     snake(slug),
@@ -197,11 +205,18 @@ Keep everything else as it is, keep the slug, widget name and class names, and d
     "A before/after image comparison slider with a draggable handle.",
     "A team grid with photo, name, role and social icons, 1–4 columns per device.",
   ],
+};
+
+const PLATFORM: Platform = {
+  Icon: LayoutTemplate,
+  noun: "widget",
+  nounPlural: "widgets",
+  kinds: [widget],
   categoryLabel: "Widget category",
   categoryHelp: "The Elementor panel category for new widgets (default: general).",
   vendorLabel: null,
 };
 
 export default function App() {
-  return <Workbench platform={platform} />;
+  return <Workbench platform={PLATFORM} />;
 }

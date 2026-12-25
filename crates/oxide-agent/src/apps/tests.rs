@@ -172,6 +172,26 @@ async fn built_in_apps_are_listed_and_read_only() {
     assert!(f.apps.bundle("../etc").await.is_err());
 }
 
+/// What apps share is in a copy too, so it runs by itself.
+#[tokio::test]
+async fn a_clone_has_the_shared_files() {
+    let f = fixture(vec![]).await;
+    let creator = f
+        .apps
+        .clone_app("elementor-widget-creator")
+        .await
+        .expect("clone with shared files");
+    let files = f
+        .apps
+        .bundle(&creator.manifest.id)
+        .await
+        .expect("bundle")
+        .files;
+    for path in ["App.tsx", "workbench/index.ts", "workbench/Workbench.tsx"] {
+        assert!(files.iter().any(|f| f.path == path), "{path}");
+    }
+}
+
 #[tokio::test]
 async fn a_clone_is_an_editable_own_app() {
     let f = fixture(vec![]).await;

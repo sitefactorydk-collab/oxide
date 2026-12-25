@@ -1,5 +1,13 @@
 {
   "compilerOptions": {
+    // What several apps share is in _shared/; in each app it is beside App.tsx (builtin.rs).
+    "rootDirs": [
+      "./utility-apps/_shared",
+      "./utility-apps/elementor-widget-creator",
+      "./utility-apps/llms-txt-generator",
+      "./utility-apps/multi-purpose-ai-translator",
+      "./utility-apps/sp-page-builder-addon-creator"
+    ],
     "target": "ES2022",
     "lib": ["ES2022", "DOM", "DOM.Iterable"],
     "module": "ESNext",
@@ -17,7 +25,12 @@
     "noFallthroughCasesInSwitch": true,
     "noUncheckedIndexedAccess": true,
     "types": ["vite/client"],
-    "paths": { "@/*": ["./src/*"] }
+    "paths": {
+      "@/*": ["./src/*"],
+      // For tests that import an app's files.
+      "oxide": ["./src/appframe/sdk.ts"],
+      "oxide/ui": ["./src/appframe/ui/index.ts"]
+    }
   },
   "include": ["src"]
 }

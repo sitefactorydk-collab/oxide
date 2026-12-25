@@ -4,7 +4,7 @@
   "description": "Translates texts, web pages, language files (ini, po, JSON, XML), pictures and PDFs of any length, passage by passage. Tags, keys and placeholders stay as they are.",
   "icon": "languages",
   "category": "Content",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "entry": "App.tsx",
   "capabilities": ["text"],
   "author": "Oxide (ported from AI-Toolkit)"

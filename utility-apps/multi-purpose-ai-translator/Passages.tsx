@@ -52,7 +52,7 @@ export function Passages({
                 </p>
               )}
               <p className="text-[13px] leading-relaxed break-words whitespace-pre-wrap text-fg-muted select-text">
-                {readableText(u.source)}
+                {readableText(u.source, u.tags)}
               </p>
             </div>
             <div className="min-w-0">

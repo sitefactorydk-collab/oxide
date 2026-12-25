@@ -1,10 +1,10 @@
 {
   "id": "elementor-widget-creator",
-  "name": "Elementor Widget Creator",
-  "description": "Makes and edits Elementor widgets as installable WordPress plugins, from a description and screenshots: a browser of your widgets folder (edit, clone, delete, import a ZIP), a file tree and code editor, and Download installable zip.",
+  "name": "Elementor Widgets",
+  "description": "Makes and edits Elementor widgets as installable WordPress plugins, from a description and screenshots: your widgets folder, a code editor, changes with AI that you can compare and take back, checkpoints, and a ZIP to install.",
   "icon": "code",
   "category": "Code",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "entry": "App.tsx",
   "capabilities": ["text", "folder"],
   "author": "Oxide"

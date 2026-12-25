@@ -1,6 +1,7 @@
 import { ChevronDown, ChevronUp, X } from "lucide-react";
 import {
   useEffect,
+  useId,
   useMemo,
   useRef,
   useState,
@@ -11,7 +12,7 @@ import {
 import { cachedTokens, highlight, type Tokens } from "@/components/markdown/highlight";
 import { IconButton } from "@/components/ui/IconButton";
 import { cn } from "@/lib/cn";
-import { findAll, languageOf } from "./editorText";
+import { findAll, indentOf, isHeavy, languageOf } from "./editorText";
 
 /** Line height of the editor in px (the textarea and the highlighted copy must match). */
 const LINE = 20;
@@ -51,11 +52,11 @@ const layer =
 
 /**
  * A code editor: a textarea over a syntax-highlighted copy of its text, with line numbers,
- * Tab indenting, Ctrl+S to save and Ctrl+F to find.
+ * Tab indenting (Esc first: Tab then leaves the editor), Ctrl+S to save and Ctrl+F to find.
  */
 export function CodeEditor({
   path,
-  value,
+  value: given,
   onChange,
   onSave,
   readOnly = false,
@@ -67,12 +68,20 @@ export function CodeEditor({
   readOnly?: boolean;
 }) {
   const area = useRef<HTMLTextAreaElement>(null);
+  // A textarea has plain line ends whatever it is given; the coloured copy must match it.
+  const value = useMemo(() => given.replace(/\r\n?/g, "\n"), [given]);
   const findInput = useRef<HTMLInputElement>(null);
   const [scroll, setScroll] = useState({ top: 0, left: 0 });
   const [finding, setFinding] = useState(false);
   const [query, setQuery] = useState("");
   const [current, setCurrent] = useState(0);
-  const tokens = useTokens(languageOf(path), value);
+  /** After Esc, Tab moves on to the next control instead of indenting. */
+  const leaving = useRef(false);
+  const hint = useId();
+  const heavy = useMemo(() => isHeavy(value), [value]);
+  const tokens = useTokens(heavy ? "text" : languageOf(path), value);
+  const indent = useMemo(() => indentOf(path, value), [path, value]);
+  const tabSize = indent === "\t" ? 4 : indent.length;
   const textLines = useMemo(() => value.split("\n"), [value]);
   const lines = textLines.length;
   const matches = useMemo(() => (finding ? findAll(value, query) : []), [finding, value, query]);
@@ -115,32 +124,72 @@ export function CodeEditor({
       findInput.current?.select();
       return;
     }
-    if (e.key === "Escape" && finding) {
-      setFinding(false);
+    if (e.key === "Escape") {
+      if (finding) setFinding(false);
+      else leaving.current = true;
       return;
     }
-    if (e.key === "Tab" && !readOnly && !mod && !e.altKey) {
+    if (e.key !== "Tab") {
+      if (e.key !== "Shift") leaving.current = false;
+      return;
+    }
+    if (!leaving.current && !readOnly && !mod && !e.altKey) {
       e.preventDefault();
       const el = e.currentTarget;
       const { selectionStart: s, selectionEnd: end } = el;
-      if (e.shiftKey) {
-        // Outdent the current line.
-        const lineStart = el.value.lastIndexOf("\n", s - 1) + 1;
-        const n = el.value.slice(lineStart, lineStart + 2) === "  " ? 2 : 0;
-        if (n === 0) return;
-        onChange(el.value.slice(0, lineStart) + el.value.slice(lineStart + n));
-        requestAnimationFrame(() => el.setSelectionRange(Math.max(lineStart, s - n), end - n));
+      if (e.shiftKey || el.value.slice(s, end).includes("\n")) {
+        // Whole lines: the current one, or all that are selected.
+        const from = el.value.lastIndexOf("\n", s - 1) + 1;
+        const lines = el.value.slice(from, end).split("\n");
+        const moved = lines.map((line) => {
+          if (!e.shiftKey) return line ? indent + line : line;
+          if (line.startsWith("\t")) return line.slice(1);
+          return line.slice(Math.min(indent.length, /^ */.exec(line)?.[0].length ?? 0));
+        });
+        const text = moved.join("\n");
+        if (text === lines.join("\n")) return;
+        onChange(el.value.slice(0, from) + text + el.value.slice(end));
+        const first = (moved[0]?.length ?? 0) - (lines[0]?.length ?? 0);
+        const last = end + text.length - (end - from);
+        requestAnimationFrame(() => el.setSelectionRange(Math.max(from, s + first), last));
         return;
       }
-      onChange(`${el.value.slice(0, s)}  ${el.value.slice(end)}`);
-      requestAnimationFrame(() => el.setSelectionRange(s + 2, s + 2));
+      onChange(`${el.value.slice(0, s)}${indent}${el.value.slice(end)}`);
+      const at = s + indent.length;
+      requestAnimationFrame(() => el.setSelectionRange(at, at));
     }
   };
 
   const shift: CSSProperties = {
     transform: `translate(${-scroll.left}px, ${-scroll.top}px)`,
     padding: PAD,
+    tabSize,
   };
+
+  // Drawn again only when the text or its colours change, not while scrolling.
+  const numbers = useMemo(() => Array.from({ length: lines }, (_, i) => i + 1).join("\n"), [lines]);
+  const body = useMemo(
+    () =>
+      heavy
+        ? value
+        : textLines.map((text, i) => {
+            const line = tokens?.[i];
+            const colored = line && line.map((t) => t.content).join("") === text;
+            return (
+              <span key={i}>
+                {colored
+                  ? line.map((t, j) => (
+                      <span key={j} style={tokenStyle(t.color, t.fontStyle)}>
+                        {t.content}
+                      </span>
+                    ))
+                  : text}
+                {i < textLines.length - 1 ? "\n" : null}
+              </span>
+            );
+          }),
+    [heavy, value, textLines, tokens],
+  );
 
   // The match layer: transparent text with the matches marked.
   const marks = useMemo(() => {
@@ -218,30 +267,16 @@ export function CodeEditor({
           aria-hidden
           className="relative w-12 shrink-0 overflow-hidden border-r border-line text-right font-mono text-[12px] leading-[20px] text-fg-subtle select-none"
         >
-          <div style={{ transform: `translateY(${-scroll.top}px)`, padding: `${PAD}px 8px` }}>
-            {Array.from({ length: lines }, (_, i) => (
-              <div key={i}>{i + 1}</div>
-            ))}
+          <div
+            className="whitespace-pre"
+            style={{ transform: `translateY(${-scroll.top}px)`, padding: `${PAD}px 8px` }}
+          >
+            {numbers}
           </div>
         </div>
         <div className="relative min-w-0 flex-1 overflow-hidden">
           <pre aria-hidden className={cn(layer, "text-fg")} style={shift}>
-            {textLines.map((text, i) => {
-              const line = tokens?.[i];
-              const colored = line && line.map((t) => t.content).join("") === text;
-              return (
-                <span key={i}>
-                  {colored
-                    ? line.map((t, j) => (
-                        <span key={j} style={tokenStyle(t.color, t.fontStyle)}>
-                          {t.content}
-                        </span>
-                      ))
-                    : text}
-                  {i < textLines.length - 1 ? "\n" : null}
-                </span>
-              );
-            })}
+            {body}
             {"\n"}
           </pre>
           {marks && (
@@ -252,6 +287,7 @@ export function CodeEditor({
           <textarea
             ref={area}
             aria-label={path}
+            aria-describedby={readOnly ? undefined : hint}
             value={value}
             readOnly={readOnly}
             spellCheck={false}
@@ -260,12 +296,18 @@ export function CodeEditor({
             wrap="off"
             onChange={(e) => onChange(e.target.value)}
             onKeyDown={onKeyDown}
+            onBlur={() => {
+              leaving.current = false;
+            }}
             onScroll={(e) =>
               setScroll({ top: e.currentTarget.scrollTop, left: e.currentTarget.scrollLeft })
             }
             className="absolute inset-0 h-full w-full resize-none overflow-auto whitespace-pre bg-transparent font-mono text-[13px] leading-[20px] text-transparent caret-fg outline-none selection:bg-accent/25"
-            style={{ padding: PAD, tabSize: 2 }}
+            style={{ padding: PAD, tabSize }}
           />
+          <span id={hint} hidden>
+            Tab indents. Press Esc, then Tab, to leave the editor.
+          </span>
         </div>
       </div>
     </div>

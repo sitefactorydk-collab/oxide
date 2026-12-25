@@ -1,5 +1,5 @@
 /** Translating passages with the model, many in one request, each one checked. */
-import { check, type Unit } from "./doc";
+import { check, readableText, type Unit } from "./doc";
 
 export interface Term {
   word: string;
@@ -23,6 +23,8 @@ export type Ask = (
 
 const BATCH_CHARS = 3200;
 const BATCH_UNITS = 40;
+/** How much of the text before a portion goes along with it, so the words stay the same. */
+const BEFORE_CHARS = 700;
 
 const has = (text: string, word: string) =>
   text.toLocaleLowerCase().includes(word.toLocaleLowerCase());
@@ -128,13 +130,38 @@ export async function translate(
   const keepWords = rules.glossary
     .filter((t) => t.word.trim() && !t.to.trim())
     .map((t) => t.word.trim());
+  const own = [rules.extra, ...rules.glossary.map((t) => t.to)];
   const jobs = [...same.values()];
   const system = systemFor(
     rules,
     jobs.some((j) => j.unit.tags),
   );
+  /** The translations as they are now: those that were there, and those made here. */
+  const targets = units.map((u) => (u.problem ? null : u.target));
   let done = 0;
   progress(0, jobs.length);
+
+  /** The passages just before this one with their translations, or "". */
+  const before = (first: number): string => {
+    const pairs: string[] = [];
+    let room = BEFORE_CHARS;
+    for (let i = first - 1; i >= 0 && first - i <= 12; i--) {
+      const u = units[i];
+      const target = targets[i];
+      // A gap would make the end of another place look like the text before.
+      if (!u || !target) break;
+      const source = readableText(u.source, u.tags);
+      const size = source.length + target.length;
+      if (size > room && pairs.length > 0) break;
+      const end = (s: string) => (s.length > room / 2 ? `…${s.slice(-room / 2)}` : s);
+      pairs.unshift(`${end(source)}\n→ ${end(readableText(target, u.tags))}`);
+      room -= size;
+      if (room <= 0) break;
+    }
+    return pairs.length
+      ? `This comes right before and is translated already. Don't translate it again, but use the same words for the same things:\n\n${pairs.join("\n\n")}`
+      : "";
+  };
 
   const round = async (list: Job[], chars: number, final: boolean): Promise<Job[]> => {
     const again: Job[] = [];
@@ -145,7 +172,7 @@ export async function translate(
         if (!job || taken.has(n)) return;
         taken.add(n);
         const target = fitted(job.unit, text);
-        const problem = check(job.unit, target, keepWords);
+        const problem = check(job.unit, target, keepWords, rules.target, own);
         if (problem && !final) {
           job.wrong = problem;
           again.push(job);
@@ -153,7 +180,10 @@ export async function translate(
           done++;
           progress(done, jobs.length);
         }
-        job.units.forEach((i) => put(i, target, problem));
+        job.units.forEach((i) => {
+          targets[i] = problem ? null : target;
+          put(i, target, problem);
+        });
       };
       const text = batch.map((j) => j.unit.source).join("\n");
       const hints = batch.flatMap((j, i) =>
@@ -162,6 +192,7 @@ export async function translate(
       const wrong = batch.flatMap((j, i) => (j.wrong ? [`${i + 1}: ${j.wrong}`] : []));
       const prompt = [
         rules.extra.trim() && `For this text: ${rules.extra.trim()}`,
+        before(batch[0]?.units[0] ?? 0),
         glossaryFor(text, rules.glossary),
         hints.length && `Where they are used:\n${hints.join("\n")}`,
         wrong.length && `Last time something was wrong. Get it right now:\n${wrong.join("\n")}`,

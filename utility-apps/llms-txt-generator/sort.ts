@@ -1,5 +1,12 @@
 /** Letting the model describe and sort a site's pages, and reading its answers safely. */
-import type { Page, Section, Site } from "./site";
+import {
+  strangeInPage,
+  strangeInSite,
+  withoutSiteName,
+  type Page,
+  type Section,
+  type Site,
+} from "./site";
 
 export type AskJson = <T>(o: {
   system: string;
@@ -82,9 +89,14 @@ export const excerpt = (text: string): string =>
     .trim()
     .slice(0, EXCERPT);
 
+const AGAIN = (wrong: string) =>
+  `\n\nLast time your answer had ${wrong}. Write in the page's own language only.`;
+
 /**
  * Describes and sorts the pages. Every page ends up somewhere: what the model forgets goes
- * into a section of its own. `step` hears how far it is.
+ * into a section of its own. An answer with characters from a language that the site doesn't
+ * have is asked for once more; what is still wrong then is marked in the review. `step` hears
+ * how far it is.
  */
 export async function sortSite(
   site: Site,
@@ -94,47 +106,64 @@ export async function sortSite(
   const pages: Page[] = [...site.sections.flatMap((s) => s.pages), ...site.optional, ...site.out];
   const use = new Map<number, string>();
   const described = pages.map((p) => ({ ...p }));
-  for (let from = 0; from < pages.length; from += BATCH) {
-    const batch = pages.slice(from, from + BATCH);
-    step("Describing the pages", `${from} of ${pages.length}`);
+
+  /** Describes these pages (their places in the list). */
+  const describe = async (batch: number[], wrong: string) => {
     const a = await ask<{ pages?: unknown }>({
       system: DESCRIBE,
-      prompt: batch
-        .map(
-          (p, i) =>
-            `Page ${from + i + 1}: ${p.title}\nPath: ${path(p.url)}${
+      prompt:
+        batch
+          .map((i) => {
+            const p = pages[i] as Page;
+            return `Page ${i + 1}: ${p.title}\nPath: ${path(p.url)}${
               p.description ? `\nIts own description: ${p.description}` : ""
-            }\nText: ${excerpt(site.texts[p.url] ?? "") || "(none)"}`,
-        )
-        .join("\n\n"),
+            }\nText: ${excerpt(site.texts[p.url] ?? "") || "(none)"}`;
+          })
+          .join("\n\n") + (wrong && AGAIN(wrong)),
       schema: DESCRIBE_SCHEMA,
     });
     for (const x of Array.isArray(a.pages) ? (a.pages as Array<Record<string, unknown>>) : []) {
       const n = Number(x?.n) - 1;
       const page = described[n];
-      if (!page || n < from || n >= from + BATCH) continue;
+      if (!page || !batch.includes(n)) continue;
       page.description = str(x.description) || page.description;
       use.set(n, str(x.use));
     }
+  };
+  const strange = (i: number) => strangeInPage(site, described[i] as Page);
+  for (let from = 0; from < pages.length; from += BATCH) {
+    const batch = pages.slice(from, from + BATCH).map((_, i) => from + i);
+    step("Describing the pages", `${from} of ${pages.length}`);
+    await describe(batch, "");
+    const again = batch.filter((i) => strange(i));
+    if (again.length) await describe(again, strange(again[0] as number) ?? "");
   }
   const main = described.flatMap((_, i) =>
     ["optional", "out"].includes(use.get(i) ?? "") ? [] : [i],
   );
   const by = (what: string) => described.filter((_, i) => use.get(i) === what);
   step("Sorting them by topic", null);
-  const a = await ask<{ title?: unknown; summary?: unknown; sections?: unknown }>({
-    system: SORT,
-    prompt: `The site: ${site.host}\n\n${main
-      .map((i) => {
-        const p = described[i] as Page;
-        return `${i + 1}. ${p.title} (${path(p.url)})${p.lang ? ` [${p.lang}]` : ""}: ${p.description}`;
-      })
-      .join("\n")}`,
-    schema: SORT_SCHEMA,
-  });
+  const sort = (wrong: string) =>
+    ask<{ title?: unknown; summary?: unknown; sections?: unknown }>({
+      system: SORT,
+      prompt: `The site: ${site.host}\n\n${main
+        .map((i) => {
+          const p = described[i] as Page;
+          return `${i + 1}. ${p.title} (${path(p.url)})${p.lang ? ` [${p.lang}]` : ""}: ${p.description}`;
+        })
+        .join("\n")}${wrong && AGAIN(wrong)}`,
+      schema: SORT_SCHEMA,
+    });
+  const listed = (v: unknown) => (Array.isArray(v) ? (v as Array<Record<string, unknown>>) : []);
+  let a = await sort("");
+  const wrong = strangeInSite(
+    site,
+    [a.title, a.summary, ...listed(a.sections).map((s) => s?.name)].map(str).join(" "),
+  );
+  if (wrong) a = await sort(wrong);
   const free = new Set(main);
   const sections: Section[] = [];
-  for (const s of Array.isArray(a.sections) ? (a.sections as Array<Record<string, unknown>>) : []) {
+  for (const s of listed(a.sections)) {
     const list = nums(s?.pages).flatMap((n) => {
       if (!free.delete(n - 1)) return [];
       return [described[n - 1] as Page];
@@ -143,7 +172,7 @@ export async function sortSite(
   }
   const rest = [...free].map((i) => described[i] as Page);
   if (rest.length) sections.push({ name: sections.length ? "More pages" : "Pages", pages: rest });
-  return {
+  return withoutSiteName({
     ...site,
     title: str(a.title) || site.title,
     summary: str(a.summary) || site.summary,
@@ -151,5 +180,5 @@ export async function sortSite(
     optional: by("optional"),
     out: by("out"),
     unsorted: null,
-  };
+  });
 }

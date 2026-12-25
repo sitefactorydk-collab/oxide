@@ -2,6 +2,7 @@ import { fireEvent, screen, waitFor, within } from "@testing-library/react";
 import { describe, expect, it } from "vitest";
 import appSource from "../../../utility-apps/llms-txt-generator/App.tsx?raw";
 import reviewSource from "../../../utility-apps/llms-txt-generator/Review.tsx?raw";
+import scriptsSource from "../../../utility-apps/_shared/scripts.ts?raw";
 import siteSource from "../../../utility-apps/llms-txt-generator/site.ts?raw";
 import sortSource from "../../../utility-apps/llms-txt-generator/sort.ts?raw";
 import {
@@ -13,6 +14,7 @@ import {
   shiftPage,
   sitesIn,
   sizeOf,
+  withoutSiteName,
   type Page,
   type Site,
 } from "../../../utility-apps/llms-txt-generator/site";
@@ -22,6 +24,7 @@ import { fakeHost, mountApp, type Answer } from "@/test/mountApp";
 const FILES = {
   "App.tsx": appSource,
   "Review.tsx": reviewSource,
+  "scripts.ts": scriptsSource,
   "site.ts": siteSource,
   "sort.ts": sortSource,
 };
@@ -103,7 +106,84 @@ describe("llms.txt: the files", () => {
   });
 });
 
+describe("llms.txt: the pages' titles", () => {
+  const titles = (list: string[], title: string) =>
+    withoutSiteName(
+      site(
+        list.map((t, i) => page(i, { title: t, url: i ? `https://a.b/${i}` : "https://a.b/" })),
+        { title },
+      ),
+    ).sections[0]?.pages.map((p) => p.title);
+
+  it("lose the site's name at the end, except the front page's, and are never empty", () => {
+    expect(
+      titles(
+        [
+          "Fjord Camping",
+          "Pool - Fjord Camping",
+          "Prices | Fjord Camping",
+          "Cabins – large – Fjord Camping",
+          "Fjord Camping",
+          " - Fjord Camping",
+          "A walk - by the sea",
+          "Fjord Camping - the history",
+          "Tents-Fjord Camping",
+        ],
+        "Fjord Camping",
+      ),
+    ).toEqual([
+      "Fjord Camping",
+      "Pool",
+      "Prices",
+      "Cabins – large",
+      "Fjord Camping",
+      " - Fjord Camping",
+      "A walk - by the sea",
+      "Fjord Camping - the history",
+      "Tents-Fjord Camping",
+    ]);
+  });
+
+  it("the name is also found in the front page's title, when other pages end with it", () => {
+    const list = ["Home - Fjord Camping", "Pool - Fjord Camping", "Prices - Fjord Camping"];
+    expect(titles(list, "Something else")).toEqual([list[0], "Pool", "Prices"]);
+    expect(titles(["Shop - Boats", "Red - Boats"], "X")).toEqual(["Shop - Boats", "Red - Boats"]);
+  });
+});
+
 describe("llms.txt: sorting with the model", () => {
+  it("asks again for answers with characters the site doesn't have", async () => {
+    const asked: string[] = [];
+    const s = await sortSite(
+      site([page(1, { lang: "da" }), page(2, { lang: "da" })]),
+      async <T,>(o: { prompt: string }) => {
+        asked.push(o.prompt);
+        const again = o.prompt.includes("Last time");
+        if (/^Page \d/m.test(o.prompt)) {
+          return {
+            pages: [...o.prompt.matchAll(/^Page (\d+):/gm)].map((m) => ({
+              n: Number(m[1]),
+              description: m[1] === "2" && !again ? "Faciliteter包括 bad" : "Fine",
+              use: "main",
+            })),
+          } as T;
+        }
+        return {
+          title: "A",
+          summary: again ? "En plads." : "En 营地.",
+          sections: [{ name: "Alt", pages: [1, 2] }],
+        } as T;
+      },
+      () => undefined,
+    );
+    expect(asked).toHaveLength(4);
+    expect(asked[1]).toContain("包括");
+    expect(asked[1]).toMatch(/^Page 2:/);
+    expect(asked[1]).not.toMatch(/^Page 1:/m);
+    expect(s.sections[0]?.pages.map((p) => p.description)).toEqual(["Fine", "Fine"]);
+    expect(s.summary).toBe("En plads.");
+  });
+
   it("loses no page and takes no made-up one", async () => {
     const pages = Array.from({ length: 12 }, (_, i) => page(i + 1));
     const asked: string[] = [];
@@ -209,6 +289,32 @@ describe("llms.txt: the app", () => {
     expect(Object.values(host.of("app.copy")[0]!).join()).toBe(
       "# Example\n\n> An example.\n\n## Main\n\n- [About us](https://example.com/about): Who they are\n- [Home](https://example.com/): The front\n",
     );
+  });
+
+  it("marks what still has characters from another language, until it is corrected", async () => {
+    fakeHost({
+      "web.crawl": crawl,
+      "web.fetch": () => ({ url: "", content: "" }),
+      "text.generate": (p) =>
+        /^Page \d/m.test(String(p.prompt))
+          ? {
+              json: {
+                pages: [1, 2, 3].map((n) => ({
+                  n,
+                  description: n === 2 ? "Hvem de 包括" : "x",
+                  use: "main",
+                })),
+              },
+            }
+          : { json: { title: "E", summary: "S", sections: [{ name: "Main", pages: [1, 2, 3] }] } },
+    });
+    mountApp(FILES);
+    start("example.com");
+    expect(await screen.findByText(/Chinese characters.*包括/)).toBeInTheDocument();
+    const field = screen.getByLabelText("Description of https://example.com/about");
+    await waitFor(() => expect(field).toBeEnabled());
+    fireEvent.change(field, { target: { value: "Hvem de er" } });
+    expect(screen.queryByText(/Chinese characters/)).not.toBeInTheDocument();
   });
 
   it("when the AI fails the pages are there, and Try again doesn't read the site again", async () => {

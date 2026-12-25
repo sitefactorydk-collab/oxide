@@ -1,7 +1,10 @@
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { describe, expect, it } from "vitest";
+import { useState } from "react";
+import { afterEach, describe, expect, it } from "vitest";
 import { ai, app, settingsChanged } from "@/appframe/sdk";
 import { fakeHost, type Answer } from "@/test/mountApp";
+import { CodeEditor } from "@/features/builder/CodeEditor";
+import { indentOf, isHeavy } from "@/features/builder/editorText";
 import {
   CopyButton,
   EmptyState,
@@ -12,6 +15,7 @@ import {
   useDraft,
   useHistory,
   useRun,
+  WorkbenchShell,
 } from ".";
 
 /** A small tool on the kit: the text goes to the model, the answer is the result. */
@@ -209,5 +213,104 @@ describe("the UI kit", () => {
     off();
     settingsChanged();
     expect(n).toBe(1);
+  });
+});
+
+describe("WorkbenchShell", () => {
+  const width = window.innerWidth;
+  afterEach(() => {
+    window.innerWidth = width;
+  });
+  const shell = () =>
+    render(
+      <WorkbenchShell
+        bar="My thing"
+        mainTitle="Code"
+        files={{ title: "Files", children: <p>the files</p> }}
+        side={{ title: "Helper", children: <p>the helper</p> }}
+      >
+        <p>the code</p>
+      </WorkbenchShell>,
+    );
+
+  it("folds its panels and makes them wider, and remembers both", async () => {
+    window.innerWidth = 1100;
+    const host = fakeHost();
+    const first = shell();
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Width of Files" }), {
+      key: "ArrowRight",
+    });
+    // The right panel grows to the left.
+    fireEvent.keyDown(screen.getByRole("separator", { name: "Width of Helper" }), {
+      key: "ArrowLeft",
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Hide Files" }));
+    expect(screen.queryByText("the files")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(host.store.get("ui:panels")).toEqual({
+        files: { width: 224, open: false },
+        side: { width: 320, open: true },
+      }),
+    );
+    first.unmount();
+    shell();
+    fireEvent.click(await screen.findByRole("button", { name: "Show Files" }));
+    expect(screen.getByText("the files")).toBeInTheDocument();
+    expect(screen.getByRole("separator", { name: "Width of Files" })).toHaveAttribute(
+      "aria-valuenow",
+      "224",
+    );
+  });
+
+  it("shows one part at a time in a narrow place", () => {
+    window.innerWidth = 600;
+    fakeHost();
+    shell();
+    expect(screen.getByText("the code")).toBeInTheDocument();
+    expect(screen.queryByText("the files")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("radio", { name: "Files" }));
+    expect(screen.getByText("the files")).toBeInTheDocument();
+    expect(screen.queryByText("the code")).not.toBeInTheDocument();
+  });
+});
+
+describe("the code editor", () => {
+  function Editor({ start, path = "a.php" }: { start: string; path?: string }) {
+    const [value, setValue] = useState(start);
+    return <CodeEditor path={path} value={value} onChange={setValue} />;
+  }
+  const area = () => screen.getByRole<HTMLTextAreaElement>("textbox");
+  /** Presses a key; whether the browser would still do its own thing. */
+  const key = (k: string, more = {}) => fireEvent.keyDown(area(), { key: k, ...more });
+
+  it("Tab indents as the file does; after Esc it leaves the editor", () => {
+    render(<Editor start={"<?php\nif (x) {\n\tfoo();\n}"} />);
+    area().setSelectionRange(0, 0);
+    expect(key("Tab")).toBe(false);
+    expect(area()).toHaveValue("\t<?php\nif (x) {\n\tfoo();\n}");
+    key("Escape");
+    expect(key("Tab")).toBe(true);
+    // Typing goes on editing.
+    key("a");
+    expect(key("Tab")).toBe(false);
+  });
+
+  it("Tab and Shift+Tab move all the selected lines", () => {
+    render(<Editor start={"a\n\nb\nc"} />);
+    area().setSelectionRange(0, 4);
+    key("Tab");
+    expect(area()).toHaveValue("    a\n\n    b\nc");
+    area().setSelectionRange(0, 12);
+    key("Tab", { shiftKey: true });
+    expect(area()).toHaveValue("a\n\nb\nc");
+  });
+
+  it("reads how a file is indented, and doesn't colour what is too much", () => {
+    expect(indentOf("a.php", "")).toBe("    ");
+    expect(indentOf("a.ts", "x\n  a\n    b\n  c")).toBe("  ");
+    expect(indentOf("a.ts", "x\n    a\n        b\n    c")).toBe("    ");
+    expect(indentOf("a.php", "x\n\ta\n\t\tb\n    c")).toBe("\t");
+    expect(isHeavy("x\n".repeat(1000))).toBe(false);
+    expect(isHeavy("x".repeat(6000))).toBe(true);
   });
 });

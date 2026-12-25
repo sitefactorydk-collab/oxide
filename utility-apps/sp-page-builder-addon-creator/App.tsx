@@ -1,11 +1,14 @@
 import { Blocks } from "lucide-react";
 import {
+  phpVersions,
+  versionIn,
   Workbench,
+  type Kind,
   type Platform,
   type PluginFile,
   type PluginMeta,
   type Settings,
-} from "./Workbench";
+} from "./workbench";
 
 // SP Page Builder 6 (Pro) addons for Joomla 5 and 6, each packaged as an installable Joomla
 // plugin in the `sppagebuilder` group (`plg_sppagebuilder_<element>`). SP Page Builder loads
@@ -105,12 +108,9 @@ use Joomla\\CMS\\Uri\\Uri; defined('_JEXEC') or die; class SppagebuilderAddonP e
 - Prefix CSS classes and JS globals with the element name; make output accessible (labels, aria attributes, keyboard support) and responsive.
 - Author: ${settings.author.trim() || "(ask nothing; use a neutral placeholder)"}${settings.authorEmail.trim() ? `, ${settings.authorEmail.trim()}` : ""}${settings.authorUrl.trim() ? `, ${settings.authorUrl.trim()}` : ""}.${settings.instructions.trim() ? `\n- The user always wants: ${settings.instructions.trim()}` : ""}`;
 
-const platform: Platform = {
-  title: "SP Page Builder Addon Creator",
-  tagline: "Make and edit SP Page Builder 6 addons as installable Joomla 5/6 plugins.",
-  Icon: Blocks,
-  noun: "addon",
-  nounPlural: "addons",
+const addon: Kind = {
+  id: "sppagebuilder",
+  label: "SP Page Builder addon",
   installsIn: "Joomla",
   slugify: (name) =>
     name
@@ -209,6 +209,10 @@ const platform: Platform = {
       problems.push(`The element “${meta.slug}” should be lower-case letters and digits.`);
     return problems;
   },
+  versions: (meta, files) => [
+    ...versionIn(manifestOf(files), /<version>\s*/),
+    ...phpVersions(files, meta.slug.toUpperCase(), meta.version),
+  ],
   slugForms: (slug) => [slug, ucfirst(slug), slug.toUpperCase()],
   system: SYSTEM,
   newPrompt: ({ name, slug, request, settings }) => `Create a new SP Page Builder addon plugin.
@@ -258,11 +262,18 @@ Keep everything else as it is, keep the element name and class names, and keep t
     "A before/after image slider with a draggable handle and labels.",
     "A team grid with photo, name, role and social links, 1–4 columns per device.",
   ],
+};
+
+const PLATFORM: Platform = {
+  Icon: Blocks,
+  noun: "addon",
+  nounPlural: "addons",
+  kinds: [addon],
   categoryLabel: "Addon category",
   categoryHelp: "Where new addons are listed in SP Page Builder (default: Custom).",
   vendorLabel: "PHP vendor namespace",
 };
 
 export default function App() {
-  return <Workbench platform={platform} />;
+  return <Workbench platform={PLATFORM} />;
 }

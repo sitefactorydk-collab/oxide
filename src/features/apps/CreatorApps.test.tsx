@@ -1,203 +1,24 @@
-import * as Babel from "@babel/standalone";
-import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, screen, waitFor, within } from "@testing-library/react";
 import JSZip from "jszip";
-import * as JSZipNs from "jszip";
-import * as Lucide from "lucide-react";
-import * as React from "react";
-import * as ReactMarkdown from "react-markdown";
-import * as RemarkGfm from "remark-gfm";
-import { describe, expect, it, vi } from "vitest";
-import type { Transform } from "@/frame/run";
-import { appComponent, loadApp } from "@/appframe/loader";
+import { describe, expect, it } from "vitest";
+import {
+  codeOf,
+  edited,
+  fakeSdk,
+  inFolder,
+  memoryFolder,
+  mount,
+  plugins,
+  sppbFiles,
+  writesFiles,
+  type Data,
+} from "@/test/creatorApps";
 import sppbApp from "../../../utility-apps/sp-page-builder-addon-creator/App.tsx?raw";
-import sppbBench from "../../../utility-apps/sp-page-builder-addon-creator/Workbench.tsx?raw";
 import elementorApp from "../../../utility-apps/elementor-widget-creator/App.tsx?raw";
-import elementorBench from "../../../utility-apps/elementor-widget-creator/Workbench.tsx?raw";
 
-// The SP Page Builder Addon Creator and the Elementor Widget Creator, with a fake SDK whose
-// `folder` is an in-memory folder.
-
-const transform = ((Babel as { transform?: Transform }).transform ??
-  (Babel as unknown as { default: { transform: Transform } }).default.transform) as Transform;
-
-const esm = (ns: object) => ({
-  ...ns,
-  __esModule: true,
-  default: (ns as { default?: unknown }).default ?? ns,
-});
-
-type Data = string | Uint8Array;
-
-/** An in-memory folder with the SDK's `folder` methods (paths relative to it). */
-function memoryFolder(files: Record<string, Data> = {}, chosen = true) {
-  const fs = new Map<string, Data>(Object.entries(files));
-  let info: { path: string; name: string; exists: boolean } | null = chosen
-    ? { path: "C:\\work\\addons", name: "addons", exists: true }
-    : null;
-  const under = (p: string, base: string) => (base ? p.startsWith(`${base}/`) : true);
-  const api = {
-    get: vi.fn(async () => info),
-    choose: vi.fn(async () => {
-      info = { path: "C:\\work\\addons", name: "addons", exists: true };
-      return info;
-    }),
-    list: vi.fn(async (path = "", o: { depth?: number } = {}) => {
-      const depth = o.depth ?? 1;
-      const out = new Map<string, { path: string; kind: "file" | "dir"; size: number }>();
-      for (const [p, v] of fs) {
-        if (!under(p, path)) continue;
-        const rest = path ? p.slice(path.length + 1) : p;
-        const parts = rest.split("/");
-        for (let i = 1; i < parts.length && i <= depth; i++) {
-          const d = [path, ...parts.slice(0, i)].filter(Boolean).join("/");
-          out.set(d, { path: d, kind: "dir", size: 0 });
-        }
-        if (parts.length <= depth) {
-          out.set(p, { path: p, kind: "file", size: typeof v === "string" ? v.length : v.length });
-        }
-      }
-      return [...out.values()]
-        .sort((a, b) => a.path.localeCompare(b.path))
-        .map((e) => ({ ...e, modified: 0 }));
-    }),
-    readText: vi.fn(async (p: string) => {
-      const v = fs.get(p);
-      if (v === undefined) throw new Error(`${p} doesn't exist`);
-      return typeof v === "string" ? v : new TextDecoder().decode(v);
-    }),
-    readBytes: vi.fn(async (p: string) => {
-      const v = fs.get(p);
-      if (v === undefined) throw new Error(`${p} doesn't exist`);
-      return typeof v === "string" ? new TextEncoder().encode(v) : v;
-    }),
-    write: vi.fn(async (p: string, d: Data | Blob) => {
-      fs.set(p, d instanceof Blob ? new Uint8Array(await d.arrayBuffer()) : d);
-    }),
-    mkdir: vi.fn(async () => undefined),
-    delete: vi.fn(async (p: string) => {
-      for (const k of [...fs.keys()]) if (k === p || k.startsWith(`${p}/`)) fs.delete(k);
-    }),
-    rename: vi.fn(async (from: string, to: string) => {
-      for (const [k, v] of [...fs]) {
-        if (k === from || k.startsWith(`${from}/`)) {
-          fs.delete(k);
-          fs.set(to + k.slice(from.length), v);
-        }
-      }
-    }),
-  };
-  return { api, fs };
-}
-
-function fakeSdk(folder: ReturnType<typeof memoryFolder>["api"]) {
-  const store = new Map<string, unknown>();
-  return {
-    ai: {
-      text: vi.fn(),
-      json: vi.fn(),
-      edit: vi.fn(),
-      info: vi.fn(async () => ({ textModel: "lmstudio/fake-model" })),
-    },
-    files: {
-      pick: vi.fn(async () => [] as File[]),
-      save: vi.fn(async () => true),
-      readText: vi.fn(async (b: Blob) => b.text()),
-    },
-    folder,
-    storage: {
-      get: vi.fn(async (k: string) => store.get(k)),
-      set: vi.fn(async (k: string, v: unknown) => void store.set(k, v)),
-      delete: vi.fn(async (k: string) => void store.delete(k)),
-    },
-    app: { copy: vi.fn(async () => undefined), id: "x", name: "x", theme: "light" },
-  };
-}
-
-function mount(app: string, bench: string, sdk: ReturnType<typeof fakeSdk>) {
-  const exports = loadApp(
-    [
-      { path: "App.tsx", content: app },
-      { path: "Workbench.tsx", content: bench },
-    ],
-    "App.tsx",
-    {
-      transform,
-      modules: {
-        react: esm(React),
-        "lucide-react": esm(Lucide),
-        "react-markdown": esm(ReactMarkdown),
-        "remark-gfm": esm(RemarkGfm),
-        jszip: esm(JSZipNs),
-        oxide: esm(sdk),
-      },
-    },
-  );
-  const App = appComponent(exports) as React.ComponentType;
-  return render(<App />);
-}
-
-/** A small, valid SP Page Builder addon plugin (`c10faq`), its paths inside the plugin. */
-function sppbFiles(el = "c10faq", P = "C10faq"): Record<string, string> {
-  const up = el.toUpperCase();
-  return {
-    [`${el}.xml`]: `<?xml version="1.0" encoding="utf-8"?>
-<extension type="plugin" group="sppagebuilder" method="upgrade">
-	<name>PLG_SPPAGEBUILDER_${up}</name>
-	<version>1.1.0</version>
-	<description>PLG_SPPAGEBUILDER_${up}_XML_DESCRIPTION</description>
-	<namespace path="src">C10\\Plugin\\Sppagebuilder\\${P}</namespace>
-	<scriptfile>script.php</scriptfile>
-	<files>
-		<folder plugin="${el}">services</folder>
-		<folder>src</folder>
-		<folder>addons</folder>
-		<folder>language</folder>
-	</files>
-</extension>`,
-    "script.php": "<?php \\defined('_JEXEC') or die;",
-    "services/provider.php": `<?php use C10\\Plugin\\Sppagebuilder\\${P}\\Extension\\${P};`,
-    [`src/Extension/${P}.php`]: `<?php namespace C10\\Plugin\\Sppagebuilder\\${P}\\Extension; final class ${P} {}`,
-    [`language/en-GB/plg_sppagebuilder_${el}.sys.ini`]: `PLG_SPPAGEBUILDER_${up}="SP Page Builder - C10 FAQ widget"\nPLG_SPPAGEBUILDER_${up}_XML_DESCRIPTION="FAQ with search."`,
-    [`addons/${el}/admin.php`]: `<?php SpAddonsConfig::addonConfig(['type' => 'repeatable', 'addon_name' => '${el}', 'title' => 'C10 FAQ widget']);`,
-    [`addons/${el}/site.php`]: `<?php class SppagebuilderAddon${P} extends SppagebuilderAddons { public function render() { return '<div class="sppb-addon-${el} ${el}__grid"></div>'; } }`,
-  };
-}
-
-/** The file a per-file request asks for. */
-const askedFile = (prompt: string) =>
-  prompt.match(/Write the complete (?:content of|new version of) (\S+) \(/)?.[1] ?? "";
-
-/** `ai.text` answering each file request from `files` (as `filesFor(path)`). */
-const writesFiles =
-  (filesFor: (path: string) => string) =>
-  async (o: { prompt: string; onText?: (d: string, t: string) => void }) => {
-    const text = filesFor(askedFile(o.prompt));
-    o.onText?.(text, text);
-    return { text, model: "lmstudio/fake-model", truncated: false };
-  };
-
-/** What `ai.edit` answers: the new content, edited with `n` blocks or rewritten. */
-const edited = (content: string, n = 1, rewritten = false) => ({
-  content,
-  changed: true,
-  edits: rewritten
-    ? []
-    : Array.from({ length: n }, () => ({ old: "x", new: "y", replaceAll: false })),
-  ranges: [],
-  summary: "",
-  rewritten,
-  retried: false,
-  model: "lmstudio/fake-model",
-});
-
-const inFolder = (folderName: string, files: Record<string, string>) =>
-  Object.fromEntries(Object.entries(files).map(([p, v]) => [`${folderName}/${p}`, v]));
+// SP Page Builder Addons and Elementor Widgets.
 
 describe("the plugin creator apps", () => {
-  it("both apps carry the same workbench", () => {
-    expect(elementorBench).toBe(sppbBench);
-  });
-
   it("SP Page Builder: asks for a folder, generates an addon and opens it in the editor", async () => {
     const { api, fs } = memoryFolder({}, false);
     const sdk = fakeSdk(api);
@@ -207,7 +28,7 @@ describe("the plugin creator apps", () => {
       files: Object.keys(files).map((path) => ({ path, action: "create", purpose: `the ${path}` })),
     });
     sdk.ai.text.mockImplementation(writesFiles((path) => files[path] ?? ""));
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: /Choose folder/ }));
     expect(await screen.findByText(/No addons in addons yet/)).toBeInTheDocument();
     expect(api.choose).toHaveBeenCalled();
@@ -241,8 +62,8 @@ describe("the plugin creator apps", () => {
     expect(screen.queryByText(/things? to check/)).not.toBeInTheDocument();
     expect(screen.getByText("Made the FAQ addon.")).toBeInTheDocument();
 
-    // Download installable zip: the plugin's folder inside, named with the version.
-    fireEvent.click(screen.getByRole("button", { name: /Download installable zip/ }));
+    // Download ZIP: the plugin's folder inside, named with the version.
+    fireEvent.click(screen.getByRole("button", { name: "Download ZIP" }));
     await waitFor(() => expect(sdk.files.save).toHaveBeenCalled());
     const [name, bytes] = sdk.files.save.mock.calls[0] as unknown as [string, Uint8Array];
     expect(name).toBe("plg_sppagebuilder_c10faq-v1.1.0.zip");
@@ -254,7 +75,7 @@ describe("the plugin creator apps", () => {
   it("SP Page Builder: edits a file by hand, changes it with AI and undoes the change", async () => {
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ }),
@@ -262,7 +83,7 @@ describe("the plugin creator apps", () => {
 
     // By hand: Ctrl+S saves the file.
     fireEvent.click(screen.getByRole("button", { name: "site.php" }));
-    const code = screen.getByLabelText("Code") as HTMLTextAreaElement;
+    const code = await codeOf(/site\.php$/);
     expect(code.value).toContain("class SppagebuilderAddonC10faq");
     fireEvent.change(code, { target: { value: `${code.value}\n// mine` } });
     expect(screen.getByText("● unsaved")).toBeInTheDocument();
@@ -327,7 +148,7 @@ describe("the plugin creator apps", () => {
   it("SP Page Builder: a file cut off at the output limit stops the change, Undo keeps working", async () => {
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
     sdk.ai.json.mockResolvedValue({
@@ -385,7 +206,7 @@ describe("the plugin creator apps", () => {
     const files = { ...sppbFiles(), "addons/c10faq/site.php": site };
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", files));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
     sdk.ai.json.mockResolvedValue({
@@ -466,23 +287,20 @@ describe("the plugin creator apps", () => {
   it("SP Page Builder: Settings turn thinking on or off for the plan and the files", async () => {
     const { api } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     // Settings is on the addon list. Defaults: think before planning, not before each file.
     // Switch both.
     await screen.findByRole("button", { name: "Edit C10 FAQ widget" });
     fireEvent.click(screen.getByRole("button", { name: "Settings" }));
-    const plan = await screen.findByRole("checkbox", { name: /Think before planning/ });
-    const files = screen.getByRole("checkbox", { name: /Think before writing or editing/ });
+    const plan = await screen.findByRole("switch", { name: /Think before planning/ });
+    const files = screen.getByRole("switch", { name: /Think before writing or editing/ });
     expect(plan).toBeChecked();
     expect(files).not.toBeChecked();
     fireEvent.click(plan);
     fireEvent.click(files);
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() =>
-      expect(sdk.storage.set).toHaveBeenCalledWith(
-        "settings",
-        expect.objectContaining({ thinkPlan: false, thinkFiles: true }),
-      ),
+      expect(sdk.store.get("settings")).toMatchObject({ thinkPlan: false, thinkFiles: true }),
     );
     fireEvent.click(screen.getByRole("button", { name: "Edit C10 FAQ widget" }));
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
@@ -503,7 +321,7 @@ describe("the plugin creator apps", () => {
   it("SP Page Builder: a planned rewrite writes the whole file through ai.edit", async () => {
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
     sdk.ai.json.mockResolvedValue({
@@ -524,7 +342,7 @@ describe("the plugin creator apps", () => {
   it("SP Page Builder: the browser clones (renaming the element), deletes and imports", async () => {
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     expect(await screen.findByText("C10 FAQ widget")).toBeInTheDocument();
     expect(screen.getByText("v1.1.0")).toBeInTheDocument();
     expect(screen.getByText("FAQ with search.")).toBeInTheDocument();
@@ -554,7 +372,14 @@ describe("the plugin creator apps", () => {
         name: /Delete/,
       }),
     );
-    await waitFor(() => expect(api.delete).toHaveBeenCalledWith("plg_sppagebuilder_c10faq"));
+    // It is out of the folder, whole, and can come back (see Checkpoints.test.tsx).
+    await waitFor(() =>
+      expect(fs.has("plg_sppagebuilder_c10faq/addons/c10faq/site.php")).toBe(false),
+    );
+    expect(Object.keys(plugins(fs)).every((p) => p.startsWith("plg_sppagebuilder_teamfaq/"))).toBe(
+      true,
+    );
+    expect([...fs.keys()].some((p) => /^\.oxide-history\/.*\/site\.php$/.test(p))).toBe(true);
 
     // Import: a ZIP with the plugin's folder inside.
     const zip = new JSZip();
@@ -579,7 +404,7 @@ describe("the plugin creator apps", () => {
   async function changedByAi() {
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
     sdk.ai.json.mockResolvedValue({
@@ -598,7 +423,7 @@ describe("the plugin creator apps", () => {
     /** Types into a file's code; Ctrl+S when `save`. */
     const type = async (file: string, value: string, save: boolean) => {
       fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${file}`) }));
-      const code = screen.getByLabelText("Code");
+      const code = await codeOf(new RegExp(`${file}$`));
       fireEvent.change(code, { target: { value } });
       if (!save) return;
       fireEvent.keyDown(code, { key: "s", ctrlKey: true });
@@ -644,7 +469,7 @@ describe("the plugin creator apps", () => {
     await waitFor(() => expect(at("admin.php")).toContain("addon_name"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByText("● unsaved")).toBeInTheDocument();
-    expect(screen.getByLabelText("Code")).toHaveValue("<?php // half a thought");
+    expect(await codeOf()).toHaveValue("<?php // half a thought");
   });
 
   it("Undo asks about unsaved edits in a file the AI changed", async () => {
@@ -655,7 +480,7 @@ describe("the plugin creator apps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
     await waitFor(() => expect(at("c10faq.css")).toBeUndefined());
     expect(at("admin.php")).toBe("<?php // with color\n");
-    expect(screen.getByLabelText("Code")).toHaveValue("<?php // not saved yet");
+    await waitFor(async () => expect(await codeOf()).toHaveValue("<?php // not saved yet"));
   });
 
   it("Undo takes back only the AI's lines in a file edited since", async () => {
@@ -666,7 +491,7 @@ describe("the plugin creator apps", () => {
         "<?php\r\nconst VERSION = '1.0.0';\r\n$a = 1;\r\n$b = 2;\r\n",
     });
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
     sdk.ai.json.mockResolvedValue({
@@ -684,7 +509,7 @@ describe("the plugin creator apps", () => {
     fireEvent.click(screen.getByRole("button", { name: /^site\.php/ }));
     const site = "plg_sppagebuilder_c10faq/addons/c10faq/site.php";
     const saved = "<?php\n// AI was here\nconst VERSION = '9.9.9';\n$a = 1;\n$b = 2;\n// mine\n";
-    const code = screen.getByLabelText("Code");
+    const code = await codeOf(/site\.php$/);
     fireEvent.change(code, { target: { value: saved } });
     fireEvent.keyDown(code, { key: "s", ctrlKey: true });
     await waitFor(() => expect(fs.get(site)).toBe(saved));
@@ -696,19 +521,18 @@ describe("the plugin creator apps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
     const back = "<?php\nconst VERSION = '1.0.0';\n$a = 1;\n$b = 2;\n// mine\n";
     await waitFor(() => expect(fs.get(site)).toBe(back));
-    await waitFor(() => expect(screen.getByLabelText("Code")).toHaveValue(`${back}// not saved\n`));
+    await waitFor(async () => expect(await codeOf()).toHaveValue(`${back}// not saved\n`));
     expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
   });
 
   it("shows the model chosen in the app's settings while the editor is open", async () => {
     const { api } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", sppbFiles()));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     fireEvent.click(await screen.findByRole("button", { name: "Edit C10 FAQ widget" }));
-    expect(await screen.findByText("lmstudio/fake-model")).toBeInTheDocument();
-    sdk.ai.info.mockResolvedValue({ textModel: "strata/other-model" });
-    fireEvent.focus(window);
-    expect(await screen.findByText("strata/other-model")).toBeInTheDocument();
+    expect(await screen.findByText("fake-model")).toBeInTheDocument();
+    act(() => sdk.choose("strata/other-model"));
+    expect(await screen.findByText("other-model")).toBeInTheDocument();
   });
 
   /** Picks a ZIP of the c10faq addon (its script.php says `new`) and answers Replace. */
@@ -723,24 +547,27 @@ describe("the plugin creator apps", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Replace" }));
   }
 
-  it("Import → Replace swaps the folder and leaves nothing behind", async () => {
+  it("Import → Replace swaps the folder and leaves nothing half done", async () => {
     const old = { ...sppbFiles(), "mine.txt": "only in the old one" };
     const { api, fs } = memoryFolder(inFolder("plg_sppagebuilder_c10faq", old));
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     await screen.findByText("C10 FAQ widget");
     await replaceFromZip(sdk);
     await screen.findByRole("heading", { level: 1, name: /C10 FAQ widget/ });
     expect(await api.readText("plg_sppagebuilder_c10faq/script.php")).toBe("<?php // new");
     expect(fs.has("plg_sppagebuilder_c10faq/mine.txt")).toBe(false);
-    expect([...fs.keys()].filter((k) => k.startsWith("."))).toEqual([]);
+    // The old one is a checkpoint; nothing is left of the swap itself.
+    expect(Object.keys(plugins(fs)).filter((k) => k.startsWith("."))).toEqual([]);
+    const kept = [...fs].find(([p]) => p.startsWith(".oxide-history/") && p.endsWith("/mine.txt"));
+    expect(kept?.[1]).toBe("only in the old one");
   });
 
   it("Import → Replace keeps the old plugin when the new one can't be written", async () => {
     const before = inFolder("plg_sppagebuilder_c10faq", sppbFiles());
     const { api, fs } = memoryFolder(before);
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     await screen.findByText("C10 FAQ widget");
     const write = api.write.getMockImplementation() as (p: string, d: Data) => Promise<void>;
     let n = 0;
@@ -757,7 +584,7 @@ describe("the plugin creator apps", () => {
     const before = inFolder("plg_sppagebuilder_c10faq", sppbFiles());
     const { api, fs } = memoryFolder(before);
     const sdk = fakeSdk(api);
-    mount(sppbApp, sppbBench, sdk);
+    mount(sppbApp);
     await screen.findByText("C10 FAQ widget");
     const rename = api.rename.getMockImplementation() as (a: string, b: string) => Promise<void>;
     api.rename.mockImplementation(async (from, to) => {
@@ -771,7 +598,8 @@ describe("the plugin creator apps", () => {
 
   it("a plugin left aside by a swap that was cut short is put back", async () => {
     const { api, fs } = memoryFolder(inFolder(".oxide-old-plg_sppagebuilder_c10faq", sppbFiles()));
-    mount(sppbApp, sppbBench, fakeSdk(api));
+    fakeSdk(api);
+    mount(sppbApp);
     expect(await screen.findByText("C10 FAQ widget")).toBeInTheDocument();
     expect(fs.has("plg_sppagebuilder_c10faq/c10faq.xml")).toBe(true);
     expect([...fs.keys()].some((k) => k.startsWith("."))).toBe(false);
@@ -807,7 +635,7 @@ class C10_Faq_Widget extends \\Elementor\\Widget_Base {
     sdk.files.pick.mockResolvedValue([
       new File([await zip.generateAsync({ type: "arraybuffer" })], "c10-faq-2.0.0.zip"),
     ]);
-    mount(elementorApp, elementorBench, sdk);
+    mount(elementorApp);
     expect(await screen.findByText(/No widgets in addons yet/)).toBeInTheDocument();
     await act(async () => {
       fireEvent.click(screen.getAllByRole("button", { name: /Import ZIP/ })[0] as HTMLElement);
@@ -835,7 +663,7 @@ class C10_Faq_Widget extends \\Elementor\\Widget_Base {
     expect(widget).toContain('class="team-faq"');
 
     // The ZIP has the slug folder inside.
-    fireEvent.click(await screen.findByRole("button", { name: /Download installable zip/ }));
+    fireEvent.click(await screen.findByRole("button", { name: "Download ZIP" }));
     await waitFor(() => expect(sdk.files.save).toHaveBeenCalled());
     const [name, bytes] = sdk.files.save.mock.calls[0] as unknown as [string, Uint8Array];
     expect(name).toBe("team-faq-2.0.0.zip");
@@ -846,7 +674,7 @@ class C10_Faq_Widget extends \\Elementor\\Widget_Base {
     const { api } = memoryFolder();
     const sdk = fakeSdk(api);
     sdk.ai.json.mockRejectedValue(Object.assign(new Error("Stopped."), { code: "cancelled" }));
-    mount(elementorApp, elementorBench, sdk);
+    mount(elementorApp);
     fireEvent.click(
       (await screen.findAllByRole("button", { name: /New widget/ }))[0] as HTMLElement,
     );

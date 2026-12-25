@@ -2,6 +2,7 @@
  * A file cut into passages: what is translated (`units`) and everything around it, which is
  * kept character for character (`pieces`). Putting the pieces together again gives the file.
  */
+import { foreignCharacters } from "./scripts";
 
 export type Kind =
   | "text"
@@ -184,6 +185,26 @@ function readable(tag: string, name: string, whole: string): boolean {
   return true;
 }
 
+/** What an attribute's words are to the reader of the page. */
+function placeOf(name: string, whole: string): string {
+  if (name === "content") {
+    const what = /(?:name|property)\s*=\s*["']([^"']+)["']/i.exec(whole)?.[1]?.toLowerCase() ?? "";
+    if (what === "keywords") return "Keywords";
+    if (what === "og:site_name") return "Name of the site";
+    const field = what.endsWith("title") ? "Title" : "Description";
+    return what.includes(":") ? `${field} when the page is shared` : field;
+  }
+  return (
+    {
+      alt: "Description of a picture",
+      title: "Text shown when pointing at it",
+      placeholder: "Example text in a field",
+      "aria-label": "Name for screen readers",
+      value: "Text on a button",
+    }[name] ?? name
+  );
+}
+
 function splitHtml(b: Builder, html: string) {
   let run: string[] = [];
 
@@ -198,7 +219,7 @@ function splitHtml(b: Builder, html: string) {
         if (!wordy(value) || !readable(tagName(t), name, open)) continue;
         const from = m.index + 1 + name.length + (m[2] ?? "").length + 1;
         b.keep(t.slice(at, from));
-        b.unit({ source: value, raw: value, form: "attr", hint: `${name} attribute` });
+        b.unit({ source: value, raw: value, form: "attr", hint: placeOf(name, open) });
         at = from + value.length;
       }
     }
@@ -548,8 +569,26 @@ export function build(d: Doc): string {
   return d.pieces.map((p) => (typeof p === "string" ? p : write(d.units[p] as Unit))).join("");
 }
 
-/** What to look at in a translation: something is missing that must be there. */
-export function check(u: Unit, target: string, keepWords: string[] = []): string | undefined {
+/**
+ * What to look at in a translation: something is missing that must be there, or there are
+ * characters that neither the source, the language (`into`) nor the user's own words (`also`)
+ * have.
+ */
+export function check(
+  u: Unit,
+  target: string,
+  keepWords: string[] = [],
+  into = "",
+  also: string[] = [],
+): string | undefined {
+  const wrong = [
+    damage(u, target, keepWords),
+    foreignCharacters(target, into, [u.source, ...also]),
+  ];
+  return wrong.filter(Boolean).join(". ") || undefined;
+}
+
+function damage(u: Unit, target: string, keepWords: string[]): string | undefined {
   if (lostTags(u, target).length) return "Some formatting or a link was lost";
   const want = guards(u.source);
   const have = guards(target);
@@ -586,8 +625,19 @@ export function withNotes(text: string, kind: Kind, notes: string): string {
     .join("\n")}\n`;
 }
 
-/** Without the numbers that stand for tags: for showing. */
-export const readableText = (s: string) => s.replace(NUMBERED, "").replace(/&nbsp;/g, " ");
+/** A passage's text without the numbers that stand for tags: for showing. */
+export function readableText(s: string, tags: Unit["tags"] = []): string {
+  return (
+    s
+      // Where the page has a line break or a picture, the words beside it are apart.
+      .replace(/\s*<(\d+)\s*\/>\s*/g, (mark, n: string) =>
+        ["br", "img"].includes(tagName(tags[Number(n) - 1]?.[0] ?? "")) ? " " : mark,
+      )
+      .replace(NUMBERED, "")
+      .replace(/&nbsp;/g, " ")
+      .trim()
+  );
+}
 
 // ---------------------------------------------------------------- which kind
 
