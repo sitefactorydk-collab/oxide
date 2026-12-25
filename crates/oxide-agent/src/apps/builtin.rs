@@ -51,6 +51,7 @@ const WORKBENCH: Files = files!("_shared":
     "workbench/disk.ts",
     "workbench/index.ts",
     "workbench/log.ts",
+    "workbench/php.ts",
     "workbench/plan.ts",
     "workbench/sha256.ts",
     "workbench/text.ts",

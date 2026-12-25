@@ -45,7 +45,7 @@ class Event_List_Shortcode {
   "blocks/events/editor.js":
     "( function ( wp ) { wp.blocks.registerBlockType( 'event-list/events', {} ); } )( window.wp );\n",
   "blocks/events/editor.asset.php":
-    "<?php return array( 'dependencies' => array( 'wp-blocks' ), 'version' => '1.0.0' );\n",
+    "<?php return array( 'dependencies' => array( 'wp-blocks' ), 'version' => '1.2.0' );\n",
   "blocks/events/render.php": `<?php
 if ( ! defined( 'ABSPATH' ) ) {
 	exit;
@@ -83,6 +83,9 @@ export const joomlaPluginFiles = (group = "content", element = "price"): Record<
 ${JEXEC}
 use Acme\\Plugin\\${G}\\${P}\\Extension\\${P};
 use Joomla\\CMS\\Extension\\PluginInterface;
+use Joomla\\CMS\\Plugin\\PluginHelper;
+use Joomla\\DI\\Container;
+use Joomla\\DI\\ServiceProviderInterface;
 return new class () implements ServiceProviderInterface {
     public function register(Container $container): void
     {
@@ -92,6 +95,8 @@ return new class () implements ServiceProviderInterface {
 `,
     [`src/Extension/${P}.php`]: `<?php
 namespace Acme\\Plugin\\${G}\\${P}\\Extension;
+use Joomla\\CMS\\Plugin\\CMSPlugin;
+use Joomla\\Event\\SubscriberInterface;
 ${JEXEC}
 final class ${P} extends CMSPlugin implements SubscriberInterface
 {
@@ -135,6 +140,7 @@ return new class () implements ServiceProviderInterface {
 `,
   "src/Dispatcher/Dispatcher.php": `<?php
 namespace Acme\\Module\\Hours\\Site\\Dispatcher;
+use Joomla\\CMS\\Dispatcher\\AbstractModuleDispatcher;
 ${JEXEC}
 class Dispatcher extends AbstractModuleDispatcher
 {
@@ -201,6 +207,8 @@ declare(strict_types=1);
 
 namespace Drupal\\event_list\\Form;
 
+use Drupal\\Core\\Form\\ConfigFormBase;
+
 /**
  * The settings.
  */
@@ -212,6 +220,8 @@ final class SettingsForm extends ConfigFormBase {
 declare(strict_types=1);
 
 namespace Drupal\\event_list\\Hook;
+
+use Drupal\\Core\\Hook\\Attribute\\Hook;
 
 /**
  * The hooks.

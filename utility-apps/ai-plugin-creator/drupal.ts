@@ -74,6 +74,54 @@ function missingAssets(machine: string, files: PluginFile[]): string[] {
     .map((p) => `${list?.path} lists ${p}, which isn't in the folder.`);
 }
 
+/** The arguments of #[Block(…)]; PHP stops at any other. */
+const BLOCK = new Set(["id", "admin_label", "category", "context_definitions", "deriver", "forms"]);
+
+/** Mistakes in PHP that Drupal stops at when the page or the form is opened. */
+function codeProblems(files: PluginFile[]): string[] {
+  const problems: string[] = [];
+  // Drupal's container doesn't hand out services that aren't public.
+  const hidden = files
+    .filter((f) => f.path.endsWith(".services.yml"))
+    .flatMap((f) =>
+      [
+        ...(f.content ?? "").matchAll(
+          /^ {2}(['"]?)([\w.\\]+)\1:[ \t]*\n((?: {3,}.*\n?|[ \t]*\n)*)/gm,
+        ),
+      ]
+        .filter((m) => /^ {4}public:[ \t]*(false|no)\b/im.test(m[3] ?? ""))
+        .map((m) => m[2] ?? ""),
+    );
+  for (const f of phpFiles(files)) {
+    for (const id of hidden) {
+      if (f.content.includes(`->get('${id}')`) || f.content.includes(`Drupal::service('${id}')`)) {
+        problems.push(
+          `${f.path} asks for the service ${id}, which is “public: false”: leave that line out of the .services.yml.`,
+        );
+      }
+    }
+    const block = f.content.match(/^#\[Block\(([\s\S]*?)^\)\]/m)?.[1] ?? "";
+    const odd = [...block.matchAll(/^ {2}(\w+):/gm)]
+      .map((m) => m[1] ?? "")
+      .filter((n) => !BLOCK.has(n));
+    if (odd.length > 0) problems.push(`${f.path}: #[Block] has no ${odd.join(", ")}.`);
+    if (
+      /\bextends\s+ConfigFormBase\b/.test(f.content) &&
+      /parent::__construct\(\s*\$\w+\s*(?:,\s*['"][^)]*)?\)/.test(f.content)
+    ) {
+      problems.push(
+        `${f.path}: ConfigFormBase's constructor also needs the TypedConfigManagerInterface. Leave the constructor out; get services in create(): $form = parent::create($container); $form->x = $container->get('…'); return $form;.`,
+      );
+    }
+    if (/getStorage\(\s*'field_storage_config'\s*\)[^;]{0,300}'bundle'/.test(f.content)) {
+      problems.push(
+        `${f.path}: field_storage_config has no bundle, so it finds no fields: use the EntityFieldManagerInterface's getFieldDefinitions('node', $type).`,
+      );
+    }
+  }
+  return problems;
+}
+
 const SYSTEM = (
   settings: Settings,
 ) => `You are an expert Drupal developer. You write custom modules for Drupal 11.3 or newer and Drupal 12 (Drupal 12 runs on PHP 8.5; Drupal 11 on PHP 8.3, so use no newer syntax than 8.3).
@@ -85,23 +133,23 @@ Machine name N (lower-case letters, digits and "_", e.g. "event_list"), Pascal n
 - src/Hook/PHooks.php — namespace Drupal\\N\\Hook; one class whose methods implement hooks, each with the attribute #[Hook('hook_name_without_hook')] from Drupal\\Core\\Hook\\Attribute\\Hook, e.g. #[Hook('theme')], #[Hook('form_alter')], #[Hook('node_presave')], #[Hook('page_attachments')], #[Hook('preprocess_node')], #[Hook('cron')], #[Hook('help')]. Drupal registers the class as an autowired service itself: services come through the constructor, and it needs no entry in N.services.yml.
 - N.install — only for hook_install(), hook_uninstall(), hook_schema() and hook_update_N(): these stay functions (N_install() …). Don't make a N.module file: it is deprecated since Drupal 11.5.
 - N.routing.yml — path, defaults (_controller: '\\Drupal\\N\\Controller\\PController::page' or _form: '\\Drupal\\N\\Form\\SettingsForm', _title), requirements (_permission: '…'). Every route has a real requirement.
-- N.permissions.yml, N.links.menu.yml, N.links.task.yml, N.links.action.yml, N.libraries.yml, N.services.yml — only when needed.
-- config/install/N.settings.yml with the defaults, and config/schema/N.schema.yml that describes every key (N.settings: type: config_object, label, mapping:). A module with settings always has both; add constraints: FullyValidatable: ~ only when every key is validated.
+- N.permissions.yml, N.links.menu.yml, N.links.task.yml, N.links.action.yml, N.libraries.yml, N.services.yml — only when needed. Services stay public (no public: false), and use autowire: true instead of arguments.
+- config/install/N.settings.yml with the defaults, and config/schema/N.schema.yml that describes every key (N.settings: type: config_object, label, mapping:). A module with settings always has both. The schema has only type and label for each key: no constraints.
 - src/Controller, src/Form, src/Plugin/Block, src/Plugin/Field/…, src/EventSubscriber, src/Entity … — one class per file; the namespace follows the folders (src/Form/SettingsForm.php is Drupal\\N\\Form\\SettingsForm).
 - templates/N-something.html.twig for each theme hook (declared in #[Hook('theme')] with 'variables' => […]), css/ and js/ through a library.
 - No composer.json is needed for a module without PHP packages of its own.
 
 ## How to build things
-- Plugins are found by PHP attributes, not annotations: #[Block(id: 'N_list', admin_label: new TranslatableMarkup('…'), category: new TranslatableMarkup('…'))] from Drupal\\Core\\Block\\Attribute\\Block, on a class that extends Drupal\\Core\\Block\\BlockBase with build(): array, and blockForm(), blockSubmit() and defaultConfiguration() for its settings. The same way: Drupal\\Core\\Field\\Attribute\\FieldType, FieldWidget and FieldFormatter, Drupal\\filter\\Attribute\\Filter.
+- Plugins are found by PHP attributes, not annotations: #[Block(id: 'N_list', admin_label: new TranslatableMarkup('…'), category: new TranslatableMarkup('…'))] (it has no description) from Drupal\\Core\\Block\\Attribute\\Block, on a class that extends Drupal\\Core\\Block\\BlockBase with build(): array, and blockForm(), blockSubmit() and defaultConfiguration() for its settings. The same way: Drupal\\Core\\Field\\Attribute\\FieldType, FieldWidget and FieldFormatter, Drupal\\filter\\Attribute\\Filter.
 - Dependency injection: controllers extend Drupal\\Core\\Controller\\ControllerBase and are autowired: name the services as typed arguments of the constructor (EntityTypeManagerInterface $entityTypeManager is there already as $this->entityTypeManager()). Blocks that need services implement Drupal\\Core\\Plugin\\ContainerFactoryPluginInterface with create(). \\Drupal::service() only in functions.
-- Settings form: extends Drupal\\Core\\Form\\ConfigFormBase, use Drupal\\Core\\Form\\RedundantEditableConfigNamesTrait, getFormId() and buildForm(array $form, FormStateInterface $form_state): each element has '#config_target' => 'N.settings:key', then return parent::buildForm($form, $form_state). Then submitForm() isn't needed: Drupal validates and saves.
+- Settings form: extends Drupal\\Core\\Form\\ConfigFormBase, use Drupal\\Core\\Form\\RedundantEditableConfigNamesTrait, getFormId() and buildForm(array $form, FormStateInterface $form_state): each element has '#config_target' => 'N.settings:key', then return parent::buildForm($form, $form_state). Then submitForm() isn't needed: Drupal validates and saves. Write no constructor; a form that needs a service has public static function create(ContainerInterface $container): static { $form = parent::create($container); $form->manager = $container->get('entity_type.manager'); return $form; }. An '#ajax' callback only returns a part of the form as it was built again (return $form['date_field'];); buildForm() reads the new choice with $form_state->getValue().
 - Output is a render array ('#theme', '#type', '#markup'), never a string of HTML that is echoed. It has '#cache' with the tags, contexts and max-age that fit (e.g. 'tags' => ['node_list:event'], 'contexts' => ['user.permissions']), or the page shows old data.
-- Entity queries: $storage->getQuery()->accessCheck(TRUE)-> … ->execute(); accessCheck() is required. Database: the injected Drupal\\Core\\Database\\Connection with placeholders.
+- Entity queries: $storage->getQuery()->accessCheck(TRUE)-> … ->execute(); accessCheck() is required. The fields of a content type: Drupal\\Core\\Entity\\EntityFieldManagerInterface (entity_field.manager), getFieldDefinitions('node', $type), then getType() of each ('datetime', 'daterange', 'timestamp', 'created') and getLabel(). A datetime field is stored as text in UTC: compare with gmdate('Y-m-d\\TH:i:s') (a field with only a date: gmdate('Y-m-d')), and show $node->get($field)->date?->getTimestamp() with date.formatter; created and changed are timestamps: $node->get('created')->value. Database: the injected Drupal\\Core\\Database\\Connection with placeholders.
 - JavaScript: ((Drupal, once) => { Drupal.behaviors.camelName = { attach(context) { once('N', '.selector', context).forEach(…) } }; })(Drupal, once); its library has dependencies: core/drupal and core/once (core/drupalSettings when it reads settings). No jQuery, no code from other servers.
 - Twig escapes by itself: don't use |raw. Text: {{ '…'|t }}, $this->t() with StringTranslationTrait, @placeholders for values.
 
 ## Rules
-- Every PHP file with a class starts with <?php, declare(strict_types=1); and the namespace, and follows Drupal's coding standard: two spaces, TRUE/FALSE/NULL in upper case, a docblock on each class and method ({@inheritdoc} where it fits), full parameter and return types. No closing ?>.
+- Every PHP file with a class starts with <?php, declare(strict_types=1); and the namespace, and follows Drupal's coding standard: two spaces, TRUE/FALSE/NULL in upper case, a docblock on each class and method ({@inheritdoc} where it fits), full parameter and return types. No closing ?>. Every class a file names is imported with use (interfaces in constructors and TranslatableMarkup too).
 - Keys, services, routes, permissions' functions, theme hooks, libraries and CSS classes start with N ("event_list.settings", "event-list__item").
 - Only code of modules named in dependencies. Search, History and other modules that left Drupal core in version 12 aren't there.
 - Forms are made with the Form API (it has the CSRF token); a route that changes something without a form has _csrf_token: 'TRUE'.
@@ -190,6 +238,7 @@ export const drupalModule: Kind = {
     }
     return [
       ...problems,
+      ...codeProblems(files),
       ...classProblems(files, `Drupal\\${machine}`, "Drupal"),
       ...missingClasses(machine, files),
       ...missingAssets(machine, files),

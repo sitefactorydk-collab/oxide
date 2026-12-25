@@ -163,6 +163,11 @@ export const wordpressPlugin: Kind = {
         .filter((f) => /(^|\/)block\.json$/.test(f.path))
         .flatMap((f) => versionIn(f, /^\s*"version"\s*:\s*"/m))
         .filter((p) => p.value === meta.version),
+      // So does the version of its script, or browsers keep the old one.
+      ...files
+        .filter((f) => /(^|\/)[\w.-]+\.asset\.php$/.test(f.path))
+        .flatMap((f) => versionIn(f, /['"]version['"]\s*=>\s*['"]/))
+        .filter((p) => p.value === meta.version),
     ];
   },
   slugForms: (slug) => [

@@ -81,6 +81,7 @@ import {
 } from "./disk";
 import { FileTree } from "./FileTree";
 import { forgetLog, readLog, writeLog } from "./log";
+import { phpProblems } from "./php";
 import { MAX_PROMPT_FILE, planProblem, runPlan, type PlanStep } from "./plan";
 import type { Question } from "./Steps";
 import { baseName, brief, cleanPath, formatSize, message, renamer, when } from "./text";
@@ -173,7 +174,11 @@ export function Workbench({ platform: P }: { platform: Platform }) {
     if (!open) return null;
     const item = itemOf(kinds, open, tree, null);
     const places = item.kind.versions(item.meta, tree);
-    const problems = [...item.kind.check(item.meta, tree), versionProblem(places)];
+    const problems = [
+      ...phpProblems(tree),
+      ...item.kind.check(item.meta, tree),
+      versionProblem(places),
+    ];
     return { item, places, problems: problems.filter((p): p is string => p !== null) };
   }, [kinds, open, tree]);
 
@@ -380,6 +385,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
         system: kind.system(s),
         before: plugin.list,
         base: kind.changePrompt({ meta, files: sendable, request: asked }),
+        request: asked,
         editBase: (related, others) =>
           `${kind.changePrompt({ meta, files: related, request: asked })}${
             others.length
@@ -445,6 +451,7 @@ export function Workbench({ platform: P }: { platform: Platform }) {
         system: o.kind.system(s),
         before: [],
         base: o.kind.newPrompt({ ...o, settings: s }),
+        request: o.request,
         images: o.images,
         label: `Making ${o.name}`,
         fresh: true,
@@ -1295,7 +1302,11 @@ export function Workbench({ platform: P }: { platform: Platform }) {
             run={run}
             steps={steps}
             question={question}
-            onClose={close}
+            onClose={() => {
+              // What went wrong with a new one doesn't belong to the one opened next.
+              if (!run.busy) run.clear();
+              close();
+            }}
             onCreate={create}
           />
         );

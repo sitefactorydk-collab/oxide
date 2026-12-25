@@ -139,6 +139,63 @@ function entries(xml: string, block: string): string[] {
   });
 }
 
+/** The field types Joomla 5 and 6 have for settings (libraries/src/Form/Field). */
+const FIELD_TYPES = new Set(
+  (
+    "accessiblemedia accesslevel aliastag author cachehandler calendar captcha category checkbox " +
+    "checkboxes chromestyle color combo componentlayout components contenthistory " +
+    "contentlanguage contenttype databaseconnection date datetime editor email enum file filelist " +
+    "folderlist frontendlanguage groupedlist headertag hidden imagelist int integer language " +
+    "lastvisitdaterange limitbox list media menu menuitem meter modalselect modulelayout " +
+    "moduleorder moduleposition moduletag note number ordering password plugins pluginstatus " +
+    "predefinedlist radio radiobasic range redirectstatus registrationdaterange rules " +
+    "schemaorgcomponentsections sessionhandler spacer sql status subform tag tel telephone " +
+    "templatestyle text textarea time timezone transition url user useractive usergrouplist " +
+    "userstate workflowcomponentsections workflowcondition workflowstage"
+  ).split(" "),
+);
+
+/** Settings of a type Joomla doesn't have, unless the extension brings types of its own. */
+function fieldProblems(path: string, xml: string): string[] {
+  if (/\baddfield(prefix|path)\s*=/i.test(xml)) return [];
+  return [...tag(xml, "config").matchAll(/<field\s[^>]*>/gi)].flatMap(([field]) => {
+    const kind = attribute(field, "type");
+    return !kind || FIELD_TYPES.has(kind.toLowerCase())
+      ? []
+      : [
+          `${path}: the setting “${attribute(field, "name")}” has the type “${kind}”, which Joomla doesn't have, so it becomes a plain text box.${
+            kind.toLowerCase() === "categories" ? " The type is called category." : ""
+          }`,
+        ];
+  });
+}
+
+/** A value for `bind()` that isn't a variable: a cast, a number, a text or a constant. */
+const NOT_A_VARIABLE =
+  /->bind\(\s*(?:\[[^\]]*\]|[^,()[]+),\s*(?:\(\s*(?:int|integer|string|bool|float)\s*\)|-?\d|['"]|(?:true|false|null)\b)/i;
+
+/** `bind()` keeps a reference: all values bound from one loop variable end up as the last one. */
+function bindsLoopVariable(code: string): boolean {
+  return [...code.matchAll(/foreach\s*\([^{};]*?\bas\s+(?:\$\w+\s*=>\s*)?\$(\w+)\s*\)\s*\{/g)].some(
+    (m) => {
+      // The loop's body, up to the brace that closes it.
+      const from = m.index + m[0].length;
+      let depth = 1;
+      let to = from;
+      for (; to < code.length && depth > 0; to++) {
+        if (code[to] === "{") depth++;
+        else if (code[to] === "}") depth--;
+      }
+      const body = code.slice(from, to);
+      return (
+        new RegExp(`->bind\\([^;]*?,\\s*\\$${m[1] ?? ""}\\s*[,)]`).test(body) &&
+        // One query for each turn is right.
+        !/->(setQuery|execute)\(|getQuery\(|createQuery\(/.test(body)
+      );
+    },
+  );
+}
+
 function check(type: Type, files: PluginFile[]): string[] {
   const m = manifestOf(files, type);
   if (!m) {
@@ -146,7 +203,7 @@ function check(type: Type, files: PluginFile[]): string[] {
       `No manifest: an .xml file at the top of the folder with <extension type="${type}"${type === "plugin" ? ' group="…"' : ""}>.`,
     ];
   }
-  const { xml, path, element, namespace } = m;
+  const { xml, path, element } = m;
   const problems: string[] = [];
   if (!tag(xml, "name")) problems.push(`${path} has no <name>.`);
   if (!tag(xml, "version")) problems.push(`${path} has no <version>.`);
@@ -182,8 +239,19 @@ function check(type: Type, files: PluginFile[]): string[] {
     );
   }
 
+  problems.push(...fieldProblems(path, xml));
+
   // The classes.
   const provider = files.find((f) => f.path === "services/provider.php");
+  // One folder too many (`…\\Extension`): said once, where it is wrong, and the rest is
+  // checked as if it were right.
+  const namespace = m.namespace.replace(
+    type === "module" ? /\\(Site|Administrator)$/ : /\\Extension$/,
+    "",
+  );
+  if (namespace !== m.namespace) {
+    problems.push(`${path}: the namespace should be ${namespace}, not ${m.namespace}.`);
+  }
   if (namespace) {
     const side = m.client === "administrator" ? "Administrator" : "Site";
     const root = type === "module" ? `${namespace}\\${side}` : namespace;
@@ -222,6 +290,31 @@ function check(type: Type, files: PluginFile[]): string[] {
     if (/\bJ(Factory|Uri|Text|Html|Route|Language|Plugin\w*|ModuleHelper)::/.test(f.content)) {
       problems.push(
         `${f.path} uses Joomla 3 names (JFactory, JUri, JText …) that Joomla 6 doesn't have.`,
+      );
+    }
+    if (NOT_A_VARIABLE.test(f.content)) {
+      problems.push(
+        `${f.path}: bind() has a value that isn't a variable, which stops with an error: put it in a variable first.`,
+      );
+    }
+    if (/quoteName\([^)]*['"][\w.#]+\s+AS\s+\w+['"]/i.test(f.content)) {
+      problems.push(
+        `${f.path}: quoteName() has “… AS …” inside one name, which breaks the query: quoteName('a.title', 'alias').`,
+      );
+    }
+    if (bindsLoopVariable(f.content)) {
+      problems.push(
+        `${f.path}: bind() in a loop gives every value the last one of the loop: use $query->whereIn($db->quoteName('…'), $ids).`,
+      );
+    }
+    // Layouts of LayoutHelper (layouts/…) do have one.
+    if (
+      !f.path.startsWith("layouts/") &&
+      /\$this->escape\(/.test(f.content) &&
+      !/function\s+escape\b/.test(f.content)
+    ) {
+      problems.push(
+        `${f.path} calls $this->escape(), which a ${type} doesn't have: use htmlspecialchars().`,
       );
     }
     if (/Joomla\\CMS\\Filesystem\\/.test(f.content)) {
@@ -280,11 +373,13 @@ const metaFiles = (paths: string[]) =>
 
 const RULES = (settings: Settings) => `## Rules
 - Namespaced classes only (Joomla\\CMS\\Factory, Joomla\\CMS\\Uri\\Uri, Joomla\\CMS\\Language\\Text, Joomla\\CMS\\HTML\\HTMLHelper, Joomla\\CMS\\Router\\Route …): Joomla 6 has no JFactory, JText or JUri. For files use Joomla\\Filesystem\\File, Folder and Path (Joomla\\CMS\\Filesystem is gone) or PHP's own functions.
-- Database: Joomla\\Database\\DatabaseInterface with $db->getQuery(true), quoteName() and bound values (->where($db->quoteName('id') . ' = :id')->bind(':id', $id, ParameterType::INTEGER)); never a value inside the SQL text. Respect access levels and publish dates when you list articles.
-- Input: $app->getInput() with a filter (getInt, getCmd, getString). A form that changes something checks Session::checkToken() and the user's rights. Output: $this->escape() where there is one, else htmlspecialchars($v, ENT_QUOTES, 'UTF-8').
+- Database: Joomla\\Database\\DatabaseInterface with $db->getQuery(true), quoteName() and bound values (->where($db->quoteName('id') . ' = :id')->bind(':id', $id, ParameterType::INTEGER)); never a value inside the SQL text. bind() takes a variable of its own by reference: never a number, a cast or the variable of a loop. For a list of ids use ->whereIn($db->quoteName('a.catid'), $ids), which binds them itself. One name for each quoteName('a.title'), with the alias as its second argument; brackets around conditions with OR.
+- Articles: don't write a query for them; Joomla's own model respects access levels and publish dates. $model = $app->bootComponent('com_content')->getMVCFactory()->createModel('Articles', 'Site', ['ignore_request' => true]); then $model->setState() with 'params' ($app->getParams()), 'list.start' (0), 'list.limit', 'filter.published' (1), 'filter.access' (true), 'filter.category_id' (array of ids), 'filter.language' ($app->getLanguageFilter()), 'list.ordering' ('a.publish_up') and 'list.direction' ('DESC'); then $model->getItems(): id, alias, title, introtext, images (JSON with image_intro, image_intro_alt), catid, category_title, language, publish_up. Link: Route::_(RouteHelper::getArticleRoute($item->id . ':' . $item->alias, $item->catid, $item->language)) with Joomla\\Component\\Content\\Site\\Helper\\RouteHelper. Image: HTMLHelper::_('cleanImageURL', $images->image_intro)->url.
+- Settings use Joomla's own field types: text, textarea, number, list, radio (layout="joomla.form.field.radio.switcher" for yes and no), color, calendar, media, url, email, category (extension="com_content" multiple="true" layout="joomla.form.field.list-fancy-select"), menuitem, usergrouplist, accesslevel, subform. Any other type becomes a plain text box.
+- Input: $app->getInput() with a filter (getInt, getCmd, getString). A form that changes something checks Session::checkToken() and the user's rights. Output: htmlspecialchars($v, ENT_QUOTES, 'UTF-8'); a plugin, a module and its layout have no $this->escape().
 - CSS and JavaScript: put them in media/css and media/js, install them with <media destination="…" folder="media"><folder>css</folder><folder>js</folder></media>, and load them through the WebAssetManager: $wa->registerAndUseStyle('…', '…/style.css') and registerAndUseScript('…', '…/script.js', [], ['defer' => true]), with the destination in front and without css/ or js/ (Joomla adds that). No jQuery, no code from other servers.
-- All text through language keys in language/en-GB (.ini for what is shown, .sys.ini for the name and the description), each value in double quotes. Other languages only when asked.
-- Every PHP file starts with <?php, a docblock (@package, @copyright, @license GNU General Public License version 2 or later), the namespace when it has a class, the use lines and then \\defined('_JEXEC') or die;. No closing ?> at the end.
+- All text through language keys in language/en-GB, in English (.ini for what is shown, .sys.ini for the name and the description), each value in double quotes. Other languages only when asked.
+- Every PHP file starts with <?php, a docblock (@package, @copyright, @license GNU General Public License version 2 or later), the namespace when it has a class, the use lines and then \\defined('_JEXEC') or die;. No closing ?> at the end. Every class a file names is imported with use.
 - PHP 8.1: no newer syntax (no readonly classes, typed constants or #[\\Override]).
 - Output is accessible and responsive and uses Bootstrap 5 classes only as far as Joomla's Cassiopeia template has them; own CSS classes start with the element's name.
 - Every file and folder the package has is in the manifest: what isn't listed isn't installed.
@@ -297,7 +392,7 @@ const PLUGIN_SYSTEM = (
 ## The package (one plugin)
 Group G (its folder under /plugins, e.g. "content"), element E (lower-case letters and digits, e.g. "eventlist"), class name P (E with the first letter in upper case: "Eventlist"), vendor V (${vendorOf(settings)}), group in Pascal case GP ("Content"; "editors-xtd" is "EditorsXtd"). Paths are relative to the plugin's folder:
 
-- E.xml — the manifest: <?xml version="1.0" encoding="UTF-8"?> and <extension type="plugin" group="G" method="upgrade"> with <name>PLG_G_E</name> (upper case; "-" becomes "_"), <author>, <creationDate>, <copyright>, <license>, <authorEmail>, <authorUrl>, <version>, <description>PLG_G_E_XML_DESCRIPTION</description>, <namespace path="src">V\\Plugin\\GP\\P</namespace>, <files><folder plugin="E">services</folder><folder>src</folder><folder>language</folder></files> and, for settings, <config><fields name="params"><fieldset name="basic"><field …/></fieldset></fields></config>. The attribute plugin="E" stands on exactly one entry.
+- E.xml — the manifest: <?xml version="1.0" encoding="UTF-8"?> and <extension type="plugin" group="G" method="upgrade"> with <name>PLG_G_E</name> (upper case; "-" becomes "_"), <author>, <creationDate>, <copyright>, <license>, <authorEmail>, <authorUrl>, <version>, <description>PLG_G_E_XML_DESCRIPTION</description>, <namespace path="src">V\\Plugin\\GP\\P</namespace> (without \\Extension: that is a folder in src/), <files><folder plugin="E">services</folder><folder>src</folder><folder>language</folder></files> and, for settings, <config><fields name="params"><fieldset name="basic"><field …/></fieldset></fields></config>. The attribute plugin="E" stands on exactly one entry.
 - services/provider.php — use V\\Plugin\\GP\\P\\Extension\\P; and return new class () implements ServiceProviderInterface with register(Container $container): void, which does $container->set(PluginInterface::class, function (Container $container) { $plugin = new P((array) PluginHelper::getPlugin('G', 'E')); $plugin->setApplication(Factory::getApplication()); return $plugin; }). The constructor gets only that array: no dispatcher. For the database: the class has use DatabaseAwareTrait and implements DatabaseAwareInterface (Joomla\\Database), and the provider calls $plugin->setDatabase($container->get(DatabaseInterface::class)).
   Its imports: Joomla\\CMS\\Extension\\PluginInterface, Joomla\\CMS\\Factory, Joomla\\CMS\\Plugin\\PluginHelper, Joomla\\DI\\Container, Joomla\\DI\\ServiceProviderInterface.
 - src/Extension/P.php — namespace V\\Plugin\\GP\\P\\Extension; final class P extends Joomla\\CMS\\Plugin\\CMSPlugin implements Joomla\\Event\\SubscriberInterface, with public static function getSubscribedEvents(): array ('onSomething' => 'method'), and one method for each event that takes the event object. Settings: $this->params->get('key', default). Set protected $autoloadLanguage = true when it shows text.

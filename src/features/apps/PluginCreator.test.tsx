@@ -26,6 +26,8 @@ import {
   snapshot,
 } from "../../../utility-apps/_shared/workbench/checkpoints";
 import { loadPlugin } from "../../../utility-apps/_shared/workbench/disk";
+import { phpProblems, syntaxProblem } from "../../../utility-apps/_shared/workbench/php";
+import { languageFor } from "../../../utility-apps/_shared/workbench/plan";
 import { isText, renamer } from "../../../utility-apps/_shared/workbench/text";
 import {
   DEFAULT_SETTINGS,
@@ -73,7 +75,13 @@ const EXAMPLES = [
     zip: "event-list-1.2.0.zip",
     name: "Event List",
     slug: "event-list",
-    versions: ["event-list.php", "event-list.php", "readme.txt", "blocks/events/block.json"],
+    versions: [
+      "event-list.php",
+      "event-list.php",
+      "readme.txt",
+      "blocks/events/block.json",
+      "blocks/events/editor.asset.php",
+    ],
   },
   {
     kind: joomlaPlugin,
@@ -252,6 +260,57 @@ describe("the Plugin Creator's kinds", () => {
     ).toEqual([
       "src/Extension/Price.php: the namespace is Acme\\Plugin\\Content\\Prices\\Extension, but Joomla looks for Acme\\Plugin\\Content\\Price\\Extension.",
     ]);
+    // One folder too many in the manifest: said there, not for the two files that are right.
+    expect(
+      problems(xml, (t) => t.replace("Content\\Price<", "Content\\Price\\Extension<")),
+    ).toEqual([
+      "price.xml: the namespace should be Acme\\Plugin\\Content\\Price, not Acme\\Plugin\\Content\\Price\\Extension.",
+    ]);
+    // PHP that Joomla stops at, or that gives the wrong rows.
+    const withCode = (code: string) =>
+      problems("src/Extension/Price.php", (t) => t.replace(/\}\s*$/, `${code}\n}\n`));
+    expect(withCode("function a($v) { return $this->escape($v); }")).toEqual([
+      "src/Extension/Price.php calls $this->escape(), which a plugin doesn't have: use htmlspecialchars().",
+    ]);
+    for (const value of ["1", "(int) $id", "'x'", "true"]) {
+      expect(
+        withCode(`function a($q, $id) { $q->bind(':id', ${value}, ParameterType::INTEGER); }`),
+      ).toEqual([
+        "src/Extension/Price.php: bind() has a value that isn't a variable, which stops with an error: put it in a variable first.",
+      ]);
+    }
+    expect(
+      withCode(
+        "function a($q, $ids) { foreach ($ids as $i => $id) { $q->bind(':id' . $i, $id); } }",
+      ),
+    ).toEqual([
+      "src/Extension/Price.php: bind() in a loop gives every value the last one of the loop: use $query->whereIn($db->quoteName('…'), $ids).",
+    ]);
+    for (const fine of [
+      "function a($q, $id) { $q->bind(':id', $id, ParameterType::INTEGER); }",
+      "function a($q, $ids) { foreach ($ids as $i => &$id) { $q->bind(':id' . $i, $id); } }",
+      "function a($db, $ids) { foreach ($ids as $id) { $q = $db->getQuery(true)->bind(':id', $id); $db->setQuery($q)->execute(); } }",
+    ]) {
+      expect(withCode(fine)).toEqual([]);
+    }
+    expect(
+      withCode("function a($db) { return $db->quoteName(['a.id', 'c.title AS cat']); }"),
+    ).toEqual([
+      "src/Extension/Price.php: quoteName() has “… AS …” inside one name, which breaks the query: quoteName('a.title', 'alias').",
+    ]);
+    // A type of setting Joomla doesn't have, unless the extension brings its own.
+    const field = (type: string, more = "") =>
+      problems(xml, (t) =>
+        t.replace(
+          "</extension>",
+          `<config><fields name="params"${more}><field name="cats" type="${type}" /></fields></config></extension>`,
+        ),
+      );
+    expect(field("categories")).toEqual([
+      "price.xml: the setting “cats” has the type “categories”, which Joomla doesn't have, so it becomes a plain text box. The type is called category.",
+    ]);
+    expect(field("category")).toEqual([]);
+    expect(field("Prices", ' addfieldprefix="Acme\\Field"')).toEqual([]);
     const { [xml]: manifest = "", ...rest } = files;
     expect(check(joomlaPlugin, { ...rest, "manifest.xml": manifest })).toEqual([
       "manifest.xml should be named price.xml, or Joomla doesn't find its settings.",
@@ -270,6 +329,50 @@ describe("the Plugin Creator's kinds", () => {
     expect(check(joomlaModule, but(module, "src/Dispatcher/Dispatcher.php", null))).toEqual([
       "Nothing shows the module: src/Dispatcher/Dispatcher.php is missing.",
     ]);
+  });
+
+  it("Drupal: finds code that stops when a page is opened", () => {
+    const files = drupalFiles();
+    const problems = (more: Record<string, string>) =>
+      check(drupalModule, { ...files, ...more }).filter((p) => !p.includes("which isn't"));
+    const php = (space: string, body: string) =>
+      `<?php\nnamespace Drupal\\event_list\\${space};\n${body}`;
+    expect(
+      problems({
+        "event_list.services.yml":
+          "services:\n  event_list.events:\n    class: Drupal\\event_list\\Form\\SettingsForm\n    public: FALSE\n",
+        "src/A/A.php": php(
+          "A",
+          "class A { function b($c) { return $c->get('event_list.events'); } }",
+        ),
+      }),
+    ).toEqual([
+      "src/A/A.php asks for the service event_list.events, which is “public: false”: leave that line out of the .services.yml.",
+    ]);
+    expect(
+      problems({
+        "src/Plugin/Block/B.php": php(
+          "Plugin\\Block",
+          "#[Block(\n  id: 'b',\n  description: 'x',\n)]\nclass B {}",
+        ),
+      }),
+    ).toEqual(["src/Plugin/Block/B.php: #[Block] has no description."]);
+    expect(
+      problems({
+        "src/Form/F.php": php(
+          "Form",
+          "class F extends ConfigFormBase { function __construct($c) { parent::__construct($c, 'x'); } }",
+        ),
+      })[0],
+    ).toContain("also needs the TypedConfigManagerInterface");
+    expect(
+      problems({
+        "src/A/A.php": php(
+          "A",
+          "class A { function b($m) { return $m->getStorage('field_storage_config')->loadByProperties(['bundle' => 'x']); } }",
+        ),
+      })[0],
+    ).toContain("field_storage_config has no bundle");
   });
 
   it("Drupal: finds what would go wrong", () => {
@@ -374,6 +477,93 @@ describe("renaming a copy", () => {
   });
 });
 
+describe("the plan's summary", () => {
+  it("is in English for an English request, else in the request's language", () => {
+    for (const r of [
+      "Add a heading",
+      "a block and the shortcode",
+      "Fix what would cause trouble when installing",
+      "",
+    ]) {
+      expect(languageFor(r)).toBe("English");
+    }
+    for (const r of ["Tilføj en overskrift over tabellen", "Gør knappen blå og større"]) {
+      expect(languageFor(r)).toContain("language of the request");
+    }
+  });
+});
+
+describe("PHP that can't run (found without PHP)", () => {
+  const line = (code: string) => {
+    const p = syntaxProblem(`<?php\n${code}\n`);
+    return p && `${p.line}: ${p.what}`;
+  };
+
+  it("brackets, texts, values and “;”", () => {
+    expect(line("declare(strict_types=);")).toBe("2: something is missing after “=”");
+    expect(line("function a() {\n  return [1, 2;\n}")).toContain("“}” doesn't fit “[” from line 3");
+    expect(line("if ($a) {\n  b();")).toBe("2: “{” is never closed");
+    expect(line("}")).toBe("2: “}” closes nothing");
+    expect(line("$a = 'it's';")).not.toBeNull();
+    expect(line("/* no end")).toBe("2: a comment starts here and never ends");
+    expect(line("$a = b()\n$c = 1;")).toBe("2: a “;” or an operator is missing after “)”");
+    expect(line("$a = $b\nreturn $a;")).toBe("2: a “;” or an operator is missing after “$b”");
+    expect(line("if ($a) {\n  return 1\n}")).toBe("3: a “;” is missing at the end");
+    expect(line("use A\\B\nuse C\\D;")).toBe("2: a “;” is missing after this “use”");
+  });
+
+  it("says nothing about code that runs", () => {
+    for (const fine of [
+      '$a = "{$b["x"]} it\'s"; # it\'s',
+      "$a = <<<EOT\n  it's { ( \"\n  EOT;",
+      "if ($a) return $b; else $c = (int) $d;",
+      "foreach ($a as $b) echo $b ?><p>it's {</p><?php ;",
+      "$a = match (true) { $b => 1, default => 2 };",
+      "$f = strlen(...); $a?->b(); fn (?A $x): B|C => $x;",
+      "#[Attr(1)]\nfinal class A { public function b(#[C] $d) {} }",
+      "return new class ($a) extends B implements C {};",
+      "while ($a): $b++; endwhile;",
+    ]) {
+      expect(line(fine), fine).toBeNull();
+    }
+  });
+
+  it("names that are used but not imported", () => {
+    const b = { path: "src/B.php", content: "<?php\nnamespace X\\Y;\nclass B {}\n" };
+    const a = (code: string) =>
+      phpProblems([b, { path: "src/A.php", content: `<?php\nnamespace X\\Y;\n${code}` }]);
+    expect(
+      a(
+        "use P\\{Q, R as S};\nuse T\\U;\nclass A extends B implements Q {\n  use U;\n  public function __construct(protected readonly V $v, ?S $s, int|string $n = 1) {}\n  function w(): static { return new W(\\DateTime::ATOM, self::Z, B::class); }\n}\n",
+      ),
+    ).toEqual(["src/A.php uses W, V without importing them: a “use …;” line is missing."]);
+    // Without a namespace every class can be named as it is.
+    expect(phpProblems([{ path: "a.php", content: "<?php\nnew WP_Query();\n" }])).toEqual([]);
+    // Other people's code isn't checked.
+    expect(phpProblems([{ path: "vendor/a.php", content: "<?php }" }])).toEqual([]);
+  });
+
+  it("is quiet about every example", () => {
+    for (const x of EXAMPLES) expect(phpProblems(asFiles(x.files)), x.name).toEqual([]);
+  });
+
+  it("is shown in the editor", async () => {
+    const files = wpFiles();
+    const main = files["event-list.php"] ?? "";
+    const { api } = memoryFolder(
+      inFolder("event-list", {
+        ...files,
+        "event-list.php": `${main}\nadd_action( 'init', 'x' )\n$a = 1;\n`,
+      }),
+    );
+    fakeSdk(api);
+    mountPluginCreator();
+    await screen.findByText("Event List");
+    press("Edit Event List");
+    expect(await screen.findByText(/PHP stops here: a “;”/)).toBeInTheDocument();
+  });
+});
+
 describe("the Plugin Creator", () => {
   const generate = async (dialog: HTMLElement, name: string, request: string) => {
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: name } });
@@ -388,6 +578,57 @@ describe("the Plugin Creator", () => {
     const [name, bytes] = sdk.files.save.mock.calls[0] as [string, Uint8Array];
     return { name, zip: await JSZip.loadAsync(bytes) };
   };
+
+  it("what went wrong with a new plugin isn't shown in another one", async () => {
+    const { api } = memoryFolder(inFolder("event-list", wpFiles()));
+    const sdk = fakeSdk(api);
+    sdk.ai.json.mockRejectedValue(new Error("The model's answer was cut off."));
+    mountPluginCreator();
+    await screen.findByText("Event List");
+    press("New plugin");
+    const dialog = screen.getByRole("dialog", { name: "New plugin" });
+    await generate(dialog, "Price", "A price");
+    expect(await within(dialog).findByText(/cut off/)).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+    press("Edit Event List");
+    expect(await screen.findByLabelText("What to change")).toBeInTheDocument();
+    expect(screen.queryByText(/cut off/)).toBeNull();
+  });
+
+  it("asks once more when the model says a planned file needs no change, and says so when it stays", async () => {
+    const { api, fs } = memoryFolder(inFolder("event-list", wpFiles()));
+    const sdk = fakeSdk(api);
+    sdk.ai.json.mockResolvedValue({
+      summary: "Changed both.",
+      files: ["event-list.php", "readme.txt"].map((path) => ({
+        path,
+        action: "edit",
+        purpose: "a heading",
+      })),
+    });
+    const main = wpFiles()["event-list.php"] ?? "";
+    const same = { ...edited(""), changed: false, edits: [] };
+    sdk.ai.edit
+      .mockResolvedValueOnce(same)
+      .mockResolvedValueOnce(edited(`${main}\n// heading\n`))
+      .mockResolvedValue(same);
+    mountPluginCreator();
+    await screen.findByText("Event List");
+    press("Edit Event List");
+    fireEvent.change(await screen.findByLabelText("What to change"), {
+      target: { value: "Add a heading" },
+    });
+    press("Apply changes");
+    expect(
+      await screen.findByText("event-list.php (edited, 1 change), readme.txt (not changed)"),
+    ).toBeInTheDocument();
+    expect([...fs.entries()].find(([p]) => p.endsWith("event-list/event-list.php"))?.[1]).toContain(
+      "// heading",
+    );
+    const asked = sdk.ai.edit.mock.calls.map((c) => c[0] as { request: string; thinking: boolean });
+    expect(asked.map((c) => c.thinking)).toEqual([false, true, false, true]);
+    expect(asked[1]?.request).toContain("nothing has to change");
+  });
 
   it("makes a Joomla plugin of a group, and nothing it writes leaves the folder", async () => {
     const { api, fs } = memoryFolder();

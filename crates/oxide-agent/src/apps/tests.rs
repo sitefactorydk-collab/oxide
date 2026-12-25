@@ -906,6 +906,48 @@ async fn json_calls_ask_for_structured_output_and_explain_a_cut_off_answer() {
 }
 
 #[tokio::test]
+async fn a_plan_that_thinking_left_no_room_for_is_asked_again_without_thinking() {
+    let thought = |t: &str| Step::Event(ChatEvent::ThinkingDelta(t.into()));
+    let cut = || Step::Event(ChatEvent::Stop(oxide_core::StopReason::MaxTokens));
+    let f = fixture(vec![
+        // Thought first, and the answer didn't fit any more.
+        vec![thought("Let me think…"), text("{\"ok\": "), cut()],
+        vec![text("{\"ok\": 1}")],
+        // Strata says it as an error.
+        vec![Step::Reject(
+            500,
+            "structured output was incomplete (finish_reason=length); increase the output budget",
+        )],
+        vec![text("{\"ok\": 2}")],
+        // Too long without thinking too: the message, not a third try.
+        vec![thought("Hm"), text("{\"ok\": "), cut()],
+        vec![text("{\"ok\": [1, 2, "), cut()],
+    ])
+    .await;
+    allow(&f, TABLE, &[AppCapability::Text]).await;
+    let call = |id: &'static str| {
+        f.runtime.call(
+            TABLE,
+            id,
+            "text.generate",
+            json!({ "prompt": "x", "json": {"type": "object"} }),
+            quiet(),
+        )
+    };
+    assert_eq!(call("a").await.expect("again")["json"], json!({"ok": 1}));
+    assert_eq!(call("b").await.expect("again")["json"], json!({"ok": 2}));
+    let e = call("c").await.expect_err("cut off");
+    assert!(e.message.contains("cut off"), "{}", e.message);
+    let reqs = f.fake.requests();
+    assert_eq!(reqs.len(), 6);
+    for pair in reqs.chunks(2) {
+        assert_eq!(pair[0].thinking, oxide_llm::Thinking::Default);
+        assert_eq!(pair[1].thinking, oxide_llm::Thinking::Off);
+        assert!(pair[1].json_schema.is_some());
+    }
+}
+
+#[tokio::test]
 async fn ai_edit_applies_edit_blocks_retries_once_and_falls_back_to_a_rewrite() {
     let site = "<?php\nclass A {\n    public function render() {\n        $title = 'x';\n        return $title;\n    }\n\n    public function css() {\n        return '';\n    }\n}\n";
     let blocks =

@@ -214,6 +214,12 @@ impl RequestStats {
     }
 }
 
+/// Whether a server's error says that structured output stopped at the output limit
+/// (Strata: “structured output was incomplete (finish_reason=length)”).
+fn ran_out(error: &str) -> bool {
+    error.contains("finish_reason=length")
+}
+
 /// Why a JSON answer that hit the output limit can't be used, and what helps.
 fn cut_off(chars: usize) -> String {
     format!(
@@ -768,8 +774,8 @@ impl AppRuntime {
         // `thinking: false` asked for explicitly: switch it off on local OpenAI-compatible
         // servers too, whose models' switch isn't known (LM Studio's Gemma 4 thinks for
         // minutes otherwise). A server that refuses the switch is asked again without it.
-        let force_off = p.get("thinking").and_then(Value::as_bool) == Some(false)
-            && !matches!(config.kind, ProviderKind::OpenAi | ProviderKind::Anthropic);
+        let can_switch_off = !matches!(config.kind, ProviderKind::OpenAi | ProviderKind::Anthropic);
+        let force_off = p.get("thinking").and_then(Value::as_bool) == Some(false) && can_switch_off;
         // The schema also goes to the provider as structured output (OpenAI-compatible
         // `response_format`, Anthropic `output_config.format`), so servers that constrain
         // sampling with it (LM Studio, llama.cpp) can only answer with matching JSON.
@@ -830,7 +836,8 @@ impl AppRuntime {
                     }
                 }
                 stats.log(&model_id, structured, thinking_off, stop);
-                Ok::<(String, Option<StopReason>), AppCallError>((text, stop))
+                let thought = stats.thinking_chars > 0;
+                Ok::<(String, Option<StopReason>, bool), AppCallError>((text, stop, thought))
             }
         };
         // With JSON the pieces only tell the app that the model is writing.
@@ -845,7 +852,30 @@ impl AppRuntime {
             off = false;
             first = run(base(messages.clone(), true, off), live).await;
         }
-        let (text, stop) = match first {
+        // A model that thought the output limit away: once more without thinking, so the
+        // whole limit is there for the answer.
+        let out_of_room = match &first {
+            Ok((text, stop, thought)) => {
+                json_mode.is_some()
+                    && *thought
+                    && *stop == Some(StopReason::MaxTokens)
+                    && parse_json_answer(text).is_err()
+            }
+            Err(e) => schema.is_some() && ran_out(&e.message),
+        };
+        if out_of_room && !off && can_switch_off {
+            tracing::info!(model = %model_id, "no room left for the answer: again without thinking");
+            match run(base(messages.clone(), true, true), live).await {
+                Ok(again) => {
+                    off = true;
+                    first = Ok(again);
+                }
+                Err(e) => {
+                    tracing::info!(model = %model_id, error = %e.message, "that didn't work either");
+                }
+            }
+        }
+        let (text, stop, _) = match first {
             Err(e) if schema.is_some() => {
                 // A server that refuses structured output: ask once more without it (the
                 // system prompt still asks for the JSON).
@@ -882,7 +912,7 @@ impl AppRuntime {
                 retry.push(ChatMessage::user(format!(
                     "That wasn't usable: {first}. Reply again with only the JSON value."
                 )));
-                let (again, stop) = run(base(retry, true, off), false).await?;
+                let (again, stop, _) = run(base(retry, true, off), false).await?;
                 if stop == Some(StopReason::MaxTokens) && parse_json_answer(&again).is_err() {
                     return Err(failed(cut_off(again.chars().count())));
                 }

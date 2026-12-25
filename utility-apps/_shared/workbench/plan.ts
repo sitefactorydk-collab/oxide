@@ -62,21 +62,37 @@ const PLAN_SCHEMA = {
 const MAX_PLAN_FILES = 40;
 /** Files above this aren't sent to the model. */
 export const MAX_PROMPT_FILE = 150_000;
-/** Output limits: the plan is short; each file is written in a request of its own. */
-const PLAN_TOKENS = 8000;
+/**
+ * Output limits: each file is written in a request of its own. The plan is short, but local
+ * models often think 5,000 tokens or more before they write it.
+ */
+const PLAN_TOKENS = 16000;
 const FILE_TOKENS = 16000;
 
-const PLAN_RULES = (fresh: boolean) => `## Step 1: the plan
+/**
+ * The language for the summary. Small models that are left to find it out answer an English
+ * request in Dutch or French now and then, so English is said outright.
+ */
+export const languageFor = (request: string) =>
+  request.trim() === "" || /\b(?:the|and|with|that|when|should|make|add|from)\b/i.test(request)
+    ? "English"
+    : "the language of the request (English when you aren't sure)";
+
+const PLAN_RULES = (fresh: boolean, request: string) => `## Step 1: the plan
 Don't write any code yet. ${
   fresh
     ? "List every file the plugin needs, in the order they should be written (the manifest or main file first)."
     : "List only the files to create, update or delete for this change, in the order they should be written."
-} For each file give "path" (relative to the plugin's folder), "action" and "purpose": what goes in the file (for a change: exactly what changes in it), naming what other files rely on (classes, functions, settings keys, CSS classes, language keys). Actions: "create" for a new file (written whole); for an existing file "edit" when only some parts change (they are changed with edit blocks and the rest stays as it is; prefer this) or "rewrite" when most of the file changes (written whole); "delete" to remove a file. The files are handled one by one afterwards, each from this plan, so make it precise. "summary" says in one to three sentences what you will do, in the user's language.
+} For each file give "path" (relative to the plugin's folder), "action" and "purpose": what goes in the file (for a change: exactly what changes in it), naming what other files rely on (classes, functions, settings keys, CSS classes, language keys). Actions: "create" for a new file (written whole); for an existing file "edit" when only some parts change (they are changed with edit blocks and the rest stays as it is; prefer this) or "rewrite" when most of the file changes (written whole); "delete" to remove a file. The files are handled one by one afterwards, each from this plan, so make it precise. "summary" says in one to three sentences what you will do, in ${languageFor(request)}.
 Answer with JSON only: {"summary": "…", "files": [{"path": "…", "action": "edit", "purpose": "…"}]}.`;
 
 /** The request for one existing file, changed through `ai.edit`. */
 const EDIT_REQUEST = (step: PlanStep) =>
   `Change ${step.path} as the plan says: ${step.purpose}. Keep it consistent with the plugin's other files and the files already changed in this step (the same names, keys and classes).`;
+
+/** Asked once more, when the model says that a file it planned to change needs no change. */
+const EDIT_AGAIN = (step: PlanStep) =>
+  `${EDIT_REQUEST(step)} This was asked before, and the answer was that nothing has to change. Look at the file again: if what the plan says isn't in it yet, make that change now.`;
 
 const FILE_RULES = (step: PlanStep) => `## Now write one file
 Write the complete ${step.action === "rewrite" ? "new version of" : "content of"} ${step.path} (${step.purpose}). Follow the plan and the instructions, and keep it consistent with the plugin's other files and the files already written in this step (the same names, keys and classes). Answer with the file's content only: no Markdown code fences, no explanations before or after.`;
@@ -161,6 +177,8 @@ export interface PlanOptions {
   /** The plugin's files when the request was made. */
   before: PluginFile[];
   base: string;
+  /** What the user asked for, in their own words. */
+  request: string;
   /**
    * The prompt for editing one existing file: the plugin's related files in full and the
    * others by name (a smaller request than `base`, which carries every file).
@@ -200,7 +218,7 @@ export async function runPlan(o: PlanOptions): Promise<PlanRun> {
   try {
     const plan = await ai.json<PlanAnswer>({
       system,
-      prompt: `${o.base}\n\n${PLAN_RULES(o.fresh)}`,
+      prompt: `${o.base}\n\n${PLAN_RULES(o.fresh, o.request)}`,
       images,
       schema: PLAN_SCHEMA,
       maxTokens: PLAN_TOKENS,
@@ -277,31 +295,40 @@ export async function runPlan(o: PlanOptions): Promise<PlanRun> {
           : planned;
         let r: Awaited<ReturnType<typeof ai.edit>>;
         try {
-          r = await ai.edit({
-            system,
-            path: step.path,
-            content: current,
-            context,
-            request: EDIT_REQUEST(step),
-            images,
-            mode: step.action === "rewrite" ? "rewrite" : "edit",
-            maxTokens: FILE_TOKENS,
-            thinking: settings.thinkFiles,
-            signal,
-            onStage: (stage) =>
-              show(i, {
-                stage:
-                  stage === "edits" ? "edit blocks" : stage === "retry" ? "retrying" : "rewriting",
-              }),
-            onText: (_delta, all) => show(i, { chars: all.length }),
-          });
+          const edit = (request: string, thinking: boolean) =>
+            ai.edit({
+              system,
+              path: step.path,
+              content: current,
+              context,
+              request,
+              images,
+              mode: step.action === "rewrite" ? "rewrite" : "edit",
+              maxTokens: FILE_TOKENS,
+              thinking,
+              signal,
+              onStage: (stage) =>
+                show(i, {
+                  stage:
+                    stage === "edits"
+                      ? "edit blocks"
+                      : stage === "retry"
+                        ? "retrying"
+                        : "rewriting",
+                }),
+              onText: (_delta, all) => show(i, { chars: all.length }),
+            });
+          r = await edit(EDIT_REQUEST(step), settings.thinkFiles);
+          // Small models sometimes say so without looking: this time they think first.
+          if (!r.changed) r = await edit(EDIT_AGAIN(step), true);
         } catch (e) {
           show(i, { status: "failed" });
           if (codeOf(e) === "cancelled" || codeOf(e) === "denied") throw e;
           throw new Error(`${step.path}: ${message(e)}`);
         }
         if (!r.changed) {
-          show(i, { status: "done", result: "no change needed" });
+          show(i, { status: "done", result: "not changed" });
+          run.labels.push(`${step.path} (not changed)`);
           continue;
         }
         content = r.content;
