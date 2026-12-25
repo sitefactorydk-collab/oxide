@@ -1,0 +1,192 @@
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { describe, expect, it } from "vitest";
+import { ai, app, settingsChanged } from "@/appframe/sdk";
+import { fakeHost, type Answer } from "@/test/mountApp";
+import {
+  EmptyState,
+  Field,
+  HistoryButton,
+  TextInput,
+  ToolShell,
+  useDraft,
+  useHistory,
+  useRun,
+} from ".";
+
+/** A small tool on the kit: the text goes to the model, the answer is the result. */
+function Tool() {
+  const [d, set] = useDraft({ text: "" });
+  const run = useRun();
+  const history = useHistory<string>();
+  const [out, setOut] = useDraft({ out: "" }, "out");
+  const go = () =>
+    void run.start(async (c) => {
+      c.step("Writing");
+      const r = await ai.text({
+        prompt: d.text,
+        signal: c.signal,
+        onText: (_piece, all) => setOut({ out: all }),
+      });
+      setOut({ out: r.text });
+      if (r.truncated) c.cutOff();
+      await history.add({ title: d.text, data: r.text });
+    });
+  return (
+    <ToolShell
+      inputTitle="Text"
+      inputActions={<HistoryButton history={history} onOpen={(o) => setOut({ out: o })} />}
+      input={
+        <Field label="Your text" hint="Any text">
+          <TextInput value={d.text} onChange={(e) => set({ text: e.target.value })} />
+        </Field>
+      }
+      run={run}
+      runLabel="Generate"
+      canRun={d.text !== ""}
+      onRun={go}
+      needsVision
+    >
+      {out.out ? <p>{out.out}</p> : <EmptyState title="Nothing yet" />}
+    </ToolShell>
+  );
+}
+
+const says =
+  (text: string, truncated = false): Answer =>
+  () => ({ text, model: "m", truncated });
+
+async function type(text: string) {
+  const input = await screen.findByLabelText("Your text");
+  fireEvent.change(input, { target: { value: text } });
+}
+const generate = () => fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+
+describe("the UI kit", () => {
+  it("runs with Ctrl+Enter, shows the result and keeps the inputs and the result", async () => {
+    const host = fakeHost({ "text.generate": says("Hello") });
+    const first = render(<Tool />);
+    expect(screen.getByRole("button", { name: "Generate" })).toBeDisabled();
+    fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    expect(host.of("text.generate")).toHaveLength(0);
+    await type("hi");
+    expect(screen.getByLabelText("Your text")).toHaveAccessibleDescription("Any text");
+    fireEvent.keyDown(window, { key: "Enter", ctrlKey: true });
+    expect(await screen.findByText("Hello")).toBeInTheDocument();
+    first.unmount();
+
+    // Next visit: the text is there again, and the result in the history.
+    render(<Tool />);
+    await waitFor(() => expect(screen.getByLabelText("Your text")).toHaveValue("hi"));
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    const list = await screen.findByRole("dialog", { name: "History" });
+    expect(await within(list).findByText("hi")).toBeInTheDocument();
+    fireEvent.click(within(list).getByRole("button", { name: "Delete hi" }));
+    expect(await within(list).findByText(/will be listed here/)).toBeInTheDocument();
+    await waitFor(() =>
+      expect([...host.store.keys()].filter((k) => k.startsWith("results:"))).toEqual([]),
+    );
+  });
+
+  it("stops, and keeps what had arrived", async () => {
+    fakeHost({
+      "text.generate": async (_p, { event }) => {
+        event({ type: "delta", text: "Half a" });
+        await new Promise(() => {});
+      },
+    });
+    render(<Tool />);
+    await type("hi");
+    generate();
+    expect(await screen.findByText("Half a")).toBeInTheDocument();
+    expect(screen.getByText(/^Writing/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Stop" }));
+    expect(await screen.findByText(/^Stopped/)).toBeInTheDocument();
+    expect(screen.getByText("Half a")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled();
+  });
+
+  it("says when an answer was cut off, failed, or wasn't allowed", async () => {
+    let answer: Answer = says("Half", true);
+    const host = fakeHost({ "text.generate": (p, o) => answer(p, o) });
+    render(<Tool />);
+    await type("hi");
+    generate();
+    expect(await screen.findByText("The answer isn't complete")).toBeInTheDocument();
+
+    answer = () => {
+      throw { code: "failed", message: "The server is down." };
+    };
+    generate();
+    const failed = await screen.findByRole("alert");
+    expect(failed).toHaveTextContent("The server is down.");
+
+    answer = () => {
+      throw { code: "denied", message: "no" };
+    };
+    fireEvent.click(within(failed).getByRole("button", { name: "Try again" }));
+    expect(await screen.findByText("This needs your permission")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Open settings" }));
+    await waitFor(() => expect(host.of("app.openSettings")).toHaveLength(1));
+  });
+
+  it("warns about a model that sees no images, and follows the app's settings", async () => {
+    let info = { textModel: "lmstudio/small", vision: false };
+    fakeHost({ "app.info": () => info });
+    render(<Tool />);
+    expect(await screen.findByText("This model may not see images")).toBeInTheDocument();
+    expect(screen.getByText("small")).toBeInTheDocument();
+    info = { textModel: "strata/big", vision: true };
+    await act(async () => settingsChanged());
+    expect(await screen.findByText("big")).toBeInTheDocument();
+    expect(screen.queryByText("This model may not see images")).not.toBeInTheDocument();
+  });
+
+  it("saves the last 20 results, fewer when the storage is full, none when it is off", async () => {
+    let room = Infinity;
+    const store = new Map<string, unknown>();
+    fakeHost({
+      "text.generate": (p) => ({ text: `re: ${String(p.prompt)}`, model: "m", truncated: false }),
+      "storage.get": (p) => store.get(String(p.key)) ?? null,
+      "storage.set": (p) => {
+        const key = String(p.key);
+        const held = [...store.keys()].filter((k) => k.startsWith("results:")).length;
+        if (key.startsWith("results:") && key !== "results:off" && held >= room) {
+          throw { code: "failed", message: "full" };
+        }
+        store.set(key, structuredClone(p.value));
+      },
+      "storage.delete": (p) => void store.delete(String(p.key)),
+    });
+    render(<Tool />);
+    const run = async (text: string) => {
+      await type(text);
+      generate();
+      await screen.findByText(`re: ${text}`);
+      await waitFor(() => expect(screen.getByRole("button", { name: "Generate" })).toBeEnabled());
+    };
+    const saved = () => (store.get("results") as Array<{ title: string }>).map((e) => e.title);
+    for (let i = 1; i <= 22; i++) await run(`n${i}`);
+    expect(saved()).toHaveLength(20);
+    expect(saved()[0]).toBe("n22");
+    expect([...store.keys()].filter((k) => k.startsWith("results:"))).toHaveLength(20);
+
+    room = 12;
+    await run("tight");
+    expect(saved()[0]).toBe("tight");
+    expect(saved()).toHaveLength(10);
+
+    fireEvent.click(screen.getByRole("button", { name: "History" }));
+    fireEvent.click(await screen.findByRole("switch", { name: "Save results" }));
+    await run("not kept");
+    expect(saved()[0]).toBe("tight");
+  });
+
+  it("tells an app about its settings until it stops listening", () => {
+    let n = 0;
+    const off = app.onSettings(() => n++);
+    settingsChanged();
+    off();
+    settingsChanged();
+    expect(n).toBe(1);
+  });
+});

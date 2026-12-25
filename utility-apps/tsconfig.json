@@ -4,6 +4,7 @@
     "types": [],
     "paths": {
       "oxide": ["../src/appframe/sdk.ts"],
+      "oxide/ui": ["../src/appframe/ui/index.ts"],
       "@/*": ["../src/*"]
     }
   },

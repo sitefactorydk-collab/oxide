@@ -39,6 +39,8 @@ export function AppFrame({
   events: frameEvents,
   control,
   onFixError,
+  onOpenSettings,
+  settingsSaved = 0,
 }: {
   bundle: AppBundle;
   reloadKey: number;
@@ -48,6 +50,10 @@ export function AppFrame({
   control?: MutableRefObject<FrameControl | null>;
   /** Offered on the error bar as **Fix with AI**. */
   onFixError?: (message: string) => void;
+  /** Opens the app's settings when the app asks (`app.openSettings`). */
+  onOpenSettings?: () => void;
+  /** Goes up each time the app's settings are saved. */
+  settingsSaved?: number;
 }) {
   const frame = useRef<HTMLIFrameElement>(null);
   const eventsRef = useRef(frameEvents);
@@ -55,6 +61,9 @@ export function AppFrame({
   const theme = useResolvedTheme();
   const themeRef = useRef(theme);
   themeRef.current = theme;
+  const openSettings = useRef(onOpenSettings);
+  openSettings.current = onOpenSettings;
+  const canOpenSettings = Boolean(onOpenSettings);
   const [questions, setQuestions] = useState<Question[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [dropProblem, setDropProblem] = useState<string | null>(null);
@@ -86,6 +95,7 @@ export function AppFrame({
           ]),
         ),
       instance,
+      canOpenSettings ? () => openSettings.current?.() : undefined,
     );
     // Streamed text and progress of running calls.
     const live = new Map<string, string>();
@@ -183,7 +193,7 @@ export function AppFrame({
       // Calls still running are stopped with the frame.
       for (const id of live.keys()) host.cancel(id.slice(instance.length + 1));
     };
-  }, [callId, app.id, app.name, app.entry, bundle.files, instance, control]);
+  }, [callId, app.id, app.name, app.entry, bundle.files, instance, control, canOpenSettings]);
 
   useEffect(() => {
     frame.current?.contentWindow?.postMessage(
@@ -191,6 +201,15 @@ export function AppFrame({
       "*",
     );
   }, [theme]);
+
+  // The app hears that its settings were saved (the model it shows may have changed).
+  useEffect(() => {
+    if (!settingsSaved) return;
+    frame.current?.contentWindow?.postMessage(
+      { source: "oxide-host", type: "settings" } satisfies HostToFrame,
+      "*",
+    );
+  }, [settingsSaved]);
 
   // Tauri takes file drops on the window (the frame's own drop events never fire), so drags
   // and drops over the frame are forwarded to it with the files read by Oxide.

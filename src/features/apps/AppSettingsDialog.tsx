@@ -20,6 +20,7 @@ import {
   useChooseAppFolder,
   useClearAppFolder,
   useClearAppStorage,
+  useGrantCapability,
   useSaveAppPrefs,
   useSetAppKey,
 } from "./queries";
@@ -38,10 +39,13 @@ export function AppSettingsDialog({
   app,
   open,
   onOpenChange,
+  onSaved,
 }: {
   app: UtilityApp;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The app's model or permissions were saved. */
+  onSaved?: () => void;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -61,18 +65,27 @@ export function AppSettingsDialog({
               </IconButton>
             </Dialog.Close>
           </div>
-          {open && <SettingsBody app={app} onDone={() => onOpenChange(false)} />}
+          {open && <SettingsBody app={app} onSaved={onSaved} onDone={() => onOpenChange(false)} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function SettingsBody({ app, onDone }: { app: UtilityApp; onDone: () => void }) {
+function SettingsBody({
+  app,
+  onDone,
+  onSaved,
+}: {
+  app: UtilityApp;
+  onDone: () => void;
+  onSaved?: () => void;
+}) {
   const id = app.manifest.id;
   const { data: view } = useAppPrefs(id);
   const { data: models } = useModels();
   const save = useSaveAppPrefs(id);
+  const grant = useGrantCapability();
   const clear = useClearAppStorage(id);
   const chooseFolder = useChooseAppFolder(id);
   const clearFolder = useClearAppFolder(id);
@@ -98,8 +111,23 @@ function SettingsBody({ app, onDone }: { app: UtilityApp; onDone: () => void }) 
   const revoke = (cap: AppCapability) => {
     const next = { ...prefs, granted: prefs.granted.filter((c) => c !== cap) };
     setPrefs(next);
-    save.mutate(next, { onError: (e) => toast(errorMessage(e), "error") });
+    save.mutate(next, {
+      onSuccess: onSaved,
+      onError: (e) => toast(errorMessage(e), "error"),
+    });
   };
+  // Saving settings never adds a permission; the user's click grants it, as in the app's question.
+  const allow = (cap: AppCapability) =>
+    grant.mutate(
+      { id, capability: cap },
+      {
+        onSuccess: (saved) => {
+          setPrefs((now) => now && { ...now, granted: saved.granted });
+          onSaved?.();
+        },
+        onError: (e) => toast(errorMessage(e), "error"),
+      },
+    );
 
   return (
     <>
@@ -217,7 +245,19 @@ function SettingsBody({ app, onDone }: { app: UtilityApp; onDone: () => void }) 
                         </button>
                       </>
                     ) : (
-                      <span className="text-sm text-fg-subtle">Asks when used</span>
+                      <>
+                        <span className="text-sm text-fg-muted">Asks when used</span>
+                        {c !== "folder" && (
+                          <button
+                            type="button"
+                            aria-label={`Allow ${CAPABILITY_TEXT[c].label}`}
+                            onClick={() => allow(c)}
+                            className="h-7 rounded-md border border-line px-2 text-sm text-fg hover:bg-hover"
+                          >
+                            Allow
+                          </button>
+                        )}
+                      </>
                     )}
                   </li>
                 );
@@ -261,7 +301,10 @@ function SettingsBody({ app, onDone }: { app: UtilityApp; onDone: () => void }) 
           disabled={save.isPending}
           onClick={() =>
             save.mutate(prefs, {
-              onSuccess: onDone,
+              onSuccess: () => {
+                onSaved?.();
+                onDone();
+              },
               onError: (e) => toast(errorMessage(e), "error"),
             })
           }

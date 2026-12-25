@@ -223,6 +223,20 @@ pub struct CrawlRequest {
     pub html: bool,
 }
 
+/// A page read or skipped, as it happens.
+#[derive(Debug, Clone, Serialize, PartialEq)]
+#[serde(rename_all = "camelCase")]
+pub struct CrawlProgress {
+    pub url: String,
+    pub title: Option<String>,
+    /// Why it was skipped; `None` for a page that was read.
+    pub skipped: Option<String>,
+    /// Pages read so far.
+    pub read: usize,
+    /// Pages found but not opened yet.
+    pub waiting: usize,
+}
+
 /// Files the crawler doesn't open as pages.
 fn looks_like_file(u: &Url) -> bool {
     let path = u.path().to_ascii_lowercase();
@@ -235,11 +249,12 @@ fn looks_like_file(u: &Url) -> bool {
 }
 
 /// Crawls pages of the start URL's site (same scheme, host and port), breadth first.
-/// `cancelled` is checked between pages.
+/// `cancelled` is checked between pages; `heard` is told about each page.
 pub async fn crawl(
     web: &WebTools,
     req: &CrawlRequest,
     cancelled: &(dyn Fn() -> bool + Send + Sync),
+    heard: &(dyn Fn(CrawlProgress) + Send + Sync),
 ) -> Result<CrawlResult, String> {
     let start =
         Url::parse(req.start.trim()).map_err(|_| format!("“{}” isn't a valid URL", req.start))?;
@@ -260,6 +275,19 @@ pub async fn crawl(
         skipped: Vec::new(),
         robots: found,
     };
+    let skip = |result: &mut CrawlResult, url: &Url, reason: String, waiting: usize| {
+        heard(CrawlProgress {
+            url: url.to_string(),
+            title: None,
+            skipped: Some(reason.clone()),
+            read: result.pages.len(),
+            waiting,
+        });
+        result.skipped.push(SkippedPage {
+            url: url.to_string(),
+            reason,
+        });
+    };
     let mut seen: HashSet<String> = HashSet::new();
     let mut queue: VecDeque<(Url, u32)> = VecDeque::new();
     seen.insert(start.to_string());
@@ -273,28 +301,25 @@ pub async fn crawl(
             None => url.path().to_owned(),
         };
         if !robots.allows(&path_q) {
-            result.skipped.push(SkippedPage {
-                url: url.to_string(),
-                reason: "robots.txt disallows it".into(),
-            });
+            skip(
+                &mut result,
+                &url,
+                "robots.txt disallows it".into(),
+                queue.len(),
+            );
             continue;
         }
         let page = match web.fetch_raw(url.as_str()).await {
             Ok(p) => p,
             Err(e) => {
-                result.skipped.push(SkippedPage {
-                    url: url.to_string(),
-                    reason: e,
-                });
+                skip(&mut result, &url, e, queue.len());
                 continue;
             }
         };
         let final_url = Url::parse(&page.url).unwrap_or(url.clone());
         if final_url.origin() != origin {
-            result.skipped.push(SkippedPage {
-                url: url.to_string(),
-                reason: format!("it redirects to another site ({final_url})"),
-            });
+            let reason = format!("it redirects to another site ({final_url})");
+            skip(&mut result, &url, reason, queue.len());
             continue;
         }
         let is_html = page.content_type.contains("html");
@@ -314,6 +339,13 @@ pub async fn crawl(
             Some(r) => (r.title, page.text),
             None => (None, page.text),
         };
+        heard(CrawlProgress {
+            url: final_url.to_string(),
+            title: title.clone(),
+            skipped: None,
+            read: result.pages.len() + 1,
+            waiting: queue.len(),
+        });
         result.pages.push(CrawledPage {
             url: final_url.to_string(),
             title,

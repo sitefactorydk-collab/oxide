@@ -135,11 +135,11 @@ async fn built_in_apps_are_listed_and_read_only() {
 async fn a_clone_is_an_editable_own_app() {
     let f = fixture(vec![]).await;
     let copy = f.apps.clone_app(META).await.expect("clone");
-    assert_eq!(copy.manifest.id, "ai-meta-tag-generator-copy");
-    assert_eq!(copy.manifest.name, "AI Meta Tag Generator (copy)");
+    assert_eq!(copy.manifest.id, "meta-tags-copy");
+    assert_eq!(copy.manifest.name, "Meta Tags (copy)");
     assert!(!copy.builtin);
     let again = f.apps.clone_app(META).await.expect("clone again");
-    assert_eq!(again.manifest.id, "ai-meta-tag-generator-copy-2");
+    assert_eq!(again.manifest.id, "meta-tags-copy-2");
 
     let id = copy.manifest.id.clone();
     f.apps
@@ -251,7 +251,7 @@ async fn capabilities_ask_once_per_app_and_can_be_revoked() {
         .unwrap_err();
     assert_eq!(e.code, AppErrorCode::NeedsPermission);
     assert_eq!(e.capability, Some(AppCapability::Text));
-    assert!(e.message.contains("AI Meta Tag Generator"), "{}", e.message);
+    assert!(e.message.contains("Meta Tags"), "{}", e.message);
     // Not declared in the manifest: refused even when asked.
     let e = rt
         .call(
@@ -284,6 +284,12 @@ async fn capabilities_ask_once_per_app_and_can_be_revoked() {
         .expect("runs");
     assert_eq!(r["text"], "hello");
     assert_eq!(r["model"], "lmstudio/fake-model");
+    let info = rt
+        .call(META, "c1", "app.info", json!({}), quiet())
+        .await
+        .expect("info");
+    assert_eq!(info["textModel"], "lmstudio/fake-model");
+    assert!(info["vision"].is_boolean(), "{info}");
 
     // Revoking (saving the settings without the grant) asks again.
     let mut prefs = f.apps.prefs(META).await.expect("prefs");
@@ -355,18 +361,21 @@ async fn text_streams_takes_images_and_reads_json() {
         oxide_core::ContentBlock::Image { .. }
     ));
 
+    let (events, seen) = recorder();
     let r = f
         .runtime
         .call(
             TABLE,
             "c",
             "text.generate",
-            json!({ "prompt": "x", "json": {"type":"object"} }),
-            quiet(),
+            json!({ "prompt": "x", "json": {"type":"object"}, "stream": true }),
+            events,
         )
         .await
         .expect("json");
     assert_eq!(r["json"], json!({"suggestions": [1]}));
+    // The pieces of a JSON answer show that the model is writing.
+    assert_eq!(seen.lock().expect("lock").len(), 1);
     let sys = f.fake.requests()[1].system.clone().unwrap_or_default();
     assert!(sys.contains("JSON Schema"), "{sys}");
 
@@ -586,16 +595,34 @@ async fn web_fetch_gives_markdown_or_html_and_crawl_respects_robots() {
             .contains("<h1>Welcome</h1>")
     );
 
+    let (events, seen) = recorder();
     let r = rt
         .call(
             META,
             "w",
             "web.crawl",
             json!({ "url": format!("{base}/"), "maxPages": 10, "maxDepth": 2 }),
-            quiet(),
+            events,
         )
         .await
         .expect("crawls");
+    // Each page is told as it is read or skipped.
+    let told: Vec<(String, Value)> = seen
+        .lock()
+        .expect("lock")
+        .iter()
+        .map(|e| {
+            assert_eq!(e["type"], "page");
+            let url = e["url"].as_str().unwrap_or("").replace(&base, "");
+            (url, e["skipped"].clone())
+        })
+        .collect();
+    assert_eq!(told.len(), 4, "{told:?}");
+    assert_eq!(told[0], ("/".to_owned(), Value::Null));
+    assert!(
+        told.contains(&("/private/x".to_owned(), json!("robots.txt disallows it"))),
+        "{told:?}"
+    );
     let urls: Vec<String> = r["pages"]
         .as_array()
         .expect("pages")

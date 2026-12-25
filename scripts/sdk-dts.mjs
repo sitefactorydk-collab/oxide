@@ -3,7 +3,7 @@
 // (`crates/oxide-agent/src/apps/builder.rs` compiles the file in), so they must match the SDK:
 // `npm run sdk-types` regenerates the file, and a Vitest test fails when it is stale.
 //
-// The frame's own wiring (`connect`, `deliver`, `setTheme`) is left out: apps don't call it.
+// The frame's own wiring (`connect`, `deliver`, `setTheme`, `settingsChanged`) is left out: apps don't call it.
 import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -15,7 +15,14 @@ export const SDK_FILE = path.join(ROOT, "src/appframe/sdk.ts");
 export const DTS_FILE = path.join(ROOT, "src/appframe/oxide-sdk.d.ts");
 
 /** Statements apps don't use (the frame calls them). */
-const INTERNAL = new Set(["connect", "deliver", "setTheme", "Post"]);
+const INTERNAL = new Set([
+  "connect",
+  "deliver",
+  "setTheme",
+  "settingsChanged",
+  "settingsListeners",
+  "Post",
+]);
 
 const HEADER = `// Types of the \`oxide\` module that Utility Apps import (generated from sdk.ts by
 // scripts/sdk-dts.mjs; run \`npm run sdk-types\` after changing the SDK; don't edit by hand).

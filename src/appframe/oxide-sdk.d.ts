@@ -210,6 +210,15 @@ export interface AgentResult<T = unknown> {
 export interface JsonOptions extends Omit<TextOptions, "onText"> {
   /** A JSON Schema the answer must match. */
   schema?: object;
+  /** Hears that the model is writing: the characters so far. */
+  onProgress?: (chars: number) => void;
+}
+/** The chat model an app's text calls use. */
+export interface ModelInfo {
+  /** `<provider>/<model>`, or `null` when no model is available. */
+  textModel: string | null;
+  /** Whether it sees images (`null`: Oxide doesn't know). */
+  vision: boolean | null;
 }
 export interface ProgressInfo {
   percent: number | null;
@@ -293,9 +302,7 @@ export declare const ai: {
    */
   agent<T = unknown>(o: AgentOptions): Promise<AgentResult<T>>;
   /** The chat model text calls use now. */
-  info(): Promise<{
-    textModel: string | null;
-  }>;
+  info(): Promise<ModelInfo>;
 };
 export interface SearchHit {
   title: string;
@@ -326,6 +333,16 @@ export interface CrawlResult {
   /** The site had a robots.txt (which was followed). */
   robots: boolean;
 }
+/** A page a crawl just read, or skipped (`skipped` says why). */
+export interface CrawlProgress {
+  url: string;
+  title: string | null;
+  skipped: string | null;
+  /** Pages read so far. */
+  read: number;
+  /** Pages found but not opened yet. */
+  waiting: number;
+}
 export declare const web: {
   /** Searches the web with the search service set in Settings → Capabilities → Web search. */
   search(
@@ -350,6 +367,8 @@ export declare const web: {
       maxPages?: number;
       maxDepth?: number;
       format?: "markdown" | "html";
+      /** Hears each page as it is read or skipped. */
+      onPage?: (p: CrawlProgress) => void;
       signal?: AbortSignal;
     },
   ): Promise<CrawlResult>;
@@ -519,5 +538,9 @@ export declare const app: {
   readonly theme: "light" | "dark";
   /** Copies text to the clipboard. */
   copy(text: string): Promise<void>;
+  /** Opens the app's settings in Oxide (its model, permissions and storage). */
+  openSettings(): Promise<void>;
+  /** Hears when the app's settings were saved. Returns a function that stops listening. */
+  onSettings(listener: () => void): () => void;
 };
 export {};

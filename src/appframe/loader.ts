@@ -49,7 +49,7 @@ export function loadApp(
   const sources = new Map(files.map((f) => [f.path, f.content]));
   const cache = new Map<string, { exports: Record<string, unknown> }>();
   const known = Object.keys(modules)
-    .filter((m) => !m.includes("/") || m.startsWith("@"))
+    .filter((m) => !m.includes("/") || m.startsWith("@") || m === "oxide/ui")
     .join(", ");
 
   const load = (path: string): Record<string, unknown> => {

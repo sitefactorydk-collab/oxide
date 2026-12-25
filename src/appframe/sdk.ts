@@ -71,6 +71,13 @@ export function setTheme(theme: "light" | "dark") {
   appInfo.theme = theme;
 }
 
+const settingsListeners = new Set<() => void>();
+
+/** The app's settings were saved in Oxide (called by the frame). */
+export function settingsChanged() {
+  for (const l of [...settingsListeners]) l();
+}
+
 function call<T>(
   method: string,
   params: unknown,
@@ -314,6 +321,16 @@ export interface AgentResult<T = unknown> {
 export interface JsonOptions extends Omit<TextOptions, "onText"> {
   /** A JSON Schema the answer must match. */
   schema?: object;
+  /** Hears that the model is writing: the characters so far. */
+  onProgress?: (chars: number) => void;
+}
+
+/** The chat model an app's text calls use. */
+export interface ModelInfo {
+  /** `<provider>/<model>`, or `null` when no model is available. */
+  textModel: string | null;
+  /** Whether it sees images (`null`: Oxide doesn't know). */
+  vision: boolean | null;
 }
 
 async function textParams(o: TextOptions) {
@@ -365,10 +382,19 @@ export const ai = {
   /** Asks for JSON (matching `schema` when given) and returns it parsed. */
   async json<T = unknown>(options: JsonOptions | string): Promise<T> {
     const o = typeof options === "string" ? { prompt: options } : options;
+    let chars = 0;
     const r = await call<{ json: T }>(
       "text.generate",
-      { ...(await textParams(o)), json: o.schema ?? true },
-      { signal: o.signal },
+      { ...(await textParams(o)), json: o.schema ?? true, stream: Boolean(o.onProgress) },
+      {
+        signal: o.signal,
+        onEvent: (e) => {
+          const ev = e as { type?: string; text?: string };
+          if (ev.type !== "delta" || typeof ev.text !== "string") return;
+          chars += ev.text.length;
+          o.onProgress?.(chars);
+        },
+      },
     );
     return r.json;
   },
@@ -579,8 +605,9 @@ export const ai = {
   },
 
   /** The chat model text calls use now. */
-  info(): Promise<{ textModel: string | null }> {
-    return call("app.info", {});
+  async info(): Promise<ModelInfo> {
+    const r = await call<Partial<ModelInfo>>("app.info", {});
+    return { textModel: r.textModel ?? null, vision: r.vision ?? null };
   },
 };
 
@@ -610,6 +637,17 @@ export interface CrawlResult {
   robots: boolean;
 }
 
+/** A page a crawl just read, or skipped (`skipped` says why). */
+export interface CrawlProgress {
+  url: string;
+  title: string | null;
+  skipped: string | null;
+  /** Pages read so far. */
+  read: number;
+  /** Pages found but not opened yet. */
+  waiting: number;
+}
+
 export const web = {
   /** Searches the web with the search service set in Settings → Capabilities → Web search. */
   search(query: string, o: { count?: number; signal?: AbortSignal } = {}): Promise<SearchHit[]> {
@@ -629,13 +667,28 @@ export const web = {
       maxPages?: number;
       maxDepth?: number;
       format?: "markdown" | "html";
+      /** Hears each page as it is read or skipped. */
+      onPage?: (p: CrawlProgress) => void;
       signal?: AbortSignal;
     } = {},
   ): Promise<CrawlResult> {
     return call(
       "web.crawl",
       { url, maxPages: o.maxPages, maxDepth: o.maxDepth, format: o.format },
-      { signal: o.signal },
+      {
+        signal: o.signal,
+        onEvent: (e) => {
+          const ev = e as Partial<CrawlProgress> & { type?: string };
+          if (ev.type !== "page" || !ev.url) return;
+          o.onPage?.({
+            url: ev.url,
+            title: ev.title ?? null,
+            skipped: ev.skipped ?? null,
+            read: ev.read ?? 0,
+            waiting: ev.waiting ?? 0,
+          });
+        },
+      },
     );
   },
 };
@@ -901,5 +954,14 @@ export const app = {
   /** Copies text to the clipboard. */
   copy(text: string): Promise<void> {
     return call("app.copy", { text });
+  },
+  /** Opens the app's settings in Oxide (its model, permissions and storage). */
+  openSettings(): Promise<void> {
+    return call("app.openSettings", {});
+  },
+  /** Hears when the app's settings were saved. Returns a function that stops listening. */
+  onSettings(listener: () => void): () => void {
+    settingsListeners.add(listener);
+    return () => settingsListeners.delete(listener);
   },
 };

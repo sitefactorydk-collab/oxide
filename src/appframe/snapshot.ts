@@ -74,7 +74,7 @@ export async function snapshot(doc: Document = document): Promise<string> {
   carryState(doc.body, body);
   body.querySelectorAll("script").forEach((s) => s.remove());
   const dark = root.classList.contains("dark");
-  const html = `<html xmlns="http://www.w3.org/1999/xhtml" class="${dark ? "dark" : ""}" style="color-scheme:${dark ? "dark" : "light"}"><head><style>${styles(doc)}</style></head>${new XMLSerializer().serializeToString(body)}</html>`;
+  const html = `<html xmlns="http://www.w3.org/1999/xhtml" class="${dark ? "dark" : ""}" data-theme="${dark ? "dark" : "light"}" style="color-scheme:${dark ? "dark" : "light"}"><head><style>${styles(doc)}</style></head>${new XMLSerializer().serializeToString(body)}</html>`;
   const offset = -(window.scrollY || 0);
   const svg =
     `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">` +
@@ -94,7 +94,7 @@ export async function snapshot(doc: Document = document): Promise<string> {
   canvas.height = Math.round(height * scale);
   const ctx = canvas.getContext("2d");
   if (!ctx) throw new Error("no canvas");
-  ctx.fillStyle = getComputedStyle(doc.body).backgroundColor || (dark ? "#1f1e1d" : "#faf9f7");
+  ctx.fillStyle = getComputedStyle(doc.body).backgroundColor || (dark ? "#252422" : "#fdfcfa");
   ctx.fillRect(0, 0, canvas.width, canvas.height);
   ctx.scale(scale, scale);
   ctx.drawImage(img, 0, 0, width, height);

@@ -23,6 +23,7 @@ export function AppPage() {
   const remove = useDeleteApp();
   const [reloadKey, setReloadKey] = useState(0);
   const [settings, setSettings] = useState(false);
+  const [settingsSaved, setSettingsSaved] = useState(0);
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [github, setGitHub] = useState(false);
 
@@ -145,7 +146,12 @@ export function AppPage() {
       </header>
       <div className="flex min-h-0 flex-1">
         <div className="flex min-w-0 flex-1 flex-col">
-          <AppFrame bundle={bundle} reloadKey={reloadKey} />
+          <AppFrame
+            bundle={bundle}
+            reloadKey={reloadKey}
+            onOpenSettings={() => setSettings(true)}
+            settingsSaved={settingsSaved}
+          />
         </div>
         {github && !app.builtin && (
           <GitHubPanel
@@ -156,7 +162,12 @@ export function AppPage() {
           />
         )}
       </div>
-      <AppSettingsDialog app={app} open={settings} onOpenChange={setSettings} />
+      <AppSettingsDialog
+        app={app}
+        open={settings}
+        onOpenChange={setSettings}
+        onSaved={() => setSettingsSaved((n) => n + 1)}
+      />
     </div>
   );
 }

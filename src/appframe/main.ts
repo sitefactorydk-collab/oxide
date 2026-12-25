@@ -7,6 +7,7 @@
  * calls go to the main window by `postMessage`.
  */
 import "@fontsource-variable/inter";
+import "@fontsource-variable/jetbrains-mono";
 import * as React from "react";
 import * as ReactDOM from "react-dom";
 import * as ReactDOMClient from "react-dom/client";
@@ -14,11 +15,14 @@ import * as Lucide from "lucide-react";
 import * as ReactMarkdown from "react-markdown";
 import * as RemarkGfm from "remark-gfm";
 import type { Transform } from "@/frame/run";
+// As text: in a <style> of the page itself, the builder's screenshot can read it.
+import tokens from "@/styles/tokens.css?inline";
 import { drop, dragLeave, dragOver } from "./drop";
 import { AppLoadError, appComponent, loadApp } from "./loader";
 import { isHostToFrame, type ConsoleLevel, type FrameToHost, type Theme } from "./protocol";
 import { snapshot } from "./snapshot";
 import * as sdk from "./sdk";
+import * as ui from "./ui";
 
 // Nothing of the host should be reachable from app code, even if a webview injected it.
 for (const name of ["__TAURI__", "__TAURI_INTERNALS__", "__TAURI_IPC__", "__TAURI_METADATA__"]) {
@@ -41,6 +45,10 @@ for (const name of ["__TAURI__", "__TAURI_INTERNALS__", "__TAURI_IPC__", "__TAUR
     }
   }
 }
+
+const tokenStyle = document.createElement("style");
+tokenStyle.textContent = tokens;
+document.head.appendChild(tokenStyle);
 
 function post(msg: FrameToHost): void {
   window.parent.postMessage(msg, "*");
@@ -84,6 +92,7 @@ window.addEventListener("unhandledrejection", (e) =>
 
 function applyTheme(theme: Theme) {
   document.documentElement.classList.toggle("dark", theme === "dark");
+  document.documentElement.dataset.theme = theme;
   document.documentElement.style.colorScheme = theme;
   sdk.setTheme(theme);
 }
@@ -146,6 +155,7 @@ async function run(
       "remark-gfm": esm(RemarkGfm as unknown as Record<string, unknown>),
       jszip: esm(jszip as unknown as Record<string, unknown>),
       oxide: esm(sdk as unknown as Record<string, unknown>),
+      "oxide/ui": esm(ui as unknown as Record<string, unknown>),
     };
     const exports = loadApp(files, entry, {
       transform,
@@ -181,6 +191,9 @@ window.addEventListener("message", (e: MessageEvent) => {
       break;
     case "theme":
       applyTheme(d.theme);
+      break;
+    case "settings":
+      sdk.settingsChanged();
       break;
     case "snapshot":
       snapshot().then(

@@ -47,7 +47,7 @@ Utility Apps are small, focused AI tools — a translator, an SEO helper, a plug
 |---|---|---|
 | Multi Purpose AI Translator | Content | Translates text, HTML, images and PDFs into 15 languages in a style you choose, with optional translator comments; saves as Rich Text |
 | Readability & Tone Analyzer | Content | Scores a page or text for readability, finds its tone and audience, and suggests improvements |
-| AI Meta Tag Generator | SEO | Three optimized meta titles and descriptions for a page, from its URL or pasted HTML |
+| Meta Tags | SEO | Titles and descriptions for a page, from its address or its HTML: shows the tags it has now, three suggestions as Google would show them, and the finished tags (Open Graph and X too) to copy |
 | llms.txt Generator | SEO | Crawls your site, lets AI pick the pages worth reading, and bundles `llms.txt` and `llms-full.txt` |
 | AI Plugin Creator | Code | Generates installable WordPress plugins, Joomla plugins and modules, and Drupal modules, or modifies one you upload as a ZIP |
 | SP Page Builder Addon Creator | Code | Makes and edits SP Page Builder 6 addons as installable Joomla 5/6 plugins from a description and screenshots, in a folder you choose: a browser of your addons (edit, clone, delete, import a ZIP), a file tree, a code editor, and **Download installable zip**. Changes are planned first and then made file by file with edit blocks; **Settings → Thinking** turns the model's thinking on or off for the plan and for each file |

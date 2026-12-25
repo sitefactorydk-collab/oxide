@@ -252,6 +252,32 @@ describe("Utility Apps", () => {
       expect(fakeApps().prefs.get("ai-meta-tag-generator")?.granted).toEqual(["webFetch"]),
     );
   });
+  it("an app opens its settings, where a denied capability can be allowed", async () => {
+    renderApp("/apps/ai-meta-tag-generator");
+    const f = await frame("AI Meta Tag Generator");
+    await f.send({ source: "oxide-app", type: "ready" });
+    const call = (id: string, method: string, params: unknown = {}) =>
+      f.send({ source: "oxide-app", type: "call", id, method, params });
+    await call("1", "web.fetch", { url: "https://a.b" });
+    fireEvent.click(await screen.findByRole("button", { name: "Deny" }));
+    expect(await f.result("1")).toMatchObject({ ok: false, error: { code: "denied" } });
+
+    await call("2", "app.openSettings");
+    const dialog = await screen.findByRole("dialog", { name: "AI Meta Tag Generator settings" });
+    expect(await f.result("2")).toMatchObject({ ok: true });
+    const allow = await within(dialog).findAllByRole("button", { name: /^Allow / });
+    expect(allow).toHaveLength(2);
+    fireEvent.click(allow[1] as HTMLElement);
+    await waitFor(() =>
+      expect(fakeApps().prefs.get("ai-meta-tag-generator")?.granted).toEqual(["webFetch"]),
+    );
+    // The app hears it, and the call goes through without asking.
+    const types = () => f.posted.mock.calls.map(([m]) => (m as { type?: string }).type);
+    await waitFor(() => expect(types()).toContain("settings"));
+    await call("3", "web.fetch", { url: "https://a.b" });
+    expect(await f.result("3")).toMatchObject({ ok: true });
+  });
+
   it("an app's folder is picked in the app or in its settings, which allows it", async () => {
     const id = "folder-app";
     fakeApps().apps.set(

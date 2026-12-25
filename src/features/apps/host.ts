@@ -39,7 +39,13 @@ function base64ToBlob(data: string, type: string): Blob {
   return new Blob([bytes], { type });
 }
 
-export function createAppHost(appId: string, ask: Ask, instance: string): AppHost {
+export function createAppHost(
+  appId: string,
+  ask: Ask,
+  instance: string,
+  /** Opens the app's settings (only on the app's own page). */
+  openSettings?: () => void,
+): AppHost {
   const denied = new Set<AppCapability>();
   const asking = new Map<AppCapability, Promise<boolean>>();
   const backendId = (id: string) => `${instance}:${id}`;
@@ -75,6 +81,16 @@ export function createAppHost(appId: string, ask: Ask, instance: string): AppHos
     if (method === "app.copy") {
       const text = (params as { text?: unknown })?.text;
       await navigator.clipboard.writeText(typeof text === "string" ? text : "");
+      return null;
+    }
+    if (method === "app.openSettings") {
+      if (!openSettings) {
+        throw {
+          code: "failed",
+          message: "The settings open on the app's own page.",
+        } satisfies SdkError;
+      }
+      openSettings();
       return null;
     }
     if (method === "folder.choose") {

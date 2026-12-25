@@ -9,8 +9,9 @@
       body {
         margin: 0;
         min-height: 100%;
-        background: #faf9f7;
-        color: #1f1e1d;
+        /* Oxide's own page colours; the fallbacks show until tokens.css is in. */
+        background: var(--ox-bg, #fdfcfa);
+        color: var(--ox-fg, #1e1d1b);
         font-family:
           "Inter Variable",
           system-ui,
@@ -20,8 +21,8 @@
       }
       html.dark,
       html.dark body {
-        background: #1f1e1d;
-        color: #ecebe8;
+        background: var(--ox-bg, #252422);
+        color: var(--ox-fg, #eeebe4);
       }
       .oxide-app-error {
         margin: 16px;
@@ -38,6 +39,32 @@
     <!-- Tailwind's browser build: `dark:` follows the `dark` class Oxide sets. -->
     <style type="text/tailwindcss">
       @custom-variant dark (&:where(.dark, .dark *));
+
+      /* Oxide's colours by name (bg-app, text-fg-muted, border-line, …), as in the main
+         window. Colours only: Oxide's type sizes and radii would change what `text-base` or
+         `rounded-lg` mean in the apps people have made. */
+      @theme inline {
+        --color-app: var(--ox-bg);
+        --color-sidebar: var(--ox-bg-sidebar);
+        --color-raised: var(--ox-bg-raised);
+        --color-sunken: var(--ox-bg-sunken);
+        --color-hover: var(--ox-bg-hover);
+        --color-active: var(--ox-bg-active);
+        --color-code: var(--ox-bg-code);
+        --color-line: var(--ox-line);
+        --color-line-strong: var(--ox-line-strong);
+        --color-fg: var(--ox-fg);
+        --color-fg-muted: var(--ox-fg-muted);
+        --color-fg-subtle: var(--ox-fg-subtle);
+        --color-accent: var(--ox-accent);
+        --color-accent-hover: var(--ox-accent-hover);
+        --color-accent-fg: var(--ox-accent-fg);
+        --color-accent-soft: var(--ox-accent-soft);
+        --color-danger: var(--ox-danger);
+        --color-danger-soft: var(--ox-danger-soft);
+        --color-success: var(--ox-success);
+        --color-overlay: var(--ox-overlay);
+      }
     </style>
   </head>
   <body>

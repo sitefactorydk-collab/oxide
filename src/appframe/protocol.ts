@@ -48,6 +48,8 @@ export type HostToFrame =
       theme: Theme;
     }
   | { source: "oxide-host"; type: "theme"; theme: Theme }
+  /** The app's settings were saved (its model or permissions may have changed). */
+  | { source: "oxide-host"; type: "settings" }
   /** Take a picture of the app (the builder's `app_screenshot`). */
   | { source: "oxide-host"; type: "snapshot"; id: string }
   | { source: "oxide-host"; type: "result"; id: string; ok: true; value: unknown }

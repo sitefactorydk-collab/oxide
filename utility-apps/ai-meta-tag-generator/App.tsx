@@ -1,19 +1,32 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Monitor, Search, Smartphone, Sparkles } from "lucide-react";
+import { ai, web } from "oxide";
 import {
-  AlertCircle,
-  Check,
-  Code,
-  Copy,
-  FileCode,
-  Link as LinkIcon,
-  Loader2,
-  MessageSquare,
-  Search,
-  Sparkles,
-  Trash2,
-  X,
-} from "lucide-react";
-import { ai, app, web } from "oxide";
+  Badge,
+  Button,
+  CodeView,
+  CopyButton,
+  EmptyState,
+  Field,
+  HistoryButton,
+  Notice,
+  Options,
+  Panel,
+  SaveMenu,
+  Segmented,
+  Select,
+  TextArea,
+  TextInput,
+  Toggle,
+  ToolShell,
+  useDraft,
+  useHistory,
+  useRun,
+  type RunContext,
+} from "oxide/ui";
+import { MAX_TEXT, pageForModel, readPage, type PageInfo } from "./page";
+import { Preview, type Device } from "./Preview";
+import { farOff, fitOf, hasKeyword, ROOM, tagsHtml, type Kind } from "./tags";
 
 interface Suggestion {
   title: string;
@@ -21,27 +34,27 @@ interface Suggestion {
   reasoning: string;
 }
 
-const SAMPLE_HTML = `<!DOCTYPE html>
-<html lang="en">
-<head>
-  <meta charset="UTF-8">
-  <title>CloudFlow Analytics - Real-Time Enterprise Data Platform</title>
-  <meta name="description" content="Analyze big data pipelines with sub-second latency.">
-</head>
-<body>
-  <header><h1>Next-Generation Data Intelligence for Modern Engineering Teams</h1></header>
-  <main>
-    <p>CloudFlow provides real-time streaming analytics, automated anomaly detection, and unified observability for high-throughput cloud architectures.</p>
-    <h2>Key Capabilities</h2>
-    <ul>
-      <li>Zero-copy parquet ingestion</li>
-      <li>Millisecond query latencies across petabyte datasets</li>
-      <li>Native SOC-2 Type II and HIPAA compliance encryption</li>
-    </ul>
-    <p>Get started with a 14-day free trial. No credit card required.</p>
-  </main>
-</body>
-</html>`;
+interface Result {
+  page: PageInfo;
+  suggestions: Suggestion[];
+  /** The keyword they were written for. */
+  keyword: string;
+}
+
+const LANGUAGES = [
+  "English",
+  "Danish",
+  "Swedish",
+  "Norwegian",
+  "Finnish",
+  "German",
+  "Dutch",
+  "French",
+  "Spanish",
+  "Italian",
+  "Portuguese",
+  "Polish",
+];
 
 const SCHEMA = {
   type: "object",
@@ -62,353 +75,540 @@ const SCHEMA = {
   required: ["suggestions"],
 };
 
-function prompt(content: string, source: string, comments: string): string {
-  return `I need you to act as an SEO expert.
+const ANSWER = `Answer with JSON: {"suggestions": [{"title": "…", "description": "…", "reasoning": "one sentence on why it works"}]}.`;
 
-Task: analyze the content, existing meta tags, headings and core purpose of the following web page (${source}).
+const SYSTEM = `You are an SEO copywriter. You write titles and meta descriptions for web pages.
+- A title has 50 to 60 characters, a description 140 to 155, spaces included. Search results cut what is longer.
+- Say only what the page says: no invented prices, numbers, awards or offers.
+- The important words come first. Write for people: natural sentences, no lists of keywords, no capitals or exclamation marks to get attention.
+- Keep the brand's name as the page writes it.`;
 
-The raw HTML or text of the page is below. Use it to understand its core topics, target audience, primary keywords, brand name and intent.
-
---- START OF WEBSITE CONTENT ---
-${content.slice(0, 100_000)}
---- END OF WEBSITE CONTENT ---
-${comments ? `\nAdditional guidelines from the user:\n${comments}\n` : ""}
-Based on this content, write 3 distinct, high-quality, search-optimized pairs of meta titles and meta descriptions.
-
-Requirements:
-1. Title length: 50-60 characters.
-2. Description length: 150-160 characters.
-3. Include the primary keywords naturally.
-4. Make them compelling to click (CTR optimization).
-
-Return {"suggestions": [{"title": "...", "description": "...", "reasoning": "a brief explanation"}]}.`;
+function rules(o: { language: string; keyword: string; comments: string }, page: PageInfo): string {
+  const language =
+    o.language === "page"
+      ? `Write in the page's own language${page.lang ? ` (${page.lang})` : ""}.`
+      : `Write in ${o.language}.`;
+  return [
+    language,
+    o.keyword ? `Use the keyword “${o.keyword}” naturally in every title and description.` : "",
+    o.comments ? `The user also wants: ${o.comments}` : "",
+  ]
+    .filter(Boolean)
+    .join("\n");
 }
 
-function lengthClass(n: number, min: number, max: number): string {
-  return n < min || n > max
-    ? "text-amber-600 dark:text-amber-400"
-    : "text-emerald-600 dark:text-emerald-400";
+const clean = (list: Suggestion[] | undefined): Suggestion[] =>
+  (Array.isArray(list) ? list : [])
+    .filter((s) => s && typeof s.title === "string" && typeof s.description === "string")
+    .map((s) => ({
+      title: s.title.trim(),
+      description: s.description.trim(),
+      reasoning: typeof s.reasoning === "string" ? s.reasoning.trim() : "",
+    }))
+    .filter((s) => s.title && s.description);
+
+/** A text's length against the room it has: a bar and the count. */
+function Meter({ kind, text }: { kind: Kind; text: string }) {
+  const f = fitOf(kind, text);
+  const word = { empty: "empty", short: "short", good: "good length", long: "will be cut" }[
+    f.state
+  ];
+  return (
+    <span className="flex items-center gap-2 tabular-nums">
+      <span aria-hidden className="h-1 w-16 overflow-hidden rounded-full bg-active">
+        <span
+          className={`block h-full rounded-full ${f.state === "good" ? "bg-success" : f.state === "long" ? "bg-danger" : "bg-fg-subtle"}`}
+          style={{ width: `${Math.min(100, (f.px / ROOM[kind].px) * 100)}%` }}
+        />
+      </span>
+      {f.chars} characters, {word}
+    </span>
+  );
+}
+
+function PageNow({ page, device }: { page: PageInfo; device: Device }) {
+  const rows: Array<[string, string]> = [
+    ["Title", page.title],
+    ["Description", page.description],
+    ["Language", page.lang],
+    ["Canonical", page.canonical],
+    ["Robots", page.robots],
+    ...Object.entries(page.social),
+  ];
+  return (
+    <div className="flex flex-col gap-4">
+      <Panel title="In Google now">
+        <Preview
+          title={page.title}
+          description={page.description}
+          url={page.canonical || page.url}
+          site={page.social["og:site_name"]}
+          device={device}
+        />
+      </Panel>
+      <Panel title="Tags on the page">
+        <dl className="grid grid-cols-[minmax(90px,auto)_1fr] gap-x-4 gap-y-2 text-[13px]">
+          {rows.map(([name, value]) => (
+            <div key={name} className="contents">
+              <dt className="text-fg-muted">{name}</dt>
+              <dd className="min-w-0 break-words">
+                {value || <span className="text-fg-muted">none</span>}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Panel>
+      <Panel title="What the AI read">
+        <p className="mb-2 text-[12px] text-fg-muted">
+          {page.textLength > page.text.length
+            ? `The tags, the headings and the first ${MAX_TEXT.toLocaleString()} of ${page.textLength.toLocaleString()} characters of text.`
+            : `The tags, the headings and all ${page.textLength.toLocaleString()} characters of text.`}
+        </p>
+        <pre className="max-h-72 overflow-y-auto font-[inherit] text-[13px] leading-relaxed whitespace-pre-wrap select-text">
+          {[...page.headings.map((h) => `${"#".repeat(h.level)} ${h.text}`), "", page.text].join(
+            "\n",
+          )}
+        </pre>
+      </Panel>
+    </div>
+  );
 }
 
 export default function App() {
-  const [mode, setMode] = useState<"url" | "html">("url");
-  const [url, setUrl] = useState("");
-  const [html, setHtml] = useState("");
-  const [context, setContext] = useState("");
-  const [comments, setComments] = useState("");
-  const [busy, setBusy] = useState<"" | "fetching" | "writing">("");
-  const [error, setError] = useState<string | null>(null);
-  const [results, setResults] = useState<Suggestion[] | null>(null);
-  const [source, setSource] = useState("");
-  const [model, setModel] = useState("");
-  const [showSource, setShowSource] = useState(false);
-  const [copied, setCopied] = useState<string | null>(null);
+  const [d, set] = useDraft({
+    from: "url" as "url" | "html",
+    url: "",
+    html: "",
+    address: "",
+    keyword: "",
+    comments: "",
+    language: "page",
+    openGraph: true,
+    twitter: false,
+  });
+  const run = useRun();
+  const history = useHistory<Result>();
+  const [result, setResult] = useState<Result | null>(null);
+  const [saved, setSaved] = useState<string | null>(null);
+  const [chosen, setChosen] = useState(0);
+  const [view, setView] = useState<"suggestions" | "page" | "html">("suggestions");
+  const [device, setDevice] = useState<Device>("desktop");
+  const [problem, setProblem] = useState<string | null>(null);
+  const [saveError, setSaveError] = useState<string | null>(null);
 
-  const copy = async (text: string, id: string) => {
-    await app.copy(text);
-    setCopied(id);
-    setTimeout(() => setCopied(null), 2000);
+  // Edits of a saved result are saved too, a moment after the last one.
+  const timer = useRef<ReturnType<typeof setTimeout>>(undefined);
+  useEffect(() => () => clearTimeout(timer.current), []);
+  const change = (next: Result) => {
+    setResult(next);
+    if (!saved) return;
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => history.update(saved, next), 500);
   };
 
-  const generate = async () => {
-    setError(null);
-    let content = html.trim();
-    let label = `pasted HTML source (${context.trim() || "no name given"})`;
-    if (mode === "url") {
+  const canRun = d.from === "url" ? d.url.trim() !== "" : d.html.trim() !== "";
+  const options = {
+    language: d.language,
+    keyword: d.keyword.trim(),
+    comments: d.comments.trim(),
+  };
+
+  /** Asks for suggestions and has those far too long or short written again, once. */
+  const write = async (c: RunContext, page: PageInfo, ask: string): Promise<Suggestion[]> => {
+    const about = `The page:\n\n${pageForModel(page)}\n\n${rules(options, page)}`;
+    const json = (prompt: string) =>
+      ai.json<{ suggestions?: Suggestion[] }>({
+        system: SYSTEM,
+        prompt,
+        schema: SCHEMA,
+        signal: c.signal,
+        onProgress: (n) => c.note(`${n.toLocaleString()} characters`),
+      });
+    const list = clean((await json(`${about}\n\n${ask}\n${ANSWER}`)).suggestions);
+    if (list.length === 0) throw new Error("The model wrote no suggestions. Try again.");
+    const off = list.flatMap((s, i) => {
+      const title = farOff("title", s.title);
+      const description = farOff("description", s.description);
+      const why = [
+        title && `the title is ${title}`,
+        description && `the description is ${description}`,
+      ]
+        .filter(Boolean)
+        .join(" and ");
+      return why ? [{ i, s, why }] : [];
+    });
+    if (off.length === 0) return list;
+    c.step("Adjusting the lengths");
+    try {
+      const again = clean(
+        (
+          await json(
+            `${about}\n\nThese ${off.length} suggestions miss the length. Write each of them again, in the same order, with the same idea and the right length:\n${off
+              .map((o) => JSON.stringify({ ...o.s, problem: o.why }))
+              .join("\n")}\n${ANSWER}`,
+          )
+        ).suggestions,
+      );
+      off.forEach((o, n) => {
+        const better = again[n];
+        const old = list[o.i];
+        if (!better || !old) return;
+        // Each text only when it got better: a second miss is no reason to lose the first.
+        list[o.i] = {
+          title:
+            farOff("title", old.title) && !farOff("title", better.title) ? better.title : old.title,
+          description:
+            farOff("description", old.description) && !farOff("description", better.description)
+              ? better.description
+              : old.description,
+          reasoning: old.reasoning,
+        };
+      });
+    } catch (e) {
+      // The first answer is still good to use.
+      if (c.signal.aborted) return list;
+      console.warn("The lengths couldn't be adjusted:", e);
+    }
+    return list;
+  };
+
+  const generate = () => {
+    setProblem(null);
+    const address = (d.from === "url" ? d.url : d.address).trim();
+    let url = "";
+    if (address) {
       try {
-        new URL(url.trim());
+        url = new URL(/^[a-z]+:\/\//i.test(address) ? address : `https://${address}`).href;
       } catch {
-        setError("Enter a valid URL, like https://example.com/page");
+        setProblem("This isn't a web address. Write it like https://example.com/page.");
         return;
       }
-      label = `URL: ${url.trim()}`;
-    } else if (content.length < 15) {
-      setError("Paste the page's HTML source (at least 15 characters).");
-      return;
     }
-    setResults(null);
-    try {
-      if (mode === "url") {
-        setBusy("fetching");
-        const page = await web.fetch(url.trim(), { format: "html" });
-        content = page.content;
+    void run.start(async (c) => {
+      let html = d.html;
+      if (d.from === "url") {
+        c.step("Reading the page");
+        const got = await web.fetch(url, { format: "html", signal: c.signal });
+        html = got.content;
+        url = got.url || url;
       }
-      setBusy("writing");
-      const answer = await ai.json<{ suggestions?: Suggestion[] }>({
-        prompt: prompt(content, label, comments.trim()),
-        schema: SCHEMA,
-      });
-      const list = (answer.suggestions ?? []).filter((s) => s && s.title && s.description);
-      if (list.length === 0) throw new Error("The model returned no suggestions. Try again.");
-      setResults(list.slice(0, 3));
-      setSource(content);
-      const info = await ai.info();
-      setModel(info.textModel ?? "");
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy("");
-    }
+      const page = readPage(html, url);
+      if (!page.text && !page.title) throw new Error("There is no text on this page to work with.");
+      c.step("Writing titles and descriptions");
+      const suggestions = await write(
+        c,
+        page,
+        "Write 3 different pairs of a title and a meta description for this page. Give each its own angle.",
+      );
+      const next = { page, suggestions, keyword: options.keyword };
+      setResult(next);
+      setChosen(0);
+      setView("suggestions");
+      setSaved(
+        await history.add({
+          title: page.title || page.url || "Pasted HTML",
+          note: page.url.replace(/^https?:\/\/(www\.)?/, ""),
+          data: next,
+        }),
+      );
+    });
   };
 
-  const disabled = busy !== "" || (mode === "url" ? !url.trim() : !html.trim());
-  const tab = (active: boolean) =>
-    `flex items-center justify-center gap-2 py-2 px-3 rounded-lg text-sm font-medium transition-all ${
-      active
-        ? "bg-white dark:bg-neutral-800 text-neutral-900 dark:text-white shadow-sm"
-        : "text-neutral-600 dark:text-neutral-400 hover:text-neutral-900 dark:hover:text-white"
-    }`;
-  const input =
-    "w-full rounded-xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-neutral-900 text-neutral-900 dark:text-white placeholder:text-neutral-400 focus:ring-2 focus:ring-neutral-900 dark:focus:ring-white outline-none text-sm";
+  const more = (like: Suggestion) => {
+    if (!result) return;
+    const from = result;
+    void run.start(async (c) => {
+      c.step("Writing one more");
+      const [extra] = await write(
+        c,
+        from.page,
+        `The user likes this one: ${JSON.stringify({ title: like.title, description: like.description })}\nWrite 1 new suggestion in the same spirit that says it differently. Don't repeat any of these titles: ${from.suggestions.map((s) => `“${s.title}”`).join(", ")}.`,
+      );
+      if (!extra) return;
+      change({ ...from, suggestions: [...from.suggestions, extra] });
+      setChosen(from.suggestions.length);
+    });
+  };
+
+  const edit = (i: number, patch: Partial<Suggestion>) => {
+    if (!result) return;
+    change({
+      ...result,
+      suggestions: result.suggestions.map((s, j) => (j === i ? { ...s, ...patch } : s)),
+    });
+  };
+
+  const pick = result?.suggestions[chosen] ?? result?.suggestions[0];
+  const snippet =
+    result && pick
+      ? tagsHtml(pick, result.page, { openGraph: d.openGraph, twitter: d.twitter })
+      : "";
+  const summary = [
+    d.language === "page" ? "" : d.language,
+    d.openGraph ? "Open Graph" : "",
+    d.twitter ? "X card" : "",
+  ]
+    .filter(Boolean)
+    .join(", ");
 
   return (
-    <div className="mx-auto max-w-6xl p-6">
-      <header className="mb-8 text-center">
-        <h1 className="mb-3 flex items-center justify-center gap-3 text-3xl font-bold text-neutral-900 dark:text-white">
-          <span className="rounded-xl bg-neutral-900 p-2 text-white dark:bg-white dark:text-neutral-900">
-            <Search className="h-7 w-7" />
-          </span>
-          AI Meta Tag Generator
-        </h1>
-        <p className="mx-auto max-w-2xl text-neutral-600 dark:text-neutral-400">
-          Optimized meta titles and descriptions from a live URL or the page's source HTML.
-        </p>
-      </header>
-
-      <section className="mb-8 space-y-6 rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-        <div className="grid max-w-md grid-cols-2 gap-2 rounded-xl bg-neutral-100 p-1 dark:bg-neutral-900">
-          <button type="button" className={tab(mode === "url")} onClick={() => setMode("url")}>
-            <LinkIcon className="h-4 w-4" /> Web page URL
-          </button>
-          <button type="button" className={tab(mode === "html")} onClick={() => setMode("html")}>
-            <FileCode className="h-4 w-4" /> Paste HTML source
-          </button>
-        </div>
-
-        {mode === "url" ? (
-          <label className="block space-y-2">
-            <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-              Web page URL
-            </span>
-            <input
-              type="url"
-              className={`${input} px-4 py-3`}
-              placeholder="https://example.com/page"
-              value={url}
-              onChange={(e) => setUrl(e.target.value)}
-              onKeyDown={(e) => e.key === "Enter" && !disabled && void generate()}
-              disabled={busy !== ""}
-            />
-          </label>
-        ) : (
-          <div className="space-y-3">
-            <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-neutral-700 dark:text-neutral-300">
-                Page HTML source
-              </span>
-              <span className="flex gap-3 text-xs">
-                <button
-                  type="button"
-                  className="inline-flex items-center gap-1 font-medium text-blue-600 hover:underline dark:text-blue-400"
-                  onClick={() => {
-                    setHtml(SAMPLE_HTML);
-                    setContext("CloudFlow Enterprise Data Platform");
-                  }}
-                >
-                  <Sparkles className="h-3.5 w-3.5" /> Sample HTML
-                </button>
-                {html && (
-                  <button
-                    type="button"
-                    className="inline-flex items-center gap-1 text-neutral-500 hover:text-red-600"
-                    onClick={() => setHtml("")}
-                  >
-                    <Trash2 className="h-3.5 w-3.5" /> Clear
-                  </button>
-                )}
-              </span>
-            </div>
-            <textarea
-              rows={9}
-              className={`${input} bg-neutral-50 p-4 font-mono text-xs dark:bg-neutral-900`}
-              placeholder="<!DOCTYPE html>…"
-              value={html}
-              onChange={(e) => setHtml(e.target.value)}
-              disabled={busy !== ""}
-            />
-            <div className="text-right text-xs text-neutral-500">
-              {html.length.toLocaleString()} characters
-            </div>
-            <input
-              type="text"
-              className={`${input} px-4 py-2.5`}
-              placeholder="Target URL or page name (optional context)"
-              value={context}
-              onChange={(e) => setContext(e.target.value)}
-              disabled={busy !== ""}
-            />
-          </div>
-        )}
-
-        <label className="block space-y-2">
-          <span className="flex items-center gap-2 text-sm font-medium text-neutral-700 dark:text-neutral-300">
-            <MessageSquare className="h-4 w-4" /> Optional comments / SEO guidelines
-          </span>
-          <textarea
-            className={`${input} h-20 px-4 py-3`}
-            placeholder="E.g. target keyword 'enterprise data platform', brand 'CloudFlow', highlight the free trial…"
-            value={comments}
-            onChange={(e) => setComments(e.target.value)}
-            disabled={busy !== ""}
+    <ToolShell
+      inputTitle="Page"
+      inputActions={
+        <HistoryButton
+          history={history}
+          current={saved}
+          disabled={run.busy}
+          onOpen={(data, id) => {
+            run.clear();
+            setResult(data);
+            setSaved(id);
+            setChosen(0);
+            setView("suggestions");
+          }}
+        />
+      }
+      run={run}
+      runLabel={result ? "Generate again" : "Generate"}
+      canRun={canRun}
+      onRun={generate}
+      input={
+        <>
+          <Segmented
+            fill
+            label="Where the page comes from"
+            value={d.from}
+            onChange={(from) => {
+              setProblem(null);
+              set({ from });
+            }}
+            options={[
+              { value: "url", label: "Web address" },
+              { value: "html", label: "Paste HTML" },
+            ]}
           />
-        </label>
-
-        <button
-          type="button"
-          onClick={() => void generate()}
-          disabled={disabled}
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-xl bg-neutral-900 text-sm font-semibold text-white hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-300 dark:bg-white dark:text-neutral-900 dark:disabled:bg-neutral-800"
-        >
-          {busy ? (
-            <>
-              <Loader2 className="h-5 w-5 animate-spin" />
-              {busy === "fetching" ? "Reading the page…" : "Writing meta tags…"}
-            </>
+          {d.from === "url" ? (
+            <Field label="Web address" error={problem}>
+              <TextInput
+                type="url"
+                inputMode="url"
+                placeholder="https://example.com/page"
+                value={d.url}
+                onChange={(e) => set({ url: e.target.value })}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.ctrlKey && !e.metaKey && canRun && !run.busy)
+                    generate();
+                }}
+              />
+            </Field>
           ) : (
             <>
-              <Search className="h-4 w-4" /> Generate meta tags
+              <Field
+                label="The page's HTML"
+                hint="In your browser: right-click the page, View page source, copy it all."
+                aside={
+                  d.html && (
+                    <button
+                      type="button"
+                      className="rounded-[4px] hover:text-fg"
+                      onClick={() => set({ html: "" })}
+                    >
+                      Clear
+                    </button>
+                  )
+                }
+              >
+                <TextArea
+                  code
+                  rows={9}
+                  placeholder="<!DOCTYPE html>…"
+                  value={d.html}
+                  onChange={(e) => set({ html: e.target.value })}
+                />
+              </Field>
+              <Field label="Its address" hint="Optional, for the preview." error={problem}>
+                <TextInput
+                  placeholder="https://example.com/page"
+                  value={d.address}
+                  onChange={(e) => set({ address: e.target.value })}
+                />
+              </Field>
             </>
           )}
-        </button>
-
-        {error && (
-          <div className="flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm font-medium text-red-800 dark:border-red-900/60 dark:bg-red-950/40 dark:text-red-300">
-            <AlertCircle className="mt-0.5 h-5 w-5 shrink-0" />
-            {error}
-          </div>
-        )}
-      </section>
-
-      {results && (
-        <section className="rounded-2xl border border-neutral-200 bg-white p-6 shadow-sm dark:border-neutral-800 dark:bg-neutral-950">
-          <div className="mb-6 flex flex-wrap items-center justify-between gap-3 border-b border-neutral-200 pb-4 dark:border-neutral-800">
-            <div className="flex items-center gap-3">
-              <h2 className="text-xl font-bold text-neutral-900 dark:text-white">Suggestions</h2>
-              <button
-                type="button"
-                onClick={() => setShowSource(true)}
-                className="flex items-center gap-1.5 rounded-lg border border-neutral-200 px-3 py-1.5 text-xs font-medium text-neutral-700 hover:bg-neutral-100 dark:border-neutral-800 dark:text-neutral-300 dark:hover:bg-neutral-800"
-              >
-                <Code className="h-3.5 w-3.5" /> View source
-              </button>
-            </div>
-            {model && (
-              <span className="rounded-md bg-neutral-100 px-3 py-1 font-mono text-xs text-neutral-500 dark:bg-neutral-800 dark:text-neutral-400">
-                {model}
-              </span>
+          <Field label="Keyword" hint="Optional. What people should find the page by.">
+            <TextInput
+              placeholder="e.g. camping by the fjord"
+              value={d.keyword}
+              onChange={(e) => set({ keyword: e.target.value })}
+            />
+          </Field>
+          <Field label="Wishes">
+            <TextArea
+              rows={3}
+              placeholder="e.g. mention the free cancellation, friendly tone"
+              value={d.comments}
+              onChange={(e) => set({ comments: e.target.value })}
+            />
+          </Field>
+          <Options summary={summary}>
+            <Field label="Language">
+              <Select
+                value={d.language}
+                onChange={(e) => set({ language: e.target.value })}
+                options={[{ value: "page", label: "The page's own" }, ...LANGUAGES]}
+              />
+            </Field>
+            <Toggle
+              label="Open Graph tags"
+              hint="For Facebook, LinkedIn and chat apps."
+              checked={d.openGraph}
+              onChange={(openGraph) => set({ openGraph })}
+            />
+            <Toggle
+              label="X (Twitter) card"
+              checked={d.twitter}
+              onChange={(twitter) => set({ twitter })}
+            />
+          </Options>
+        </>
+      }
+      resultTabs={
+        result && (
+          <Segmented
+            label="View"
+            value={view}
+            onChange={setView}
+            options={[
+              { value: "suggestions", label: "Suggestions" },
+              { value: "page", label: "Page now" },
+              { value: "html", label: "HTML" },
+            ]}
+          />
+        )
+      }
+      resultActions={
+        result && (
+          <>
+            {view !== "html" && (
+              <Segmented
+                iconsOnly
+                label="Preview for"
+                value={device}
+                onChange={setDevice}
+                options={[
+                  { value: "desktop", label: "Desktop", icon: <Monitor /> },
+                  { value: "mobile", label: "Phone", icon: <Smartphone /> },
+                ]}
+              />
             )}
-          </div>
-          <div className="grid grid-cols-1 gap-6 md:grid-cols-3">
-            {results.map((s, i) => (
-              <article
+            {view === "html" && (
+              <SaveMenu
+                onError={setSaveError}
+                options={[
+                  {
+                    label: "HTML",
+                    name: "meta-tags.html",
+                    mediaType: "text/html",
+                    data: () => snippet,
+                  },
+                ]}
+              />
+            )}
+            <CopyButton text={snippet} label="Copy HTML" />
+          </>
+        )
+      }
+      fill={Boolean(result) && view === "html"}
+    >
+      {!result ? (
+        <EmptyState icon={<Search />} title="Better titles and descriptions for a page">
+          Give a web address or the page&apos;s HTML. You get three suggestions as Google would show
+          them. You can edit them and copy the finished tags.
+        </EmptyState>
+      ) : view === "html" ? (
+        <CodeView name="meta-tags.html" value={snippet} />
+      ) : (
+        <div className="mx-auto flex w-full max-w-[760px] flex-col gap-4">
+          {saveError && (
+            <Notice kind="error" onClose={() => setSaveError(null)}>
+              {saveError}
+            </Notice>
+          )}
+          {result.page.needsJavaScript && (
+            <Notice kind="warning" title="Hardly any text was found on this page">
+              It is probably built with JavaScript, so the suggestions rest on little. Open the page
+              in your browser, press F12, copy the whole &lt;html&gt; element and use Paste HTML.
+            </Notice>
+          )}
+          {view === "page" ? (
+            <PageNow page={result.page} device={device} />
+          ) : (
+            result.suggestions.map((s, i) => (
+              <Panel
                 key={i}
-                className="flex flex-col rounded-xl border border-neutral-200 bg-neutral-50 p-5 dark:border-neutral-800 dark:bg-neutral-900/60"
+                className={i === chosen ? "border-line-strong ring-1 ring-line-strong" : undefined}
+                title={
+                  <label className="flex cursor-pointer items-center gap-2">
+                    <input
+                      type="radio"
+                      name="chosen"
+                      className="accent-[var(--ox-accent)]"
+                      checked={i === chosen}
+                      onChange={() => setChosen(i)}
+                    />
+                    Suggestion {i + 1}
+                  </label>
+                }
+                actions={
+                  <Button kind="ghost" size="sm" disabled={run.busy} onClick={() => more(s)}>
+                    <Sparkles /> More like this
+                  </Button>
+                }
               >
-                <span className="mb-4 w-fit rounded-full bg-neutral-200 px-3 py-1 text-xs font-bold uppercase tracking-wider text-neutral-700 dark:bg-neutral-800 dark:text-neutral-300">
-                  Option {i + 1}
-                </span>
-                {(
-                  [
-                    [
-                      "Meta title",
-                      s.title,
-                      50,
-                      60,
-                      "font-semibold text-neutral-900 dark:text-white",
-                    ],
-                    [
-                      "Meta description",
-                      s.description,
-                      150,
-                      160,
-                      "text-sm text-neutral-700 dark:text-neutral-300",
-                    ],
-                  ] as const
-                ).map(([label, text, min, max, cls]) => (
-                  <div key={label} className="mb-4">
-                    <div className="mb-2 flex items-end justify-between">
-                      <span className="text-xs font-bold uppercase tracking-wider text-neutral-500">
-                        {label}
-                      </span>
-                      <span
-                        className={`font-mono text-xs font-semibold ${lengthClass(text.length, min, max)}`}
-                      >
-                        {text.length} chars
-                      </span>
+                <div className="flex flex-col gap-4">
+                  <Preview
+                    title={s.title}
+                    description={s.description}
+                    url={result.page.canonical || result.page.url}
+                    site={result.page.social["og:site_name"]}
+                    device={device}
+                  />
+                  <Field label="Title" aside={<Meter kind="title" text={s.title} />}>
+                    <TextInput
+                      value={s.title}
+                      onChange={(e) => edit(i, { title: e.target.value })}
+                    />
+                  </Field>
+                  <Field
+                    label="Description"
+                    aside={<Meter kind="description" text={s.description} />}
+                  >
+                    <TextArea
+                      rows={2}
+                      value={s.description}
+                      onChange={(e) => edit(i, { description: e.target.value })}
+                    />
+                  </Field>
+                  {(result.keyword || s.reasoning) && (
+                    <div className="flex flex-wrap items-center gap-2 text-[13px] text-fg-muted">
+                      {result.keyword &&
+                        (["title", "description"] as const).map((k) => {
+                          const has = hasKeyword(s[k], result.keyword);
+                          return (
+                            <Badge key={k} tone={has ? "good" : "bad"}>
+                              {has ? "Keyword in" : "No keyword in"} {k}
+                            </Badge>
+                          );
+                        })}
+                      {s.reasoning && <p className="w-full">{s.reasoning}</p>}
                     </div>
-                    <div className="relative rounded-lg border border-neutral-200 bg-white p-4 pr-12 dark:border-neutral-800 dark:bg-neutral-900">
-                      <p className={cls}>{text}</p>
-                      <button
-                        type="button"
-                        title={`Copy ${label.toLowerCase()}`}
-                        onClick={() => void copy(text, `${label}-${i}`)}
-                        className="absolute right-3 top-3 rounded-md p-1.5 text-neutral-500 hover:bg-neutral-100 dark:hover:bg-neutral-800"
-                      >
-                        {copied === `${label}-${i}` ? (
-                          <Check className="h-4 w-4 text-emerald-600" />
-                        ) : (
-                          <Copy className="h-4 w-4" />
-                        )}
-                      </button>
-                    </div>
-                  </div>
-                ))}
-                <p className="mt-auto border-t border-neutral-200 pt-4 text-xs text-neutral-600 dark:border-neutral-800 dark:text-neutral-400">
-                  <strong className="text-neutral-900 dark:text-white">Why this works:</strong>{" "}
-                  <em>{s.reasoning}</em>
-                </p>
-              </article>
-            ))}
-          </div>
-        </section>
-      )}
-
-      {showSource && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 p-6">
-          <div className="flex max-h-[85vh] w-full max-w-4xl flex-col overflow-hidden rounded-2xl border border-slate-700 bg-slate-800 shadow-2xl">
-            <div className="flex items-center justify-between border-b border-slate-700 px-6 py-4">
-              <h3 className="flex items-center gap-2 font-bold text-white">
-                <Code className="h-5 w-5 text-blue-400" /> Analyzed page source
-              </h3>
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => void copy(source, "source")}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-slate-700 px-3 py-1 text-xs font-medium text-slate-200 hover:bg-slate-600"
-                >
-                  {copied === "source" ? (
-                    <Check className="h-3.5 w-3.5" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5" />
                   )}
-                  {copied === "source" ? "Copied" : "Copy"}
-                </button>
-                <button
-                  type="button"
-                  aria-label="Close"
-                  onClick={() => setShowSource(false)}
-                  className="p-1 text-slate-400 hover:text-white"
-                >
-                  <X className="h-5 w-5" />
-                </button>
-              </div>
-            </div>
-            <pre className="flex-1 overflow-auto whitespace-pre-wrap bg-slate-900/70 p-6 font-mono text-xs leading-relaxed text-slate-300">
-              {source}
-            </pre>
-          </div>
+                </div>
+              </Panel>
+            ))
+          )}
         </div>
       )}
-    </div>
+    </ToolShell>
   );
 }

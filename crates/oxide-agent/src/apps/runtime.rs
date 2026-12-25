@@ -25,7 +25,7 @@ use serde_json::{Value, json};
 use tokio::sync::watch;
 
 use super::UtilityApps;
-use super::crawl::{CrawlRequest, crawl};
+use super::crawl::{CrawlProgress, CrawlRequest, crawl};
 use crate::ModelRegistry;
 use crate::tools::{Fetched, ToolOutput, Tools};
 
@@ -416,10 +416,14 @@ impl AppRuntime {
             .await
             .map_err(|e| failed(e.to_string()))?;
         match method {
-            "app.info" => Ok(json!({
-                "textModel": self.text_model(manifest, prefs).await,
-                "granted": prefs.granted,
-            })),
+            "app.info" => {
+                let model = self.text_model(manifest, prefs).await;
+                let vision = match &model {
+                    Some(m) => self.sees_images(m).await,
+                    None => None,
+                };
+                Ok(json!({ "textModel": model, "vision": vision, "granted": prefs.granted }))
+            }
             "text.generate" => self.text(manifest, prefs, p, events).await,
             "text.edit" => self.text_edit(manifest, prefs, p, events).await,
             "agent.run" => self.agent(app_id, manifest, prefs, &settings, p, events).await,
@@ -474,7 +478,13 @@ impl AppRuntime {
                     html: str_param(p, "format") == Some("html"),
                 };
                 let stop = cancel.clone();
-                let r = crawl(&self.tools.web, &req, &move || *stop.borrow())
+                let hear = move |p: CrawlProgress| {
+                    if let Ok(mut v) = serde_json::to_value(&p) {
+                        v["type"] = json!("page");
+                        events(v);
+                    }
+                };
+                let r = crawl(&self.tools.web, &req, &move || *stop.borrow(), &hear)
                     .await
                     .map_err(|e| failed(format!("The site couldn't be crawled: {e}")))?;
                 serde_json::to_value(r).map_err(|e| failed(e.to_string()))
@@ -605,16 +615,21 @@ impl AppRuntime {
         }
     }
 
+    /// Whether a model sees images; `None` when Oxide doesn't know the model.
+    async fn sees_images(&self, model_id: &str) -> Option<bool> {
+        if let Some(m) = self.registry.find(model_id).await {
+            return Some(m.capabilities.images);
+        }
+        let (provider_id, model) = split_model_id(model_id)?;
+        let (config, _) = self.registry.endpoint(provider_id).await.ok()?;
+        (config.kind == ProviderKind::Anthropic)
+            .then(|| oxide_llm::capabilities::anthropic_curated(model).images)
+    }
+
     pub(super) async fn browser_llm(&self, model_id: &str) -> Option<oxide_pyenv::BrowserLlm> {
         let (provider_id, model) = split_model_id(model_id)?;
         let (config, api_key) = self.registry.endpoint(provider_id).await.ok()?;
-        let vision = match (self.registry.find(model_id).await, config.kind) {
-            (Some(i), _) => i.capabilities.images,
-            (None, ProviderKind::Anthropic) => {
-                oxide_llm::capabilities::anthropic_curated(model).images
-            }
-            (None, _) => false,
-        };
+        let vision = self.sees_images(model_id).await.unwrap_or(false);
         Some(oxide_pyenv::BrowserLlm {
             kind: config.kind,
             base_url: config.base_url,
@@ -786,7 +801,8 @@ impl AppRuntime {
                 Ok::<(String, Option<StopReason>), AppCallError>((text, stop))
             }
         };
-        let live = stream && json_mode.is_none();
+        // With JSON the pieces only tell the app that the model is writing.
+        let live = stream;
         let mut off = force_off;
         let mut first = run(base(messages.clone(), true, off), live).await;
         if let Err(e) = &first

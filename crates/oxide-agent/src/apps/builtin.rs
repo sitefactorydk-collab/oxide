@@ -21,7 +21,7 @@ macro_rules! app {
 }
 
 static APPS: &[Builtin] = &[
-    app!("ai-meta-tag-generator": "oxide-app.json", "App.tsx"),
+    app!("ai-meta-tag-generator": "oxide-app.json", "App.tsx", "Preview.tsx", "page.ts", "tags.ts"),
     app!("readability-tone-analyzer": "oxide-app.json", "App.tsx"),
     app!("ai-html-table-from-image": "oxide-app.json", "App.tsx"),
     app!("ai-svg-creator": "oxide-app.json", "App.tsx"),
@@ -116,6 +116,7 @@ mod tests {
                             || [
                                 "react",
                                 "oxide",
+                                "oxide/ui",
                                 "lucide-react",
                                 "react-markdown",
                                 "remark-gfm",

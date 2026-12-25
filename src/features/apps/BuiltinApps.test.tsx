@@ -9,7 +9,6 @@ import * as RemarkGfm from "remark-gfm";
 import { describe, expect, it, vi } from "vitest";
 import type { Transform } from "@/frame/run";
 import { appComponent, loadApp } from "@/appframe/loader";
-import metaApp from "../../../utility-apps/ai-meta-tag-generator/App.tsx?raw";
 import readabilityApp from "../../../utility-apps/readability-tone-analyzer/App.tsx?raw";
 import tableApp from "../../../utility-apps/ai-html-table-from-image/App.tsx?raw";
 import svgApp from "../../../utility-apps/ai-svg-creator/App.tsx?raw";
@@ -66,32 +65,6 @@ function mount(source: string, sdk: ReturnType<typeof fakeSdk>) {
 }
 
 describe("the built-in Utility Apps", () => {
-  it("Meta Tag Generator: fetches the page's HTML and shows three suggestions", async () => {
-    const sdk = fakeSdk();
-    sdk.web.fetch.mockResolvedValue({ url: "https://ex.com/", content: "<h1>Shoes</h1>" });
-    sdk.ai.json.mockResolvedValue({
-      suggestions: [1, 2, 3].map((n) => ({
-        title: `Title ${n} for great running shoes online`,
-        description: `Description ${n}`,
-        reasoning: `Because ${n}`,
-      })),
-    });
-    mount(metaApp, sdk);
-    fireEvent.change(screen.getByPlaceholderText("https://example.com/page"), {
-      target: { value: "https://ex.com/" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: /Generate meta tags/ }));
-    expect(await screen.findByText("Title 3 for great running shoes online")).toBeInTheDocument();
-    expect(sdk.web.fetch).toHaveBeenCalledWith("https://ex.com/", { format: "html" });
-    const req = sdk.ai.json.mock.calls[0]?.[0] as { prompt: string; schema: object };
-    expect(req.prompt).toContain("<h1>Shoes</h1>");
-    expect(req.schema).toBeTruthy();
-    fireEvent.click(screen.getAllByTitle("Copy meta title")[0] as HTMLElement);
-    await waitFor(() =>
-      expect(sdk.app.copy).toHaveBeenCalledWith("Title 1 for great running shoes online"),
-    );
-  });
-
   it("Readability Analyzer: analyzes pasted text and shows score, tone and advice", async () => {
     const sdk = fakeSdk();
     sdk.ai.json.mockResolvedValue({
