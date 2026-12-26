@@ -97,11 +97,20 @@ const EDIT_AGAIN = (step: PlanStep) =>
 const FILE_RULES = (step: PlanStep) => `## Now write one file
 Write the complete ${step.action === "rewrite" ? "new version of" : "content of"} ${step.path} (${step.purpose}). Follow the plan and the instructions, and keep it consistent with the plugin's other files and the files already written in this step (the same names, keys and classes). Answer with the file's content only: no Markdown code fences, no explanations before or after.`;
 
-/** A file the model wrote, without the code fence or the sentence some models add. */
-function fileContent(text: string): string {
-  const t = text.replace(/^\uFEFF/, "").trim();
+/**
+ * A file the model wrote, without what some models add: the file's path on the first line, a
+ * code fence, or a sentence.
+ */
+export function fileContent(text: string, path: string): string {
+  const name = path.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+  const title = new RegExp(
+    `^(?:-{3,}[ \\t]*)?(?:FILE:[ \\t]*)?[\`*]{0,2}(?:[\\w-]+/)?${name}[\`*]{0,2}:?(?:[ \\t]*-{3,})?[ \\t]*\\r?\\n`,
+    "i",
+  );
+  const bareText = (s: string) => s.replace(/^\uFEFF/, "").trim();
+  const t = bareText(bareText(text).replace(title, ""));
   const whole = t.match(/^```[^\n]*\n([\s\S]*?)\n?```$/);
-  if (whole) return `${whole[1] ?? ""}\n`;
+  if (whole) return `${(whole[1] ?? "").replace(title, "")}\n`;
   const blocks = [...t.matchAll(/```[^\n]*\n([\s\S]*?)\n```/g)];
   // "Here is the file: ```…```": the one fenced block is the file.
   if (blocks.length === 1 && /^[A-Z][a-z]/.test(t)) return `${blocks[0]?.[1] ?? ""}\n`;
@@ -274,7 +283,7 @@ export async function runPlan(o: PlanOptions): Promise<PlanRun> {
           signal,
           onText: (_delta, all) => show(i, { chars: all.length }),
         });
-        content = fileContent(r.text);
+        content = fileContent(r.text, step.path);
         if (r.truncated || !content.trim()) {
           show(i, { status: "failed" });
           throw new Error(

@@ -9,6 +9,7 @@ import {
   unguarded,
   wanted,
 } from "./common";
+import { typedAgain } from "./known";
 import {
   phpVersions,
   versionIn,
@@ -147,7 +148,12 @@ export const wordpressPlugin: Kind = {
     if (open.length > 0) {
       problems.push(`Anyone can open these files directly: ${some(open)}. Add the ABSPATH guard.`);
     }
-    return [...problems, ...missingIncludes(files), ...missingBlockFiles(files)];
+    return [
+      ...problems,
+      ...missingIncludes(files),
+      ...typedAgain(files),
+      ...missingBlockFiles(files),
+    ];
   },
   versions(meta, files) {
     const main = mainFiles(files)[0];

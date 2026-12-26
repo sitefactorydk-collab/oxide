@@ -1,7 +1,8 @@
 /**
  * What PHP itself would stop at, found without PHP: brackets and texts that aren't closed, a
- * value or a “;” that is missing, and classes a file uses without importing them. It is no
- * parser: it reports only what is surely wrong, and says nothing about the rest.
+ * value or a “;” that is missing, classes a file uses without importing them, and functions a
+ * class calls on itself but doesn't have. It is no parser: it reports only what is surely wrong,
+ * and says nothing about the rest.
  */
 import type { PluginFile } from "./types";
 import { PHP_FILE } from "./versions";
@@ -90,6 +91,12 @@ export function bare(php: string): { code: string; open?: { at: number; what: st
   }
   return { code: out.join("") };
 }
+
+/**
+ * The same code without long stretches of blanks. A blanked text can be thousands of spaces, and
+ * looking for names in those takes minutes.
+ */
+export const tight = (code: string) => code.replace(/\s*\n\s*/g, "\n").replace(/[^\S\n]+/g, " ");
 
 const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 /** Words that may follow a value; any other word there means that something is missing. */
@@ -293,6 +300,64 @@ function strangers(files: { path: string; code: string }[]): Map<string, string[
   return out;
 }
 
+/** What a file has in front of “<?php”, when that stops PHP: a namespace has to come first. */
+function inFront(php: string): string | null {
+  const at = php.search(/<\?php\b/i);
+  if (at <= 0) return null;
+  const { code } = bare(php);
+  if (!/^\s*(?:namespace\s+[\w\\]+\s*[;{]|declare\s*\(\s*strict_types)/m.test(code)) return null;
+  const text = php
+    .slice(0, at)
+    .replace(/^\uFEFF/, "")
+    .trim()
+    .replace(/\s+/g, " ");
+  return text.length > 60 ? `${text.slice(0, 59)}…` : text;
+}
+
+/** `$this->name()` in a class that has no parent, and no such function either. */
+function lostCalls(files: { path: string; code: string }[]): string[] {
+  const body = (code: string, at: number) => inBrackets(code, code.indexOf("{", at));
+  const functions = (code: string) =>
+    [...code.matchAll(/\bfunction\s*&?\s*(\w+)\s*\(/g)].map((m) => (m[1] ?? "").toLowerCase());
+  const traits = new Map<string, string>();
+  for (const { code } of files) {
+    for (const m of code.matchAll(/(?<![\w$>:\\-])trait\s+(\w+)/g)) {
+      traits.set((m[1] ?? "").toLowerCase(), body(code, m.index));
+    }
+  }
+  const problems: string[] = [];
+  for (const { path, code } of files) {
+    for (const m of code.matchAll(
+      /(?<![\w$>:\\-])((?:(?:abstract|final|readonly)\s+)*)class\s+(\w+)([^{;()]*)\{/g,
+    )) {
+      // What a parent or a class below it has isn't known.
+      if (/abstract/.test(m[1] ?? "") || /\bextends\b/.test(m[3] ?? "")) continue;
+      let own = body(code, m.index);
+      const uses = (t: string) =>
+        [...t.matchAll(/(?<=^\s*|[{};]\s*)use\s+([\w\\,\s]+)[;{]/g)].flatMap((u) =>
+          (u[1] ?? "").split(",").map((n) => n.trim().split("\\").at(-1)?.toLowerCase() ?? ""),
+        );
+      const names = uses(own);
+      if (names.some((n) => !traits.has(n) || uses(traits.get(n) ?? "").length > 0)) continue;
+      if (/\bnew\b[^;(]*\bclass\b/.test(own)) continue;
+      const calls = [...own.matchAll(/\$this\s*->\s*(\w+)\s*\(/g)].map((c) => c[1] ?? "");
+      own += names.map((n) => traits.get(n) ?? "").join("\n");
+      const has = new Set(functions(own));
+      if (has.has("__call")) continue;
+      const lost = [...new Set(calls)].filter((c) => !has.has(c.toLowerCase()));
+      if (lost.length === 0) continue;
+      problems.push(
+        `${path} calls ${lost.map((c) => `$this->${c}()`).join(", ")}, which the class ${m[2] ?? ""} doesn't have.${
+          lost.includes("t")
+            ? " In Drupal it comes with use StringTranslationTrait; in the class."
+            : ""
+        }`,
+      );
+    }
+  }
+  return problems;
+}
+
 /** What is wrong in the plugin's own PHP files. */
 export function phpProblems(files: Pick<PluginFile, "path" | "content">[]): string[] {
   const own = files.flatMap((f) =>
@@ -303,14 +368,20 @@ export function phpProblems(files: Pick<PluginFile, "path" | "content">[]): stri
   const problems: string[] = [];
   const sound: { path: string; code: string }[] = [];
   for (const f of own) {
+    const front = inFront(f.content);
+    if (front !== null) {
+      problems.push(
+        `${f.path}: PHP stops here: ${front ? `“${front}” stands` : "there is an empty line"} before “<?php”.`,
+      );
+    }
     const p = syntaxProblem(f.content);
     if (p) problems.push(`${f.path}, line ${p.line}: PHP stops here: ${p.what}.`);
-    sound.push({ path: f.path, code: bare(f.content).code });
+    sound.push({ path: f.path, code: tight(bare(f.content).code) });
   }
   for (const [path, names] of strangers(sound)) {
     problems.push(
       `${path} uses ${names.join(", ")} without importing ${names.length === 1 ? "it" : "them"}: a “use …;” line is missing.`,
     );
   }
-  return problems;
+  return [...problems, ...lostCalls(sound)];
 }

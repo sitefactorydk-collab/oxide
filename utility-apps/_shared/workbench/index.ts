@@ -7,5 +7,6 @@
  * each app as `workbench/`, so a clone is complete.
  */
 export { Workbench } from "./Workbench";
+export { bare, tight } from "./php";
 export { phpVersions, versionIn } from "./versions";
 export type { Kind, Platform, PluginFile, PluginMeta, Settings, VersionPlace } from "./types";

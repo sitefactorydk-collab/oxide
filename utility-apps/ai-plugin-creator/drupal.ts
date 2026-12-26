@@ -9,6 +9,7 @@ import {
   ucfirst,
   wanted,
 } from "./common";
+import { drupalKnown, exists, typedAgain, unknownClasses } from "./known";
 import {
   phpVersions,
   versionIn,
@@ -95,9 +96,17 @@ function bodyOf(php: string, name: string): string {
   return open < 0 ? "" : inside(php, open);
 }
 
+/** Classes of Drupal that are services under their own name, though they have an interface. */
+const BY_CLASS = new Set([
+  "Drupal\\Core\\Cache\\VariationCacheFactory",
+  "Drupal\\Core\\Queue\\QueueFactory",
+  "Drupal\\Core\\Theme\\Icon\\IconFinder",
+]);
+
 /**
- * The module's own services a class asks for by their type, though Drupal knows them by another
- * name only: controllers, forms and hooks get what their constructor names by its class.
+ * Services a class asks for by a type that Drupal doesn't know them by. Controllers, forms, hooks
+ * and autowired services get what their constructor names by its class: the module's own by the
+ * name in its .services.yml, and Drupal's by their interface.
  */
 function unknownServices(files: PluginFile[]): string[] {
   const php = phpFiles(files);
@@ -115,11 +124,17 @@ function unknownServices(files: PluginFile[]): string[] {
   );
   const problems = new Set<string>();
   for (const f of php) {
-    if (!/^src\/(Controller|Form|Hook)\//.test(f.path)) continue;
-    if (/function\s+create\s*\(/.test(f.content)) continue;
     const at = f.content.search(/function\s+__construct\s*\(/);
     if (at < 0) continue;
-    const { namespace } = declared(f.content);
+    const { namespace, types } = declared(f.content);
+    if (!/^src\/(Controller|Form|Hook)\//.test(f.path)) {
+      const entry = new RegExp(
+        `^ {2}['"]?\\\\?${`${namespace}\\${types[0] ?? ""}`.replace(/\\/g, "\\\\")}['"]?[ \\t]*:[ \\t]*\\n(?: {3,}.*\\n)*? {4}autowire:[ \\t]*true`,
+        "m",
+      );
+      if (!types[0] || !entry.test(services)) continue;
+    }
+    if (/function\s+create\s*\(/.test(f.content)) continue;
     const imports = new Map(
       [...f.content.matchAll(/^use\s+\\?([\w\\]+?)(?:\s+as\s+(\w+))?\s*;/gm)].map((m) => [
         m[2] ?? (m[1] ?? "").split("\\").at(-1) ?? "",
@@ -136,6 +151,12 @@ function unknownServices(files: PluginFile[]): string[] {
       const full = name.startsWith("\\")
         ? name.slice(1)
         : (imports.get(name) ?? `${namespace}\\${name}`);
+      const drupal = drupalKnown();
+      if (drupal.classes.has(full) && exists(drupal, `${full}Interface`) && !BY_CLASS.has(full)) {
+        problems.add(
+          `${f.path} asks for ${full}, but Drupal's service is known by its interface: ${full}Interface.`,
+        );
+      }
       if (!own.has(full)) continue;
       const known = new RegExp(`^ {2}['"]?\\\\?${full.replace(/\\/g, "\\\\")}['"]?[ \\t]*:`, "m");
       if (!known.test(services)) {
@@ -213,6 +234,24 @@ function codeProblems(files: PluginFile[]): string[] {
         `${f.path}: field_storage_config has no bundle, so it finds no fields: use the EntityFieldManagerInterface's getFieldDefinitions('node', $type).`,
       );
     }
+    // Drupal asks for help on every page, and shows whatever comes back.
+    const help = f.content.match(/#\[Hook\(\s*'help'\s*\)\][\s\S]*?function\s+(\w+)\s*\(([^)]*)\)/);
+    if (help) {
+      const route = help[2]?.match(/\$\w+/)?.[0];
+      if (!route || !bodyOf(f.content, help[1] ?? "").includes(route)) {
+        problems.push(
+          `${f.path}: ${help[1] ?? ""}() shows its help on every page: take string $route_name, and return the text only for 'help.page.<module>', else NULL.`,
+        );
+      }
+    }
+    if (
+      /->date\b(?!\s*\()/.test(f.content) &&
+      /\binstanceof\s+\\?DateTime(?:Interface|Immutable)?\b/.test(f.content)
+    ) {
+      problems.push(
+        `${f.path}: a field's ->date is a DrupalDateTime, never a \\DateTimeInterface, so this test always fails: compare it with NULL.`,
+      );
+    }
     // What an #ajax callback makes itself has no name in the form, so its value is lost.
     const callbacks = [
       ...f.content.matchAll(
@@ -238,7 +277,12 @@ function codeProblems(files: PluginFile[]): string[] {
       );
     }
   }
-  return [...problems, ...unknownServices(files)];
+  return [
+    ...problems,
+    ...unknownClasses(files, drupalKnown()),
+    ...unknownServices(files),
+    ...typedAgain(files),
+  ];
 }
 
 const SYSTEM = (
@@ -249,7 +293,7 @@ const SYSTEM = (
 Machine name N (lower-case letters, digits and "_", e.g. "event_list"), Pascal name P ("EventList"). Paths are relative to the module's folder (N), which is unpacked in modules/custom:
 
 - N.info.yml — name: 'Title', type: module, description: '…', package: Custom, core_version_requirement: ${CORE}, version: '1.0.0' (always in quotes), and when they apply dependencies: (- drupal:node), configure: <route of the settings form>.
-- src/Hook/PHooks.php — namespace Drupal\\N\\Hook; one class whose methods implement hooks, each with the attribute #[Hook('hook_name_without_hook')] from Drupal\\Core\\Hook\\Attribute\\Hook, e.g. #[Hook('theme')], #[Hook('form_alter')], #[Hook('node_presave')], #[Hook('page_attachments')], #[Hook('preprocess_node')], #[Hook('cron')], #[Hook('help')]. Drupal registers the class as an autowired service itself: services come through the constructor, and it needs no entry in N.services.yml.
+- src/Hook/PHooks.php — namespace Drupal\\N\\Hook; one class whose methods implement hooks, each with the attribute #[Hook('hook_name_without_hook')] from Drupal\\Core\\Hook\\Attribute\\Hook, e.g. #[Hook('theme')], #[Hook('form_alter')], #[Hook('node_presave')], #[Hook('page_attachments')], #[Hook('preprocess_node')], #[Hook('cron')], #[Hook('help')]. The one for help is help(string $route_name, RouteMatchInterface $route_match) and returns its text only when $route_name is 'help.page.N', else NULL: Drupal asks on every page. The class has use StringTranslationTrait; when it calls $this->t(). Drupal registers the class as an autowired service itself: services come through the constructor, and it needs no entry in N.services.yml.
 - N.install — only for hook_install(), hook_uninstall(), hook_schema() and hook_update_N(): these stay functions (N_install() …). Don't make a N.module file: it is deprecated since Drupal 11.5.
 - N.routing.yml — path, defaults (_controller: '\\Drupal\\N\\Controller\\PController::page' or _form: '\\Drupal\\N\\Form\\SettingsForm', _title), requirements (_permission: '…'). Every route has a real requirement.
 - N.permissions.yml, N.links.menu.yml, N.links.task.yml, N.links.action.yml, N.libraries.yml, N.services.yml — only when needed. A service of the module is registered under its class name, so constructors can ask for it by type: “  Drupal\\N\\Service\\Events:” and below it “    autowire: true” (no other id, no arguments, no public: false).
@@ -260,10 +304,10 @@ Machine name N (lower-case letters, digits and "_", e.g. "event_list"), Pascal n
 
 ## How to build things
 - Plugins are found by PHP attributes, not annotations: #[Block(id: 'N_list', admin_label: new TranslatableMarkup('…'), category: new TranslatableMarkup('…'))] (it has no description) from Drupal\\Core\\Block\\Attribute\\Block, on a class that extends Drupal\\Core\\Block\\BlockBase with build(): array, and blockForm(), blockSubmit() and defaultConfiguration() for its settings. The same way: Drupal\\Core\\Field\\Attribute\\FieldType, FieldWidget and FieldFormatter, Drupal\\filter\\Attribute\\Filter.
-- Dependency injection: controllers extend Drupal\\Core\\Controller\\ControllerBase and are autowired: name the services as typed arguments of the constructor (EntityTypeManagerInterface $entityTypeManager is there already as $this->entityTypeManager()). Blocks that need services implement Drupal\\Core\\Plugin\\ContainerFactoryPluginInterface with create(), and get the module's own service with $container->get(Events::class). \\Drupal::service() only in functions.
+- Dependency injection: controllers extend Drupal\\Core\\Controller\\ControllerBase and are autowired: name the services as typed arguments of the constructor (EntityTypeManagerInterface $entityTypeManager is there already as $this->entityTypeManager()). Blocks that need services implement Drupal\\Core\\Plugin\\ContainerFactoryPluginInterface with create(), and get the module's own service with $container->get(Events::class). \\Drupal::service() only in functions. Ask for Drupal's services by their interface: Drupal\\Core\\Config\\ConfigFactoryInterface, Drupal\\Core\\Datetime\\DateFormatterInterface, Drupal\\Component\\Datetime\\TimeInterface, Drupal\\Core\\Entity\\EntityTypeManagerInterface … Don't declare again what the parent has ($configFactory and $routeMatch in forms, $entityTypeManager in controllers, $configuration in blocks): PHP stops when it gets a type.
 - Settings form: extends Drupal\\Core\\Form\\ConfigFormBase, use Drupal\\Core\\Form\\RedundantEditableConfigNamesTrait, getFormId() and buildForm(array $form, FormStateInterface $form_state): each element has '#config_target' => 'N.settings:key', then return parent::buildForm($form, $form_state). Then submitForm() isn't needed: Drupal validates and saves. Write no constructor; a form that needs a service has public static function create(ContainerInterface $container): static { $form = parent::create($container); $form->events = $container->get(Events::class); return $form; }. An '#ajax' callback only returns a part of the form as it was built again (return $form['date_field'];); buildForm() reads the new choice with $form_state->getValue().
 - Output is a render array ('#theme', '#type', '#markup'), never a string of HTML that is echoed. It has '#cache' with the tags, contexts and max-age that fit (e.g. 'tags' => ['node_list:event'], 'contexts' => ['user.permissions']; and 'config:N.settings' when the settings change it, also in a block), or the page shows old data.
-- Entity queries: $storage->getQuery()->accessCheck(TRUE)-> … ->execute(); accessCheck() is required. The fields of a content type: Drupal\\Core\\Entity\\EntityFieldManagerInterface (entity_field.manager), getFieldDefinitions('node', $type), then getType() of each ('datetime', 'daterange', 'timestamp', 'created') and getLabel(). A datetime field is stored as text in UTC: compare with gmdate('Y-m-d\\TH:i:s') (a field with only a date: gmdate('Y-m-d')), and show $node->get($field)->date?->getTimestamp() with date.formatter; created and changed are timestamps: $node->get('created')->value. Database: the injected Drupal\\Core\\Database\\Connection with placeholders.
+- Entity queries: $storage->getQuery()->accessCheck(TRUE)-> … ->execute(); accessCheck() is required. The fields of a content type: Drupal\\Core\\Entity\\EntityFieldManagerInterface (entity_field.manager), getFieldDefinitions('node', $type), then getType() of each ('datetime', 'daterange', 'timestamp', 'created') and getLabel(). A datetime field is stored as text in UTC: compare with gmdate('Y-m-d\\TH:i:s') (a field with only a date: gmdate('Y-m-d')), and show $node->get($field)->date?->getTimestamp() with date.formatter (->date is a DrupalDateTime or NULL, not a \\DateTimeInterface); created and changed are timestamps: $node->get('created')->value. Database: the injected Drupal\\Core\\Database\\Connection with placeholders.
 - JavaScript: ((Drupal, once) => { Drupal.behaviors.camelName = { attach(context) { once('N', '.selector', context).forEach(…) } }; })(Drupal, once); its library has dependencies: core/drupal and core/once (core/drupalSettings when it reads settings). No jQuery, no code from other servers.
 - Twig escapes by itself: don't use |raw. Text: {{ '…'|t }}, $this->t() with StringTranslationTrait, @placeholders for values.
 

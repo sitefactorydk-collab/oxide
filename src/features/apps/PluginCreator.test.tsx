@@ -19,6 +19,7 @@ import { drupalFiles, joomlaModuleFiles, joomlaPluginFiles, wpFiles } from "@/te
 import { languageOf } from "@/features/builder/editorText";
 import { drupalModule } from "../../../utility-apps/ai-plugin-creator/drupal";
 import { joomlaModule, joomlaPlugin } from "../../../utility-apps/ai-plugin-creator/joomla";
+import { drupalKnown, exists, joomlaKnown } from "../../../utility-apps/ai-plugin-creator/known";
 import { wordpressPlugin } from "../../../utility-apps/ai-plugin-creator/wordpress";
 import {
   checkpointsOf,
@@ -27,7 +28,7 @@ import {
 } from "../../../utility-apps/_shared/workbench/checkpoints";
 import { loadPlugin } from "../../../utility-apps/_shared/workbench/disk";
 import { phpProblems, syntaxProblem } from "../../../utility-apps/_shared/workbench/php";
-import { languageFor } from "../../../utility-apps/_shared/workbench/plan";
+import { fileContent, languageFor } from "../../../utility-apps/_shared/workbench/plan";
 import { isText, renamer } from "../../../utility-apps/_shared/workbench/text";
 import {
   DEFAULT_SETTINGS,
@@ -437,6 +438,160 @@ describe("the Plugin Creator's kinds", () => {
     expect(form("return $form['field'];")).toEqual([]);
   });
 
+  it("knows the classes of Joomla and Drupal", () => {
+    for (const name of [
+      "Joomla\\CMS\\Date\\Date",
+      "Joomla\\CMS\\Factory",
+      "Joomla\\CMS\\Event\\Model\\AfterSaveEvent",
+      "Joomla\\DI\\ServiceProviderInterface",
+      "Joomla\\Component\\Content\\Site\\Helper\\RouteHelper",
+    ]) {
+      expect(joomlaKnown().classes.has(name), name).toBe(true);
+    }
+    for (const name of [
+      "Drupal\\Core\\Form\\ConfigFormBase",
+      "Drupal\\Core\\Config\\ConfigFactoryInterface",
+      "Drupal\\Component\\Datetime\\TimeInterface",
+      "Drupal\\node\\NodeInterface",
+    ]) {
+      expect(drupalKnown().classes.has(name), name).toBe(true);
+    }
+    // Left out of the list on purpose.
+    expect(exists(drupalKnown(), "Drupal\\Core\\Recipe\\Anything")).toBe(true);
+    expect(exists(drupalKnown(), "Drupal\\Core\\Anything")).toBe(false);
+    // What the instructions name has to be there.
+    for (const [known, kinds] of [
+      [joomlaKnown(), [joomlaPlugin, joomlaModule]],
+      [drupalKnown(), [drupalModule]],
+    ] as const) {
+      for (const kind of kinds) {
+        const names = [
+          ...kind.system(DEFAULT_SETTINGS).matchAll(/(?<![\w\\])(?:Joomla|Drupal)(?:\\\w+){2,}/g),
+        ].map((m) => m[0]);
+        expect(names.length).toBeGreaterThan(10);
+        expect(
+          names.filter(
+            // `Drupal\N\…` is the module's own, and one is named because it is gone.
+            (n) => !/^Drupal\\N\\|^Joomla\\CMS\\Filesystem$/.test(n) && !exists(known, n),
+          ),
+        ).toEqual([]);
+      }
+    }
+  });
+
+  it("Joomla: a class that isn't there, and what the parent already has", () => {
+    const files = joomlaPluginFiles();
+    const main = "src/Extension/Price.php";
+    const problems = (change: (t: string) => string) =>
+      check(joomlaPlugin, but(files, main, change));
+    const using = (line: string) => problems((t) => t.replace(/^use /m, `${line}\nuse `));
+    expect(using("use Joomla\\Date\\Date;")).toEqual([
+      `${main}: Joomla has no class Joomla\\Date\\Date; there is Joomla\\CMS\\Date\\Date.`,
+    ]);
+    expect(using("use Joomla\\CMS\\Input\\{Input, Cookie as C};")).toEqual([
+      `${main}: Joomla has no class Joomla\\CMS\\Input\\Input; there is Joomla\\Input\\Input.`,
+      `${main}: Joomla has no class Joomla\\CMS\\Input\\Cookie; there is Joomla\\Input\\Cookie.`,
+    ]);
+    // Namespaces, other extensions, functions, comments and texts.
+    expect(
+      using(
+        "use Joomla\\CMS\\Event\\Model;\nuse Joomla\\Component\\Shop\\Site\\Cart;\nuse Joomla\\Plugin\\System\\Mine\\A;\nuse function Joomla\\Nothing\\here;\n// Joomla\\Date\\Date\n$a = '\\\\Joomla\\\\Date\\\\Date';",
+      ),
+    ).toEqual([]);
+    expect(
+      problems((t) =>
+        t.replace(/\}\s*$/, "function a() { return new \\Joomla\\Nope\\Thing(); }\n}\n"),
+      ),
+    ).toEqual([`${main}: Joomla has no class Joomla\\Nope\\Thing.`]);
+    const has = (line: string) => problems((t) => t.replace(/\}\s*$/, `${line}\n}\n`));
+    expect(has("protected bool $autoloadLanguage = true;")).toEqual([
+      `${main}: CMSPlugin already has $autoloadLanguage, without a type, so PHP stops at “bool $autoloadLanguage”: use the parent's, or take another name.`,
+    ]);
+    expect(has("protected $autoloadLanguage = true;\nprivate ?string $mine = null;")).toEqual([]);
+  });
+
+  it("Joomla: a setting that starts with a language key", () => {
+    const field = (more: string) =>
+      check(
+        joomlaPlugin,
+        but(joomlaPluginFiles(), "price.xml", (t) =>
+          t.replace(
+            "</extension>",
+            `<config><fields name="params"><fieldset name="basic"><field name="text" type="text" default="PLG_CONTENT_PRICE_TEXT" ${more}/></fieldset></fields></config></extension>`,
+          ),
+        ),
+      );
+    expect(field("")).toEqual([
+      'price.xml: the setting “text” starts with PLG_CONTENT_PRICE_TEXT as its text: add translate_default="true".',
+    ]);
+    expect(field('translate_default="true" ')).toEqual([]);
+  });
+
+  it("Drupal: finds what stopped the second module that was installed for real", () => {
+    const files = drupalFiles();
+    const problems = (more: Record<string, string>) =>
+      check(drupalModule, { ...files, ...more }).filter((p) => !p.includes("which isn't"));
+    const php = (space: string, body: string) =>
+      `<?php\nnamespace Drupal\\event_list\\${space};\n${body}`;
+    // A class that isn't there, and a property the form has already.
+    expect(
+      problems({
+        "src/Form/SettingsForm.php": php(
+          "Form",
+          "use Drupal\\Core\\Config\\Factory as ConfigFactory;\nuse Drupal\\Core\\Form\\ConfigFormBase;\nclass SettingsForm extends ConfigFormBase { protected ConfigFactory $configFactory; }",
+        ),
+      }),
+    ).toEqual([
+      "src/Form/SettingsForm.php: Drupal has no class Drupal\\Core\\Config\\Factory; there is Drupal\\Core\\Config\\ConfigFactory.",
+      "src/Form/SettingsForm.php: ConfigFormBase already has $configFactory, without a type, so PHP stops at “ConfigFactory $configFactory”: use the parent's, or take another name.",
+    ]);
+    // A service that Drupal knows by its interface, asked for by an autowired one.
+    const service = (services: string, type: string) =>
+      problems({
+        "event_list.services.yml": `services:\n${services}`,
+        "src/Service/Events.php": php(
+          "Service",
+          `use Drupal\\Core\\Datetime\\${type};\nclass Events { public function __construct(protected readonly ${type} $dates) {} }`,
+        ),
+      });
+    const wired = "  Drupal\\event_list\\Service\\Events:\n    autowire: true\n";
+    expect(service(wired, "DateFormatter")).toEqual([
+      "src/Service/Events.php asks for Drupal\\Core\\Datetime\\DateFormatter, but Drupal's service is known by its interface: Drupal\\Core\\Datetime\\DateFormatterInterface.",
+    ]);
+    expect(service(wired, "DateFormatterInterface")).toEqual([]);
+    expect(
+      service(
+        "  Drupal\\event_list\\Service\\Events:\n    arguments: ['@date.formatter']\n",
+        "DateFormatter",
+      ),
+    ).toEqual([]);
+    // Help on every page.
+    const help = (args: string, body: string) =>
+      problems({
+        "src/Hook/EventListHooks.php": php(
+          "Hook",
+          `use Drupal\\Core\\Hook\\Attribute\\Hook;\nclass EventListHooks { #[Hook('help')]\n public function help(${args}): ?array { ${body} } }`,
+        ),
+      });
+    expect(help("", "return ['#markup' => 'a'];")[0]).toContain("shows its help on every page");
+    expect(
+      help(
+        "string $route_name",
+        "return $route_name === 'help.page.event_list' ? ['#markup' => 'a'] : NULL;",
+      ),
+    ).toEqual([]);
+    // Drupal's date isn't one of PHP's.
+    const date = (test: string) =>
+      problems({
+        "src/Service/Dates.php": php(
+          "Service",
+          `class Dates { function a($node) { $d = $node->get('x')->date; return ${test}; } }`,
+        ),
+      });
+    expect(date("$d instanceof \\DateTimeInterface")[0]).toContain("is a DrupalDateTime");
+    expect(date("$d !== NULL")).toEqual([]);
+  });
+
   it("Drupal: finds what would go wrong", () => {
     const files = drupalFiles();
     const info = "event_list.info.yml";
@@ -555,6 +710,26 @@ describe("the plan's summary", () => {
   });
 });
 
+describe("a file the model wrote", () => {
+  it("comes without its name, a fence or a sentence around it", () => {
+    const path = "src/Plugin/Block/A.php";
+    const php = "<?php\nclass A {}\n";
+    for (const answer of [
+      php,
+      `${path}\n${php}`,
+      `event_list/${path}\n\n${php}`,
+      `--- FILE: ${path} ---\n${php}`,
+      `**${path}**\n\`\`\`php\n${php}\`\`\``,
+      `\`\`\`php\n${path}\n${php}\`\`\``,
+      `Here is the file:\n\`\`\`php\n${php}\`\`\``,
+    ]) {
+      expect(fileContent(answer, path), answer).toBe(php);
+    }
+    // A comment with the name is the file's own.
+    expect(fileContent("/* css/a.css */\na {}\n", "css/a.css")).toBe("/* css/a.css */\na {}\n");
+  });
+});
+
 describe("PHP that can't run (found without PHP)", () => {
   const line = (code: string) => {
     const p = syntaxProblem(`<?php\n${code}\n`);
@@ -603,6 +778,53 @@ describe("PHP that can't run (found without PHP)", () => {
     expect(phpProblems([{ path: "a.php", content: "<?php\nnew WP_Query();\n" }])).toEqual([]);
     // Other people's code isn't checked.
     expect(phpProblems([{ path: "vendor/a.php", content: "<?php }" }])).toEqual([]);
+  });
+
+  it("functions a class calls on itself but doesn't have", () => {
+    const a = (code: string) =>
+      phpProblems([{ path: "src/A.php", content: `<?php\nnamespace X;\n${code}` }]);
+    expect(
+      a("class A { function b() { return $this->t('a') . $this->c(); } function c() {} }"),
+    ).toEqual([
+      "src/A.php calls $this->t(), which the class A doesn't have. In Drupal it comes with use StringTranslationTrait; in the class.",
+    ]);
+    for (const fine of [
+      "use Y\\T;\nclass A {\n  use T;\n  function b() { $this->t(); }\n}",
+      "use Y\\S;\nuse Y\\T;\nclass A {\n  use S;\n  use T;\n  function b() { $this->t(); }\n}",
+      "trait T { function t() {} }\nclass A { use T; function b() { $this->t(); } }",
+      "use Y\\P;\nclass A extends P { function b() { $this->t(); } }",
+      "abstract class A { function b() { $this->t(); } }",
+      "class A { function b() { $this->t(); } function __call($n, $a) {} }",
+      "class A { function b() { ($this->t)(); $this->d->e(); $this->B(); } }",
+    ]) {
+      expect(a(fine), fine).toEqual([]);
+    }
+  });
+
+  it("something in front of “<?php”", () => {
+    const a = (content: string) => phpProblems([{ path: "src/A.php", content }]);
+    expect(a("src/A.php\n<?php\nnamespace X;\nclass A {}\n")).toEqual([
+      "src/A.php: PHP stops here: “src/A.php” stands before “<?php”.",
+    ]);
+    expect(a("\n<?php\ndeclare(strict_types=1);\n")).toEqual([
+      "src/A.php: PHP stops here: there is an empty line before “<?php”.",
+    ]);
+    // A page may start with HTML.
+    expect(a("<p>a</p>\n<?php echo 1;\n")).toEqual([]);
+  });
+
+  it("long texts don't slow it down", () => {
+    const text = "a word ".repeat(3000);
+    const started = performance.now();
+    expect(
+      phpProblems([
+        {
+          path: "src/A.php",
+          content: `<?php\nnamespace X;\nclass A {\n  function b($c = '${text}', $d = '${text}') {}\n  public $e = '${text}';\n  /* ${text} */\n}\n`,
+        },
+      ]),
+    ).toEqual([]);
+    expect(performance.now() - started).toBeLessThan(2000);
   });
 
   it("is quiet about every example", () => {

@@ -70,7 +70,8 @@ static APPS: &[Builtin] = &[
         "oxide-app.json", "App.tsx", "Dialogs.tsx", "Passages.tsx", "doc.ts", "engine.ts",
         "languages.ts", "rtf.ts", "styles.ts"),
     app!("ai-plugin-creator" + WORKBENCH:
-        "oxide-app.json", "App.tsx", "common.ts", "drupal.ts", "joomla.ts", "wordpress.ts"),
+        "oxide-app.json", "App.tsx", "common.ts", "drupal-classes.ts", "drupal.ts",
+        "joomla-classes.ts", "joomla.ts", "known.ts", "wordpress.ts"),
     app!("llms-txt-generator" + SCRIPTS: "oxide-app.json", "App.tsx", "Review.tsx", "site.ts", "sort.ts"),
     app!("sp-page-builder-addon-creator" + WORKBENCH: "oxide-app.json", "App.tsx"),
     app!("elementor-widget-creator" + WORKBENCH: "oxide-app.json", "App.tsx"),

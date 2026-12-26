@@ -11,6 +11,7 @@ import {
   unguarded,
   wanted,
 } from "./common";
+import { joomlaKnown, typedAgain, unknownClasses } from "./known";
 import {
   phpVersions,
   versionIn,
@@ -170,6 +171,18 @@ function fieldProblems(path: string, xml: string): string[] {
   });
 }
 
+/** Settings whose default is a language key: Joomla shows the key unless it is told to translate. */
+function rawDefaults(path: string, xml: string): string[] {
+  return [...tag(xml, "config").matchAll(/<field\s[^>]*>/gi)].flatMap(([field]) =>
+    /^(?:PLG|MOD|COM|TPL)_[A-Z0-9_]+$/.test(attribute(field, "default")) &&
+    !/^(?:true|1)$/.test(attribute(field, "translate_default"))
+      ? [
+          `${path}: the setting “${attribute(field, "name")}” starts with ${attribute(field, "default")} as its text: add translate_default="true".`,
+        ]
+      : [],
+  );
+}
+
 /** A value for `bind()` that isn't a variable: a cast, a number, a text or a constant. */
 const NOT_A_VARIABLE =
   /->bind\(\s*(?:\[[^\]]*\]|[^,()[]+),\s*(?:\(\s*(?:int|integer|string|bool|float)\s*\)|-?\d|['"]|(?:true|false|null)\b)/i;
@@ -239,7 +252,7 @@ function check(type: Type, files: PluginFile[]): string[] {
     );
   }
 
-  problems.push(...fieldProblems(path, xml));
+  problems.push(...fieldProblems(path, xml), ...rawDefaults(path, xml));
 
   // The classes.
   const provider = files.find((f) => f.path === "services/provider.php");
@@ -323,6 +336,7 @@ function check(type: Type, files: PluginFile[]): string[] {
       );
     }
   }
+  problems.push(...unknownClasses(files, joomlaKnown()), ...typedAgain(files));
   const open = unguarded(files, /\b_JEXEC\b/);
   if (open.length > 0) {
     problems.push(`Anyone can open these files directly: ${some(open)}. Add the _JEXEC guard.`);
@@ -375,7 +389,8 @@ const RULES = (settings: Settings) => `## Rules
 - Namespaced classes only (Joomla\\CMS\\Factory, Joomla\\CMS\\Uri\\Uri, Joomla\\CMS\\Language\\Text, Joomla\\CMS\\HTML\\HTMLHelper, Joomla\\CMS\\Router\\Route …): Joomla 6 has no JFactory, JText or JUri. For files use Joomla\\Filesystem\\File, Folder and Path (Joomla\\CMS\\Filesystem is gone) or PHP's own functions.
 - Database: Joomla\\Database\\DatabaseInterface with $db->getQuery(true), quoteName() and bound values (->where($db->quoteName('id') . ' = :id')->bind(':id', $id, ParameterType::INTEGER)); never a value inside the SQL text. bind() takes a variable of its own by reference: never a number, a cast or the variable of a loop. For a list of ids use ->whereIn($db->quoteName('a.catid'), $ids), which binds them itself. One name for each quoteName('a.title'), with the alias as its second argument; brackets around conditions with OR.
 - Articles: don't write a query for them; Joomla's own model respects access levels and publish dates. $model = $app->bootComponent('com_content')->getMVCFactory()->createModel('Articles', 'Site', ['ignore_request' => true]); then $model->setState() with 'params' ($app->getParams()), 'list.start' (0), 'list.limit', 'filter.published' (1), 'filter.access' (true), 'filter.category_id' (array of ids), 'filter.language' ($app->getLanguageFilter()), 'list.ordering' ('a.publish_up') and 'list.direction' ('DESC'); then $model->getItems(): id, alias, title, introtext, images (JSON with image_intro, image_intro_alt), catid, category_title, language, publish_up. Link: Route::_(RouteHelper::getArticleRoute($item->id . ':' . $item->alias, $item->catid, $item->language)) with Joomla\\Component\\Content\\Site\\Helper\\RouteHelper. Image: HTMLHelper::_('cleanImageURL', $images->image_intro)->url.
-- Settings use Joomla's own field types: text, textarea, number, list, radio (layout="joomla.form.field.radio.switcher" for yes and no), color, calendar, media, url, email, category (extension="com_content" multiple="true" layout="joomla.form.field.list-fancy-select"), menuitem, usergrouplist, accesslevel, subform. Any other type becomes a plain text box.
+- Dates: Joomla\\CMS\\Date\\Date (there is no Joomla\\Date) for calculating, e.g. new Date('now'); and HTMLHelper::_('date', $item->publish_up, Text::_('DATE_FORMAT_LC4')) for showing, which uses the site's time zone. Input is Joomla\\Input\\Input.
+- Settings use Joomla's own field types: text, textarea, number, list, radio (layout="joomla.form.field.radio.switcher" for yes and no), color, calendar, media, url, email, category (extension="com_content" multiple="true" layout="joomla.form.field.list-fancy-select"), menuitem, usergrouplist, accesslevel, subform. Any other type becomes a plain text box. A default that is a language key also needs translate_default="true".
 - Input: $app->getInput() with a filter (getInt, getCmd, getString). A form that changes something checks Session::checkToken() and the user's rights. Output: htmlspecialchars($v, ENT_QUOTES, 'UTF-8'); a plugin, a module and its layout have no $this->escape().
 - CSS and JavaScript: put them in media/css and media/js, install them with <media destination="…" folder="media"><folder>css</folder><folder>js</folder></media>, and load them through the WebAssetManager: $wa->registerAndUseStyle('…', '…/style.css') and registerAndUseScript('…', '…/script.js', [], ['defer' => true]), with the destination in front and without css/ or js/ (Joomla adds that). No jQuery, no code from other servers.
 - All text through language keys in language/en-GB, in English (.ini for what is shown, .sys.ini for the name and the description), each value in double quotes. Other languages only when asked.
