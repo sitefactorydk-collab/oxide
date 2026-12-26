@@ -11,6 +11,7 @@ pub const WEB_SEARCH: &str = "web_search";
 pub const WEB_FETCH: &str = "web_fetch";
 /// Oxide's built-in search over a project's knowledge files.
 pub const PROJECT_SEARCH: &str = "project_search";
+pub const PROJECT_READ: &str = "project_read";
 /// `server` of tools the model provider runs itself (Anthropic's web search).
 pub const PROVIDER_SERVER: &str = "anthropic";
 
@@ -80,7 +81,8 @@ pub enum ToolUsageKind {
     Connector,
     /// A tool the provider ran (Anthropic web search).
     ProviderTool,
-    /// A search of the project's knowledge.
+    /// A search of the project's knowledge, or one of its files opened (the label is the query
+    /// or the file).
     ProjectSearch,
     /// An artifact made or changed (the label is its title).
     Artifact,

@@ -23,6 +23,8 @@ const file = (id: string, name: string, more: Partial<KnowledgeFile> = {}): Know
   tokens: 1050,
   pages: null,
   note: null,
+  about: "",
+  always: false,
   createdAt: 1,
   ...more,
 });
@@ -138,6 +140,31 @@ describe("the Context window", () => {
       "report.pdf4.2 kBPDF · 12 pages · ~1.1k tokens",
     );
     expect(within(dialog).getByText(/Chats get every file in full/)).toBeInTheDocument();
+  });
+
+  it("marks files that go into every chat in full, also when the rest is only listed", async () => {
+    renderApp("/project/p1", {
+      backend: {
+        ...withContext,
+        setup: (st) => {
+          withContext.setup?.(st);
+          st.settings.projects.knowledgeBudget = 1500;
+        },
+      },
+    });
+    const dialog = await openContext();
+    expect(dialog).toHaveTextContent("Chats get an index and open the files they need.");
+    const pin = within(dialog).getByRole("button", { name: "Always include plan.md in full" });
+    expect(pin).toHaveAttribute("aria-pressed", "false");
+    fireEvent.click(pin);
+    await waitFor(() => expect(pin).toHaveAttribute("aria-pressed", "true"));
+    expect(fakeState().knowledge[0]?.file.always).toBe(true);
+    expect(dialog).toHaveTextContent("1 file always in full (1.1k tokens).");
+    // Two no longer fit.
+    fireEvent.click(within(dialog).getByRole("button", { name: "Always include ideas in full" }));
+    await waitFor(() => expect(dialog).toHaveTextContent("too large to all go in full"));
+    // Folders have no such mark: chats open their files themselves.
+    expect(within(dialog).queryByRole("button", { name: /include joomla6/ })).toBeNull();
   });
 
   it("searches; Esc closes the field, then the window", async () => {

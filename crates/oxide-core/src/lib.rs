@@ -4,6 +4,7 @@
 //! `serde` + `specta::Type`, so the frontend gets it through the generated bindings.
 //! Timestamps are Unix milliseconds (`i64`), exported to TypeScript as `number`.
 
+pub mod about;
 pub mod app_builder;
 pub mod artifact;
 pub mod attachment;

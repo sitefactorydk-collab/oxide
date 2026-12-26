@@ -56,7 +56,8 @@ use crate::compaction::{
 use crate::context::{PromptContext, SandboxPrompt, plan_request, request_messages, system_prompt};
 use crate::games::chat::{GAME_PREVIEW, GameTurn};
 use crate::knowledge::{
-    KnowledgePlan, chat_budget, plan_knowledge, project_search_entry, run_project_search,
+    chat_budget, index_block, inline, project_read_entry, project_search_entry, run_project_read,
+    run_project_search, texts_block,
 };
 use crate::memory::{MEMORY_SYSTEM, Scope, memory_prompt, parse_proposals};
 use crate::permissions::{AUTO_DENIED_NOTE, CheckAction, CheckLine, Route, RouteContext, Verdict};
@@ -1767,25 +1768,37 @@ impl ChatService {
             Some(p) => self.store.get_project(p).await.ok(),
             None => None,
         };
-        // Knowledge: in full when it fits the budget, else searched with `project_search`.
+        // The project's files: in full when they fit the budget, else an index of them, with
+        // `project_read` to open one and `project_search` to look through all (Phase 54b).
         let mut system_context = None;
-        let mut knowledge_search = Vec::new();
+        let mut project_files = false;
         if let Some(p) = &project {
-            let files = self.store.knowledge_texts(&p.id).await?;
+            let files = self.store.knowledge_files(&p.id).await?;
             let budget = chat_budget(
                 settings.projects.knowledge_budget,
                 info.as_ref().and_then(|i| i.context_window),
             );
-            match plan_knowledge(&files, budget) {
-                KnowledgePlan::None => {}
-                KnowledgePlan::Full(block) => system_context = Some(block),
-                KnowledgePlan::Search(names) => {
-                    if caps.tools {
-                        tool_set.entries.insert(0, project_search_entry());
-                    }
-                    knowledge_search = names;
+            let given = inline(&files, budget, caps.tools);
+            let texts = if given.is_empty() {
+                Vec::new()
+            } else {
+                let mut texts = self.store.knowledge_texts(&p.id).await?;
+                texts.retain(|t| given.contains(&t.file.id));
+                texts
+            };
+            let mut blocks = Vec::new();
+            if !texts.is_empty() {
+                blocks.push(texts_block(&texts));
+            }
+            if given.len() < files.len() {
+                blocks.push(index_block(&files, &given, budget, caps.tools));
+                if caps.tools {
+                    tool_set.entries.insert(0, project_search_entry());
+                    tool_set.entries.insert(0, project_read_entry());
+                    project_files = true;
                 }
             }
+            system_context = Some(blocks.join("\n")).filter(|b| !b.is_empty());
         }
         if let Some(only) = &limits.only_tools {
             tool_set.entries.retain(|e| only.contains(&e.api_name));
@@ -1836,7 +1849,7 @@ impl ChatService {
             artifacts: tool_set.can_make_artifacts(),
             project_name: project.as_ref().map(|p| p.name.as_str()),
             project_instructions: project.as_ref().map(|p| p.instructions.as_str()),
-            knowledge_search,
+            project_files,
             memory: memory.as_deref(),
             skills: skills.as_deref(),
             always_skills: always_skills.as_deref(),
@@ -3208,8 +3221,8 @@ impl ChatService {
             return false;
         }
         match &entry.kind {
-            // Searching the project's own files never asks.
-            ToolKind::Builtin(Builtin::ProjectSearch) => false,
+            // Searching and reading the project's own files never asks.
+            ToolKind::Builtin(Builtin::ProjectSearch | Builtin::ProjectRead) => false,
             // Artifacts and the task list only write into Oxide's own database.
             ToolKind::Builtin(Builtin::Artifact | Builtin::TaskList) => false,
             // The builder changes only the app's draft, and every turn is a checkpoint.
@@ -4098,9 +4111,16 @@ impl ChatService {
                     _ => None,
                 } {
                     out
-                } else if r.entry.kind == ToolKind::Builtin(Builtin::ProjectSearch) {
+                } else if let ToolKind::Builtin(
+                    b @ (Builtin::ProjectSearch | Builtin::ProjectRead),
+                ) = r.entry.kind
+                {
                     let started = Instant::now();
-                    let mut out = run_project_search(&self.store, project_id, &r.input).await;
+                    let mut out = if b == Builtin::ProjectRead {
+                        run_project_read(&self.store, project_id, &r.input).await
+                    } else {
+                        run_project_search(&self.store, project_id, &r.input).await
+                    };
                     out.duration_ms =
                         u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
                     out
@@ -12023,11 +12043,15 @@ class Agent:
             .expect("starts");
         f.sink.wait_finished().await;
         let reqs = f.fake.requests();
-        assert_eq!(reqs[0].system_context, None);
-        assert_eq!(reqs[0].tools[0].name, "project_search");
+        let index = reqs[0].system_context.as_deref().expect("the index");
+        assert!(index.starts_with("<project_files>"), "{index}");
+        assert!(index.contains("\ncodes.md ("), "{index}");
+        assert!(!index.contains("tangerine"), "only the list: {index}");
+        assert_eq!(reqs[0].tools[0].name, "project_read");
+        assert_eq!(reqs[0].tools[1].name, "project_search");
         let system = reqs[0].system.as_deref().expect("system");
         assert!(
-            system.contains("too large to include here: codes.md, b.md."),
+            system.contains("open the ones you need with project_read"),
             "{system}"
         );
         assert!(
@@ -12058,6 +12082,68 @@ class Agent:
         let used = f.store.tool_usage(&f.chat.id).await.expect("log");
         assert_eq!(used[0].kind, ToolUsageKind::ProjectSearch);
         assert_eq!(used[0].label.as_deref(), Some("launch code"));
+    }
+
+    #[tokio::test]
+    async fn a_file_of_a_large_project_is_opened_and_marked_ones_are_there() {
+        let mut first = Vec::new();
+        first.extend(call("k1", "project_read", r#"{"file":"docs/CODES.md"}"#));
+        let f = fixture(vec![
+            turn(first, StopReason::ToolUse),
+            turn(vec![text("It's tangerine.")], StopReason::EndTurn),
+            title_step(),
+        ])
+        .await;
+        let mut settings = f.store.app_settings().await.expect("settings");
+        settings.projects.knowledge_budget = 1_000;
+        f.store.save_app_settings(settings).await.expect("saves");
+        let codes = format!(
+            "# Launch codes\n\n## Now\n\nThe code is tangerine.\n{}",
+            "x\n".repeat(3_000)
+        );
+        let p = in_project(
+            &f,
+            vec![
+                knowledge("docs/codes.md", &codes),
+                knowledge("style.md", "Write plainly."),
+            ],
+        )
+        .await;
+        let files = f.store.knowledge_files(&p).await.expect("files");
+        f.store
+            .set_knowledge_always(&files[1].id, true)
+            .await
+            .expect("marks");
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        f.sink.wait_finished().await;
+        let context = f.fake.requests()[0]
+            .system_context
+            .clone()
+            .expect("context");
+        assert!(context.contains("Write plainly."), "{context}");
+        assert!(
+            context.contains("docs/codes.md (1.5k tokens): Launch codes"),
+            "{context}"
+        );
+        assert!(!context.contains("tangerine"));
+        let reply = saved(&f);
+        let result = reply
+            .content
+            .iter()
+            .find_map(|b| match b {
+                ContentBlock::ToolResult {
+                    content, is_error, ..
+                } => Some((plain_text(content), *is_error)),
+                _ => None,
+            })
+            .expect("a result");
+        assert!(!result.1 && result.0.contains("tangerine"), "{}", result.0);
+        let used = f.store.tool_usage(&f.chat.id).await.expect("log");
+        assert_eq!(used[0].kind, ToolUsageKind::ProjectSearch);
+        assert_eq!(used[0].label.as_deref(), Some("docs/CODES.md"));
     }
 
     #[tokio::test]

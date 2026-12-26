@@ -307,6 +307,9 @@ export function callDetail(call: Pick<ToolCallView, "tool" | "server" | "inputJs
   }
   if (call.tool === "web_fetch") return str("url") ?? "";
   if (call.tool === "project_search") return str("query") ?? "";
+  if (call.server === null && call.tool === "project_read") {
+    return str("file") ?? str("path") ?? str("name") ?? "";
+  }
   if (call.server === null && (call.tool === "move_file" || call.tool === "copy_file")) {
     const from = str("from") ?? str("source") ?? "";
     const to = str("to") ?? str("destination") ?? "";
@@ -461,7 +464,9 @@ export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind 
     return "search";
   }
   if (call.tool === "web_fetch" && call.server === null) return "fetch";
-  if (call.tool === "project_search" && call.server === null) return "project";
+  if ((call.tool === "project_search" || call.tool === "project_read") && call.server === null) {
+    return "project";
+  }
   if (call.tool === "artifact" && call.server === null) return "artifact";
   if (call.tool === "load_skill" && call.server === null) return "skill";
   if (call.tool === "save_skill" && call.server === null) return "skill";
@@ -496,6 +501,9 @@ export function callHeadline(call: ToolCallView): { action: string; detail: stri
     case "fetch":
       return { action: busy ? "Reading" : "Read", detail: detail ? hostOf(detail) : "a web page" };
     case "project":
+      if (call.tool === "project_read") {
+        return { action: busy ? "Opening project file" : "Opened project file", detail };
+      }
       return {
         action: busy ? "Searching project knowledge" : "Searched project knowledge",
         detail,

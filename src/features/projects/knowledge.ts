@@ -20,11 +20,26 @@ export function knowledgeSummary(k: ProjectKnowledge): string {
       return "No files yet. Add documents, code or notes for chats in this project to use.";
     case "full":
       return `${budgetPercent(k)}% of the knowledge budget. Chats get every file in full.`;
-    case "search":
+    case "index": {
+      const { count: marked, tokens, fit } = alwaysIncluded(k);
+      const always =
+        marked === 0
+          ? ""
+          : fit
+            ? ` ${count(marked, "file")} always in full (${formatTokens(tokens)} tokens).`
+            : ` The ${count(marked, "file")} marked “always” are too large to all go in full.`;
       return `More than the knowledge budget (${formatTokens(k.totalTokens)} of ${formatTokens(
         k.budgetTokens,
-      )} tokens). Chats search the files instead of reading them all.`;
+      )} tokens). Chats get an index and open the files they need.${always}`;
+    }
   }
+}
+
+/** The files marked to go into every chat in full, and whether they fit the budget. */
+function alwaysIncluded(k: ProjectKnowledge) {
+  const marked = k.files.filter((f) => f.always);
+  const tokens = marked.reduce((n, f) => n + f.tokens, 0);
+  return { count: marked.length, tokens, fit: tokens <= k.budgetTokens };
 }
 
 /** "1 file", "12 files". */

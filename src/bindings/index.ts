@@ -3309,6 +3309,17 @@ async getKnowledgeFile(id: string) : Promise<Result<KnowledgeText, CommandError>
     else return { status: "error", error: e  as any };
 }
 },
+/**
+ * Marks a file to go into every chat of the project in full, or takes the mark off.
+ */
+async setKnowledgeAlways(id: string, always: boolean) : Promise<Result<KnowledgeFile, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("set_knowledge_always", { id, always }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
 async deleteKnowledgeFile(id: string) : Promise<Result<null, CommandError>> {
     try {
     return { status: "ok", data: await TAURI_INVOKE("delete_knowledge_file", { id }) };
@@ -6097,7 +6108,16 @@ tokens: number; pages: number | null;
 /**
  * Something the user should know (lossy text, few words found).
  */
-note: string | null; createdAt: number }
+note: string | null; 
+/**
+ * What the file is about, in one line taken from the file (see [`crate::about`]). Empty
+ * when it says nothing.
+ */
+about: string; 
+/**
+ * Goes into every chat in full, also when the other files are only listed.
+ */
+always: boolean; createdAt: number }
 /**
  * Where a knowledge file's text came from.
  */
@@ -6127,9 +6147,10 @@ export type KnowledgeMode =
  */
 "full" | 
 /**
- * Too large for the budget: the model searches it with `project_search`.
+ * Too large for the budget: chats get an index of the files (and those marked
+ * [`KnowledgeFile::always`]) and open what they need with `project_read`.
  */
-"search"
+"index"
 /**
  * A knowledge file with its text (the file viewer).
  */
@@ -7000,8 +7021,8 @@ export type ProjectPatch = { name: string | null; description: string | null; in
  */
 export type ProjectSettings = { 
 /**
- * Estimated tokens of knowledge that go into the prompt in full. Larger projects are
- * searched instead. A chat also keeps it under a quarter of the model's context window.
+ * Estimated tokens of knowledge that go into the prompt in full. Of larger projects
+ * chats get an index and open what they need. A chat also keeps it under a quarter of the model's context window.
  */
 knowledgeBudget: number }
 /**
@@ -8389,7 +8410,8 @@ export type ToolUsageKind = "webSearch" | "webFetch" |
  */
 "providerTool" | 
 /**
- * A search of the project's knowledge.
+ * A search of the project's knowledge, or one of its files opened (the label is the query
+ * or the file).
  */
 "projectSearch" | 
 /**

@@ -88,7 +88,7 @@ describe("project page", () => {
       target: { value: "Broad beans go in early. ".repeat(4) },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add content" }));
-    expect(await within(card).findByText(/Chats search the files/)).toBeInTheDocument();
+    expect(await within(card).findByText(/Chats get an index/)).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: /^Untitled/ })).toBeInTheDocument();
 
     // Raising the budget in Settings shows on the page at once.
@@ -188,7 +188,7 @@ describe("knowledge helpers", () => {
     const base = { files: [], totalTokens: 0, budgetTokens: 1000 };
     expect(knowledgeSummary({ ...base, mode: "empty" })).toMatch(/No files yet/);
     expect(knowledgeSummary({ ...base, totalTokens: 100, mode: "full" })).toMatch(/^10%/);
-    expect(knowledgeSummary({ ...base, totalTokens: 1500, mode: "search" })).toMatch(
+    expect(knowledgeSummary({ ...base, totalTokens: 1500, mode: "index" })).toMatch(
       /1\.5k of 1k tokens/,
     );
   });

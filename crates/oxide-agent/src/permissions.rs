@@ -186,6 +186,7 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
             Builtin::WebSearch
             | Builtin::WebFetch
             | Builtin::ProjectSearch
+            | Builtin::ProjectRead
             | Builtin::LoadSkill
             | Builtin::Preview
             | Builtin::GamePreview,

@@ -23,7 +23,7 @@ use std::time::Instant;
 
 use futures_util::future::BoxFuture;
 use oxide_core::artifact::ARTIFACT_TOOL;
-use oxide_core::tools::{PROJECT_SEARCH, PROVIDER_SERVER, WEB_FETCH, WEB_SEARCH};
+use oxide_core::tools::{PROJECT_READ, PROJECT_SEARCH, PROVIDER_SERVER, WEB_FETCH, WEB_SEARCH};
 use oxide_core::{
     AppSettings, AttachmentSource, ChatTools, ContentBlock, McpContent, McpStatus, McpTool,
     McpToolResult, MediaSource, ProviderKind, ToolUsageKind,
@@ -86,6 +86,8 @@ pub enum Builtin {
     WebFetch,
     /// Search the chat's project knowledge (run by the chat service, which knows the project).
     ProjectSearch,
+    /// Open one of the project's files, or list a folder of them (run by the chat service).
+    ProjectRead,
     /// Create and change artifacts (run by the chat service, which knows the chat).
     Artifact,
     /// Read a skill's instructions or files.
@@ -136,6 +138,7 @@ impl Builtin {
             Builtin::WebSearch => WEB_SEARCH,
             Builtin::WebFetch => WEB_FETCH,
             Builtin::ProjectSearch => PROJECT_SEARCH,
+            Builtin::ProjectRead => PROJECT_READ,
             Builtin::Artifact => ARTIFACT_TOOL,
             Builtin::LoadSkill => LOAD_SKILL,
             Builtin::SaveSkill => SAVE_SKILL,
@@ -237,7 +240,9 @@ impl ToolEntry {
         match self.kind {
             ToolKind::Builtin(Builtin::WebSearch) => ToolUsageKind::WebSearch,
             ToolKind::Builtin(Builtin::WebFetch) => ToolUsageKind::WebFetch,
-            ToolKind::Builtin(Builtin::ProjectSearch) => ToolUsageKind::ProjectSearch,
+            ToolKind::Builtin(Builtin::ProjectSearch | Builtin::ProjectRead) => {
+                ToolUsageKind::ProjectSearch
+            }
             ToolKind::Builtin(Builtin::Artifact) => ToolUsageKind::Artifact,
             ToolKind::Builtin(Builtin::LoadSkill | Builtin::SaveSkill) => ToolUsageKind::Skill,
             ToolKind::Builtin(Builtin::File(_) | Builtin::AppBuild(_) | Builtin::SceneEdit) => {
@@ -657,8 +662,8 @@ impl Tools {
         let mut out = match &entry.kind {
             ToolKind::Builtin(Builtin::WebSearch) => self.web_search(input, settings).await,
             ToolKind::Builtin(Builtin::WebFetch) => self.web_fetch(input).await,
-            ToolKind::Builtin(Builtin::ProjectSearch) => {
-                ToolOutput::error("Project search runs in the chat, not here.")
+            ToolKind::Builtin(Builtin::ProjectSearch | Builtin::ProjectRead) => {
+                ToolOutput::error("The project's files are read in the chat, not here.")
             }
             ToolKind::Builtin(Builtin::Artifact) => {
                 ToolOutput::error("Artifacts are made in the chat, not here.")
@@ -938,6 +943,7 @@ impl ToolOutput {
 pub(crate) fn builtin_entry(b: Builtin) -> ToolEntry {
     let (title, description, schema) = match b {
         Builtin::ProjectSearch => return crate::knowledge::project_search_entry(),
+        Builtin::ProjectRead => return crate::knowledge::project_read_entry(),
         Builtin::Artifact => return crate::artifacts::artifact_entry(),
         Builtin::LoadSkill => return crate::skills::load_skill_entry(),
         Builtin::SaveSkill => return crate::skills::save_skill_entry(&[]),
@@ -1121,6 +1127,7 @@ pub fn usage_label(entry_tool: &str, input: &Value) -> Option<String> {
         WEB_SEARCH => s("query"),
         WEB_FETCH => s("url"),
         PROJECT_SEARCH => s("query"),
+        PROJECT_READ => crate::knowledge::wanted_file(input).map(str::to_owned),
         ARTIFACT_TOOL => s("title").or_else(|| s("id")),
         LOAD_SKILL => s("name").map(|n| match s("path") {
             Some(p) => format!("{n} · {p}"),

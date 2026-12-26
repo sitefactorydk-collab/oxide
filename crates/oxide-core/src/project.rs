@@ -103,6 +103,11 @@ pub struct KnowledgeFile {
     pub pages: Option<u32>,
     /// Something the user should know (lossy text, few words found).
     pub note: Option<String>,
+    /// What the file is about, in one line taken from the file (see [`crate::about`]). Empty
+    /// when it says nothing.
+    pub about: String,
+    /// Goes into every chat in full, also when the other files are only listed.
+    pub always: bool,
     pub created_at: Timestamp,
 }
 
@@ -122,8 +127,9 @@ pub enum KnowledgeMode {
     Empty,
     /// Every file goes into the prompt in full.
     Full,
-    /// Too large for the budget: the model searches it with `project_search`.
-    Search,
+    /// Too large for the budget: chats get an index of the files (and those marked
+    /// [`KnowledgeFile::always`]) and open what they need with `project_read`.
+    Index,
 }
 
 /// A project's knowledge files and how they're used.
@@ -164,7 +170,7 @@ pub fn knowledge_mode(total_tokens: u32, files: usize, budget: u32) -> Knowledge
     } else if total_tokens <= budget {
         KnowledgeMode::Full
     } else {
-        KnowledgeMode::Search
+        KnowledgeMode::Index
     }
 }
 
@@ -178,7 +184,7 @@ mod tests {
         assert_eq!(estimate_tokens(9), 3);
         assert_eq!(knowledge_mode(0, 0, 100), KnowledgeMode::Empty);
         assert_eq!(knowledge_mode(100, 1, 100), KnowledgeMode::Full);
-        assert_eq!(knowledge_mode(101, 2, 100), KnowledgeMode::Search);
+        assert_eq!(knowledge_mode(101, 2, 100), KnowledgeMode::Index);
     }
 
     #[test]

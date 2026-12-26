@@ -323,6 +323,14 @@ describe("tool helpers", () => {
       action: "Searched project knowledge",
       detail: "launch code",
     });
+    expect(
+      callHeadline({
+        ...call,
+        name: "project_read",
+        tool: "project_read",
+        inputJson: '{"file":"docs/PLAN.md"}',
+      }),
+    ).toEqual({ action: "Opened project file", detail: "docs/PLAN.md" });
     const rows = usageRows([usage("p", "projectSearch", null, "project_search", "launch code")]);
     expect(rows.map((r) => [r.title, r.details])).toEqual([["Project knowledge", ["launch code"]]]);
   });

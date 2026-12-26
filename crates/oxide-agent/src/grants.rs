@@ -185,6 +185,7 @@ pub(crate) fn check_status(
         ToolKind::Builtin(Builtin::File(op)) => op.read_only(),
         ToolKind::Builtin(
             Builtin::ProjectSearch
+            | Builtin::ProjectRead
             | Builtin::LoadSkill
             | Builtin::Artifact
             | Builtin::TaskList

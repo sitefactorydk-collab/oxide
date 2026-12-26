@@ -206,9 +206,9 @@ pub struct PromptContext<'a> {
     pub project_name: Option<&'a str>,
     /// The chat's project instructions.
     pub project_instructions: Option<&'a str>,
-    /// Knowledge files too large to include: their names (the model gets `project_search`).
-    /// Knowledge that fits goes in `ChatRequest::system_context` instead.
-    pub knowledge_search: Vec<String>,
+    /// The project's files are too large to include: `ChatRequest::system_context` has an index
+    /// of them, and the model has `project_read` and `project_search`.
+    pub project_files: bool,
     /// What Oxide remembers about the user, as a bullet list (memory on).
     pub memory: Option<&'a str>,
     /// The skills the model may load, as `- name: description` lines (`load_skill` is on).
@@ -666,25 +666,13 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
             "\n\nThis chat belongs to the user's project “{name}”."
         ));
     }
-    if !ctx.knowledge_search.is_empty() {
-        let shown: Vec<&str> = ctx
-            .knowledge_search
-            .iter()
-            .take(50)
-            .map(String::as_str)
-            .collect();
-        let more = ctx.knowledge_search.len().saturating_sub(shown.len());
-        s.push_str(&format!(
-            " Its knowledge files are too large to include here: {}{}. Search them with the \
-             project_search tool whenever a question may be answered by the user's files, \
-             before answering from general knowledge, and say which file an answer came from.",
-            shown.join(", "),
-            if more > 0 {
-                format!(" and {more} more")
-            } else {
-                String::new()
-            }
-        ));
+    if ctx.project_files {
+        s.push_str(
+            " Its files are listed in <project_files>, not given in full. When a question or a \
+             task may be covered by one of them, open the ones you need with project_read before \
+             you answer or start, instead of answering from general knowledge or from the list; \
+             project_search finds words across all of them. Say which file an answer came from.",
+        );
     }
     if ctx.context_notes {
         s.push_str(
@@ -1189,7 +1177,7 @@ mod tests {
             artifacts: false,
             project_name: None,
             project_instructions: Some("Answer in Danish."),
-            knowledge_search: Vec::new(),
+            project_files: false,
             memory: None,
             skills: None,
             ..PromptContext::default()
@@ -1216,16 +1204,16 @@ mod tests {
     fn system_prompt_carries_project_search_and_memory() {
         let p = system_prompt(&PromptContext {
             project_name: Some("Oxide"),
-            knowledge_search: vec!["PLAN.md".into(), "PROGRESS.md".into()],
+            project_files: true,
             memory: Some("- Prefers Danish"),
             ..PromptContext::default()
         });
         assert!(p.contains("project “Oxide”"), "{p}");
         assert!(
-            p.contains("too large to include here: PLAN.md, PROGRESS.md."),
+            p.contains("“Oxide”. Its files are listed in <project_files>"),
             "{p}"
         );
-        assert!(p.contains("project_search"));
+        assert!(p.contains("project_read") && p.contains("project_search"));
         assert!(p.contains("<memory>\n- Prefers Danish\n</memory>"));
         // Project instructions come after memory, at the very end.
         let with_both = system_prompt(&PromptContext {
@@ -1234,11 +1222,6 @@ mod tests {
             ..PromptContext::default()
         });
         assert!(with_both.find("<memory>") < with_both.find("<project_instructions>"));
-        let many = system_prompt(&PromptContext {
-            knowledge_search: (0..60).map(|i| format!("f{i}")).collect(),
-            ..PromptContext::default()
-        });
-        assert!(many.contains("f49 and 10 more."), "{many}");
         assert!(!system_prompt(&PromptContext::default()).contains("project_search"));
     }
 

@@ -1,6 +1,6 @@
 # Phase 54: the project page, closer to Claude desktop
 
-**Status (2026-12-26):** 54a is built (`scripts\win\phase54a.cmd`; details in PROGRESS.md) and waits for the user's look at it. 54b hasn't started.
+**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is built and waits for the Windows run and the comparison with Qwen (section 5, part 1). Part 2 (whole folders) and part 3 (GitHub) haven't started.
 
 Written 2026-12-26 for a new chat. The user, Mikkel, asked for it with three pictures of Claude desktop's project page, and made the three choices in section 2 the same day. **54a can start without asking for approval again.** After 54a he looks at it in Oxide; 54b starts when he is happy with it.
 
@@ -87,7 +87,19 @@ A pinned project that is open has a thin vertical line to the left of its chats,
 ### Left out, and why
 “Private” and “Only you” (sharing; Oxide is for one person on one PC), Claude's own icons and wording.
 
-## 5. Part 54b: whole folders and GitHub (after the user's yes to 54a)
+## 5. Part 54b: the index, whole folders and GitHub (after the user's yes to 54a)
+### Part 1: an index instead of everything (2026-12-26, the user's idea)
+He asked for “a more clever way to include files in context”: an index that tells the AI which files it can open if needed. It comes first, because whole folders and repositories only make sense with it.
+- **The index:** one line per file: name, size in tokens, what it is about. The line is taken from the file itself (title and first sentence, a comment at the top, names it defines, a table's columns): no AI call, nothing to wait for. With hundreds of files, folders come first.
+- **`project_read`** opens a file, whole or from a line on. `project_search` stays, and its hits say where to go on reading. Neither asks.
+- **A small project stays in full.** The border is the knowledge budget in Settings → Memory.
+- **Always include** (a pin on the file's row): that file goes into every chat in full, whatever the size of the project.
+- A model without tools gets as many files in full as fit.
+- **The default budget stays 40,000 tokens until the comparison is done.** The guess is 10,000.
+
+**The comparison:** a new project with ten of Oxide's own documents (about 28,000 tokens), Qwen 4, the same eight questions, each in a new chat: first with the budget at 40,000 (everything in full), then at 10,000 (index). Compared: right or wrong, time, tokens read. The files are in `target\test-54b\`, the questions with their answers in `logs\p54b-qwen-questions.md`. The index becomes the default for middle-sized projects only if the answers are as good.
+
+### Part 2 and 3: whole folders, then GitHub
 **Folders in Context.** In picture 3 “claude” is a folder with 34 files. Oxide's files have a plain name.
 - A file may be called `docs/PLAN.md`; the window groups by the part before “/”, with a way in and back. No migration.
 - `read_knowledge_file` takes the last part of a path as the name, so adding needs a name to go with it. Clean it: no `..`, no drive, no leading slash, at most 200 characters.
@@ -139,7 +151,9 @@ Release v1.0.28 (2026-12-26) committed this file and the notes on Phase 53. Look
 6. The sidebar's line, and New chat and the project page: model and mode below the box; both menus open fully.
 7. Light and dark; window wide, narrow, sidebar hidden. Everything can be reached with Tab.
 
-**54b:** a folder and a repository added, grouped, updated and removed; a chat in the project answers from them; adding twice makes no doubles.
+**54b, part 1:** a project over the budget: Qwen opens the right file from the index and answers from it; a pinned file is there without opening; a small project works as before; the footer says which of the two it is.
+
+**54b, part 2 and 3:** a folder and a repository added, grouped, updated and removed; a chat in the project answers from them; adding twice makes no doubles.
 
 ## 9. Not in the pictures
 Ask him for a picture when it matters, and otherwise choose something plain and tell him: what opens behind the arrow of “Upload from device”; the Instructions and Scheduled rows when they are filled; the inside of a folder in the Context window; what Select shows; dark.

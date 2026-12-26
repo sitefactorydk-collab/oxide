@@ -303,8 +303,8 @@ pub const MAX_KNOWLEDGE_BUDGET: u32 = 400_000;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(default, rename_all = "camelCase")]
 pub struct ProjectSettings {
-    /// Estimated tokens of knowledge that go into the prompt in full. Larger projects are
-    /// searched instead. A chat also keeps it under a quarter of the model's context window.
+    /// Estimated tokens of knowledge that go into the prompt in full. Of larger projects
+    /// chats get an index and open what they need. A chat also keeps it under a quarter of the model's context window.
     pub knowledge_budget: u32,
 }
 

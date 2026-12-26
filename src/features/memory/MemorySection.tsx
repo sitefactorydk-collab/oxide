@@ -269,7 +269,7 @@ function BudgetField({ value, onChange }: { value: number; onChange: (n: number)
   return (
     <NumberSetting
       label="Knowledge budget (tokens)"
-      hint="The files under Context on a project’s page. A project whose files fit this many tokens goes into every chat in full; larger ones are searched."
+      hint="The files under Context on a project’s page. A project whose files fit this many tokens goes into every chat in full; of larger ones, chats get a list and open the files they need."
       more="Full knowledge is cached on Anthropic. A chat also keeps it under a quarter of the model’s context window."
       value={value}
       min={MIN_BUDGET}

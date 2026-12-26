@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-knowledge-always"
+description = "Enables the set_knowledge_always command without any pre-configured scope."
+commands.allow = ["set_knowledge_always"]
+
+[[permission]]
+identifier = "deny-set-knowledge-always"
+description = "Denies the set_knowledge_always command without any pre-configured scope."
+commands.deny = ["set_knowledge_always"]

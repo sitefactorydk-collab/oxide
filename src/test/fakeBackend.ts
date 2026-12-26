@@ -897,6 +897,8 @@ function addKnowledge(
     tokens: Math.ceil(text.trim().length / 4),
     pages: kind === "pdf" ? 3 : null,
     note: null,
+    about: "",
+    always: false,
     createdAt: Date.now() + state.knowledge.length,
   };
   state.knowledge.push({ file, text: text.trim() });
@@ -1741,7 +1743,7 @@ export const fakeCommands: typeof RealCommands = {
       files,
       totalTokens,
       budgetTokens,
-      mode: files.length === 0 ? "empty" : totalTokens <= budgetTokens ? "full" : "search",
+      mode: files.length === 0 ? "empty" : totalTokens <= budgetTokens ? "full" : "index",
     });
   },
   addProjectFile: (projectId, source) => {
@@ -1764,6 +1766,12 @@ export const fakeCommands: typeof RealCommands = {
   getKnowledgeFile: (id) => {
     const k = state.knowledge.find((x) => x.file.id === id);
     return k ? ok(k) : fail("notFound", "knowledge file not found");
+  },
+  setKnowledgeAlways: (id, always) => {
+    const k = state.knowledge.find((x) => x.file.id === id);
+    if (!k) return fail("notFound", "knowledge file not found");
+    k.file = { ...k.file, always };
+    return ok(k.file);
   },
   deleteKnowledgeFile: (id) => {
     state.knowledge = state.knowledge.filter((k) => k.file.id !== id);

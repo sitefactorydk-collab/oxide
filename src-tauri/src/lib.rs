@@ -403,6 +403,7 @@ fn specta_builder() -> Builder<tauri::Wry> {
             projects::add_project_file,
             projects::add_project_text,
             projects::get_knowledge_file,
+            projects::set_knowledge_always,
             projects::delete_knowledge_file,
             // Memory
             memory::list_memory,

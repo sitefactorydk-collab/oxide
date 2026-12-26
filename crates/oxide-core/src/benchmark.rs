@@ -29,7 +29,7 @@ pub const MAX_APPROVAL_TIMEOUT_SECS: u32 = 600;
 pub const BENCH_STEP_LIMIT: u32 = 300;
 
 /// The only tools a run offers the model.
-pub const BENCH_TOOLS: [&str; 12] = [
+pub const BENCH_TOOLS: [&str; 13] = [
     "list_dir",
     "read_file",
     "search_files",
@@ -40,6 +40,7 @@ pub const BENCH_TOOLS: [&str; 12] = [
     "task_list",
     "artifact",
     "project_search",
+    "project_read",
     "web_fetch",
     "web_search",
 ];

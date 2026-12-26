@@ -129,6 +129,17 @@ pub async fn get_knowledge_file(
     Ok(state.store.knowledge_file(&id).await?)
 }
 
+/// Marks a file to go into every chat of the project in full, or takes the mark off.
+#[tauri::command]
+#[specta::specta]
+pub async fn set_knowledge_always(
+    state: State<'_, AppState>,
+    id: String,
+    always: bool,
+) -> CmdResult<KnowledgeFile> {
+    Ok(state.store.set_knowledge_always(&id, always).await?)
+}
+
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_knowledge_file(state: State<'_, AppState>, id: String) -> CmdResult<()> {

@@ -292,6 +292,16 @@ export function useRemoveContextItems(projectId: string) {
   });
 }
 
+/** Marks a file to go into every chat in full, or takes the mark off. */
+export function useSetKnowledgeAlways(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: ({ id, always }: { id: string; always: boolean }) =>
+      unwrap(commands.setKnowledgeAlways(id, always)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: projectKeys.knowledge(projectId) }),
+  });
+}
+
 export function useDeleteKnowledgeFile(projectId: string) {
   const qc = useQueryClient();
   return useMutation({

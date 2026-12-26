@@ -3,7 +3,9 @@ import {
   FileText,
   Folder,
   Info,
+  ListTree,
   NotebookPen,
+  Pin,
   Search,
   Trash2,
   Unlink,
@@ -34,6 +36,7 @@ import {
   useProjectKnowledge,
   useRemoveContextItems,
   useRemoveProjectFolder,
+  useSetKnowledgeAlways,
 } from "./queries";
 import type { ContextAdd } from "./useContextAdd";
 
@@ -58,6 +61,8 @@ interface Row {
   details: string;
   /** More about it, on hover. */
   hint?: string;
+  /** A file that goes into every chat in full. */
+  always: boolean;
 }
 
 /**
@@ -183,6 +188,7 @@ function ContextBody({
   const knowledge = useProjectKnowledge(projectId);
   const folders = useProjectFolders(projectId);
   const removeFile = useDeleteKnowledgeFile(projectId);
+  const setAlways = useSetKnowledgeAlways(projectId);
   const unlink = useRemoveProjectFolder(projectId);
   const removeMany = useRemoveContextItems(projectId);
   const [viewing, setViewing] = useState<string | null>(null);
@@ -204,6 +210,7 @@ function ContextBody({
         size: "–",
         details: "Linked folder",
         hint: f.path,
+        always: false,
       })),
       ...(knowledge.data?.files ?? []).map((f) => ({
         key: `file:${f.id}`,
@@ -213,7 +220,8 @@ function ContextBody({
         icon: fileIcon(f),
         size: formatSize(f.chars),
         details: fileDetails(f),
-        hint: f.note ?? undefined,
+        hint: [f.name, f.about, f.note].filter(Boolean).join("\n"),
+        always: f.always,
       })),
     ],
     [folders.data, knowledge.data],
@@ -292,10 +300,10 @@ function ContextBody({
                   </th>
                 )}
                 <Heading className="pl-3">Name</Heading>
-                <Heading className="w-20">Size</Heading>
-                <Heading className="w-[196px]">Details</Heading>
-                <th scope="col" className="w-10">
-                  <span className="sr-only">Remove</span>
+                <Heading className="w-[72px]">Size</Heading>
+                <Heading className="w-[200px]">Details</Heading>
+                <th scope="col" className="w-[68px]">
+                  <span className="sr-only">Actions</span>
                 </th>
               </tr>
             </thead>
@@ -307,6 +315,7 @@ function ContextBody({
                   selected={selected ? selected.has(r.key) : null}
                   onToggle={(on) => toggle([r.key], on)}
                   onOpen={() => openRow(r)}
+                  onAlways={(always) => setAlways.mutate({ id: r.id, always }, failed)}
                   onRemove={() =>
                     r.kind === "file"
                       ? removeFile.mutate(r.id, failed)
@@ -389,6 +398,7 @@ function ContextRow({
   selected,
   onToggle,
   onOpen,
+  onAlways,
   onRemove,
 }: {
   row: Row;
@@ -396,6 +406,7 @@ function ContextRow({
   selected: boolean | null;
   onToggle: (on: boolean) => void;
   onOpen: () => void;
+  onAlways: (always: boolean) => void;
   onRemove: () => void;
 }) {
   const Icon = row.icon;
@@ -411,6 +422,8 @@ function ContextRow({
       )}
     </>
   );
+  // Seen under the mouse and on focus.
+  const shy = "opacity-0 focus-visible:opacity-100 group-hover:opacity-100";
   // The name reaches over the whole row, so a click anywhere counts.
   const reach = "flex min-w-0 items-center gap-2.5 after:absolute after:inset-0 after:content-['']";
   return (
@@ -450,11 +463,23 @@ function ContextRow({
       <td className="truncate text-base text-fg-muted">{row.details}</td>
       <td>
         {selected === null && (
-          <span className="relative z-[1] flex opacity-0 focus-within:opacity-100 group-hover:opacity-100">
+          <span className="relative z-[1] flex justify-end gap-0.5 pr-1.5">
+            {!folder && (
+              <IconButton
+                size="sm"
+                label={`Always include ${row.name} in full`}
+                aria-pressed={row.always}
+                onClick={() => onAlways(!row.always)}
+                className={cn(row.always ? "!text-accent" : shy)}
+              >
+                <Pin className={cn("size-3.5", row.always && "fill-current")} />
+              </IconButton>
+            )}
             <IconButton
               size="sm"
               label={`${folder ? "Unlink" : "Remove"} ${row.name}`}
               onClick={onRemove}
+              className={shy}
             >
               {folder ? <Unlink className="size-3.5" /> : <Trash2 className="size-3.5" />}
             </IconButton>
@@ -490,14 +515,14 @@ function Budget({
         <div
           className={cn(
             "h-full rounded-full",
-            knowledge.mode === "search" ? "bg-fg-subtle" : "bg-accent",
+            knowledge.mode === "index" ? "bg-fg-subtle" : "bg-accent",
           )}
           style={{ width: `${percent}%` }}
         />
       </div>
       <div className="mt-2 flex items-start gap-1.5 text-sm text-fg-muted">
-        {knowledge.mode === "search" && (
-          <Search aria-hidden className="mt-[3px] size-3.5 shrink-0" />
+        {knowledge.mode === "index" && (
+          <ListTree aria-hidden className="mt-[3px] size-3.5 shrink-0" />
         )}
         <p>
           {adding ? "Adding files… " : counts && `${counts} · `}
@@ -505,7 +530,7 @@ function Budget({
         </p>
         <Tooltip
           side="top"
-          label="Linked folders don’t count here: chats open their files when they need them."
+          label="Linked folders don’t count. A pinned file goes into every chat in full."
         >
           <button
             type="button"

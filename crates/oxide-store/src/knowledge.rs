@@ -1,6 +1,7 @@
 //! Project knowledge: the text of each file, cut into passages that SQLite FTS5 indexes, so
 //! `project_search` can rank them with BM25.
 
+use oxide_core::about::{ABOUT_HEAD_CHARS, about_text};
 use oxide_core::project::estimate_tokens;
 use oxide_core::{KnowledgeFile, KnowledgeHit, KnowledgeKind, KnowledgeText};
 
@@ -37,17 +38,23 @@ struct FileRow {
     chars: i64,
     pages: Option<i64>,
     note: Option<String>,
+    always: bool,
+    /// The start of the text, for [`about_text`].
+    head: String,
     created_at: i64,
 }
 
 impl From<FileRow> for KnowledgeFile {
     fn from(r: FileRow) -> Self {
         let chars = u32::try_from(r.chars).unwrap_or(u32::MAX);
+        let kind = KnowledgeKind::parse(&r.kind);
         KnowledgeFile {
+            about: about_text(&r.name, kind, &r.head),
+            always: r.always,
             id: r.id,
             project_id: r.project_id,
             name: r.name,
-            kind: KnowledgeKind::parse(&r.kind),
+            kind,
             media_type: r.media_type,
             chars,
             tokens: estimate_tokens(chars as usize),
@@ -58,7 +65,13 @@ impl From<FileRow> for KnowledgeFile {
     }
 }
 
-const FILE_COLUMNS: &str = "id, project_id, name, kind, media_type, chars, pages, note, created_at";
+/// The columns of a [`FileRow`].
+fn file_columns() -> String {
+    format!(
+        "id, project_id, name, kind, media_type, chars, pages, note, always, \
+         substr(text, 1, {ABOUT_HEAD_CHARS}) AS head, created_at"
+    )
+}
 
 const NOT_FOUND: StoreError = StoreError::NotFound {
     what: "knowledge file",
@@ -193,7 +206,10 @@ impl Store {
             )));
         }
         let now = now_ms();
+        let head: String = text.chars().take(ABOUT_HEAD_CHARS).collect();
         let record = KnowledgeFile {
+            about: about_text(&name, file.kind, &head),
+            always: false,
             id: new_id(),
             project_id: project_id.to_owned(),
             name,
@@ -249,8 +265,9 @@ impl Store {
     /// A project's files (without their text), oldest first.
     pub async fn knowledge_files(&self, project_id: &str) -> Result<Vec<KnowledgeFile>> {
         let rows: Vec<FileRow> = sqlx::query_as(&format!(
-            "SELECT {FILE_COLUMNS} FROM project_files WHERE project_id = ?
-             ORDER BY created_at, id"
+            "SELECT {} FROM project_files WHERE project_id = ?
+             ORDER BY created_at, id",
+            file_columns()
         ))
         .bind(project_id)
         .fetch_all(&self.pool)
@@ -258,7 +275,7 @@ impl Store {
         Ok(rows.into_iter().map(Into::into).collect())
     }
 
-    /// A project's files with their text, oldest first (the prompt when it fits).
+    /// A project's files with their text, oldest first.
     pub async fn knowledge_texts(&self, project_id: &str) -> Result<Vec<KnowledgeText>> {
         let files = self.knowledge_files(project_id).await?;
         let texts: Vec<(String, String)> = sqlx::query_as(
@@ -277,7 +294,8 @@ impl Store {
     /// One file with its text.
     pub async fn knowledge_file(&self, id: &str) -> Result<KnowledgeText> {
         let row: Option<FileRow> = sqlx::query_as(&format!(
-            "SELECT {FILE_COLUMNS} FROM project_files WHERE id = ?"
+            "SELECT {} FROM project_files WHERE id = ?",
+            file_columns()
         ))
         .bind(id)
         .fetch_optional(&self.pool)
@@ -288,6 +306,16 @@ impl Store {
             .fetch_one(&self.pool)
             .await?;
         Ok(KnowledgeText { file, text })
+    }
+
+    /// Marks a file to go into every chat in full, or takes the mark off.
+    pub async fn set_knowledge_always(&self, id: &str, always: bool) -> Result<KnowledgeFile> {
+        sqlx::query("UPDATE project_files SET always = ? WHERE id = ?")
+            .bind(always)
+            .bind(id)
+            .execute(&self.pool)
+            .await?;
+        Ok(self.knowledge_file(id).await?.file)
     }
 
     pub async fn delete_knowledge_file(&self, id: &str) -> Result<()> {
@@ -509,5 +537,32 @@ mod tests {
         let start = hits[0].start as usize;
         let from: String = text.chars().skip(start).take(20).collect();
         assert!(hits[0].text.starts_with(from.trim()));
+    }
+
+    #[tokio::test]
+    async fn files_say_what_they_are_about_and_can_be_marked() {
+        let s = store().await;
+        let p = project(&s).await;
+        let f = s
+            .add_knowledge_file(&p, file("plan.md", "# The plan\n\nWhat to build first."))
+            .await
+            .expect("adds");
+        assert_eq!(f.about, "The plan: What to build first.");
+        assert!(!f.always);
+        assert!(
+            s.set_knowledge_always(&f.id, true)
+                .await
+                .expect("marks")
+                .always
+        );
+        let listed = s.knowledge_files(&p).await.expect("lists");
+        assert_eq!((listed[0].always, &listed[0].about), (true, &f.about));
+        assert!(
+            !s.set_knowledge_always(&f.id, false)
+                .await
+                .expect("unmarks")
+                .always
+        );
+        assert!(s.set_knowledge_always("nope", true).await.is_err());
     }
 }

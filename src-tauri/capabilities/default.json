@@ -325,6 +325,7 @@
     "allow-add-project-file",
     "allow-add-project-text",
     "allow-get-knowledge-file",
+    "allow-set-knowledge-always",
     "allow-delete-knowledge-file",
     "allow-list-memory",
     "allow-add-memory",
