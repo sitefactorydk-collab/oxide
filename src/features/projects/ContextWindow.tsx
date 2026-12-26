@@ -1,4 +1,5 @@
 import {
+  ArrowLeft,
   FileCode2,
   FileText,
   Folder,
@@ -12,7 +13,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { useMemo, useState, type ReactNode } from "react";
+import { Fragment, useMemo, useState, type ReactNode } from "react";
 import { commands, type KnowledgeFile, type ProjectKnowledge } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -21,12 +22,14 @@ import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { ContextAddMenu } from "./ContextAddMenu";
+import { fileTree, filesIn, folderAt, parentPath, type TreeFolder } from "./folderTree";
 import {
   budgetPercent,
   contextCounts,
   count,
   fileDetails,
   formatSize,
+  formatTokens,
   knowledgeSummary,
 } from "./knowledge";
 import { ConfirmDialog, KnowledgeFileDialog, Modal } from "./ProjectDialogs";
@@ -49,12 +52,17 @@ function fileIcon(f: KnowledgeFile): LucideIcon {
   return FileCode2;
 }
 
-/** A line of the table: a linked folder or a file. */
+/** Stands in for "/" in a note's title while the files are put into folders. */
+const NO_FOLDER = "\u0000";
+
+/** A line of the table: a linked folder, a folder of files or a file. */
 interface Row {
   key: string;
-  kind: "file" | "folder";
+  kind: "file" | "folder" | "linked";
   /** The file's id or the folder's path. */
   id: string;
+  /** What its box selects: itself, or the files in the folder. */
+  keys: string[];
   name: string;
   icon: LucideIcon;
   size: string;
@@ -63,6 +71,38 @@ interface Row {
   hint?: string;
   /** A file that goes into every chat in full. */
   always: boolean;
+}
+
+function fileRow(f: KnowledgeFile, name: string): Row {
+  return {
+    key: `file:${f.id}`,
+    kind: "file",
+    id: f.id,
+    keys: [`file:${f.id}`],
+    name,
+    icon: fileIcon(f),
+    size: formatSize(f.chars),
+    details: fileDetails(f),
+    hint: [f.name, f.about, f.note].filter(Boolean).join("\n"),
+    always: f.always,
+  };
+}
+
+function folderRow(folder: TreeFolder<KnowledgeFile>): Row {
+  const files = filesIn(folder);
+  const sum = (of: (f: KnowledgeFile) => number) => files.reduce((n, f) => n + of(f), 0);
+  return {
+    key: `folder:${folder.path}`,
+    kind: "folder",
+    id: folder.path,
+    keys: files.map((f) => `file:${f.id}`),
+    name: folder.name,
+    icon: Folder,
+    size: formatSize(sum((f) => f.chars)),
+    details: `${count(files.length, "file")} · ~${formatTokens(sum((f) => f.tokens))} tokens`,
+    hint: folder.path,
+    always: false,
+  };
 }
 
 /**
@@ -82,10 +122,13 @@ export function ContextWindow({
 }) {
   const [query, setQuery] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
+  /** The folder that is open ("docs/notes"); "" is the top. */
+  const [folder, setFolder] = useState("");
   const change = (next: boolean) => {
     if (!next) {
       setQuery(null);
       setSelected(null);
+      setFolder("");
     }
     onOpenChange(next);
   };
@@ -98,12 +141,13 @@ export function ContextWindow({
       title="Context"
       size="window"
       tall
-      // Esc goes back one step at a time: the search, the selection, then the window.
+      // Esc goes back one step at a time: the search, the selection, the folder, the window.
       onEscapeKeyDown={(e) => {
-        if (query === null && !selecting) return;
+        if (query === null && !selecting && !folder) return;
         e.preventDefault();
         if (query !== null) setQuery(null);
-        else setSelected(null);
+        else if (selecting) setSelected(null);
+        else setFolder(parentPath(folder));
       }}
       actions={
         <>
@@ -135,6 +179,8 @@ export function ContextWindow({
         query={query ?? ""}
         selected={selected}
         onSelect={setSelected}
+        folder={folder}
+        onFolder={setFolder}
       />
     </Modal>
   );
@@ -178,12 +224,16 @@ function ContextBody({
   query,
   selected,
   onSelect,
+  folder,
+  onFolder,
 }: {
   projectId: string;
   add: ContextAdd;
   query: string;
   selected: ReadonlySet<string> | null;
   onSelect: (s: ReadonlySet<string> | null) => void;
+  folder: string;
+  onFolder: (path: string) => void;
 }) {
   const knowledge = useProjectKnowledge(projectId);
   const folders = useProjectFolders(projectId);
@@ -193,18 +243,22 @@ function ContextBody({
   const removeMany = useRemoveContextItems(projectId);
   const [viewing, setViewing] = useState<string | null>(null);
   const [confirming, setConfirming] = useState(false);
+  /** A folder about to be removed with its files. */
+  const [removing, setRemoving] = useState<Row | null>(null);
   const { addPaths, addFiles } = add;
   const dragging = useFileDrop(
     useMemo(() => ({ onPaths: addPaths, onFiles: addFiles }), [addPaths, addFiles]),
     true,
   );
 
-  const rows = useMemo<Row[]>(
-    () => [
-      ...folders.data.map((f) => ({
-        key: `folder:${f.path}`,
-        kind: "folder" as const,
+  const all = useMemo(() => knowledge.data?.files ?? [], [knowledge.data]);
+  const linked = useMemo<Row[]>(
+    () =>
+      folders.data.map((f) => ({
+        key: `linked:${f.path}`,
+        kind: "linked",
         id: f.path,
+        keys: [`linked:${f.path}`],
         name: f.name,
         icon: Folder,
         size: "–",
@@ -212,26 +266,30 @@ function ContextBody({
         hint: f.path,
         always: false,
       })),
-      ...(knowledge.data?.files ?? []).map((f) => ({
-        key: `file:${f.id}`,
-        kind: "file" as const,
-        id: f.id,
-        name: f.name,
-        icon: fileIcon(f),
-        size: formatSize(f.chars),
-        details: fileDetails(f),
-        hint: [f.name, f.about, f.note].filter(Boolean).join("\n"),
-        always: f.always,
-      })),
-    ],
-    [folders.data, knowledge.data],
+    [folders.data],
   );
+  // A note has a title, not a path: a "/" in it is no folder.
+  const top = useMemo(
+    () => fileTree(all, (f) => (f.kind === "note" ? f.name.replaceAll("/", NO_FOLDER) : f.name)),
+    [all],
+  );
+  const here = folderAt(top, folder);
   const words = query.trim().toLowerCase();
+  // A search looks everywhere and says where; else one folder at a time.
+  const rows = words
+    ? [...linked, ...all.map((f) => fileRow(f, f.name))]
+    : [
+        ...(here === top ? linked : []),
+        ...here.folders.map(folderRow),
+        ...here.files.map((f) => fileRow(f.file, f.name.replaceAll(NO_FOLDER, "/"))),
+      ];
   const shown = words ? rows.filter((r) => r.name.toLowerCase().includes(words)) : rows;
-  const chosen = selected ? rows.filter((r) => selected.has(r.key)) : [];
-  const allShown = shown.length > 0 && shown.every((r) => selected?.has(r.key));
-  const files = chosen.filter((r) => r.kind === "file").map((r) => r.id);
-  const paths = chosen.filter((r) => r.kind === "folder").map((r) => r.id);
+  const empty = all.length === 0 && linked.length === 0;
+  const files = all.filter((f) => selected?.has(`file:${f.id}`)).map((f) => f.id);
+  const paths = linked.filter((r) => selected?.has(r.key)).map((r) => r.id);
+  const picked = files.length + paths.length;
+  const taken = (r: Row) => r.keys.filter((k) => selected?.has(k)).length;
+  const allShown = shown.length > 0 && shown.every((r) => taken(r) === r.keys.length);
 
   const toggle = (keys: string[], on: boolean) => {
     const next = new Set(selected);
@@ -244,27 +302,25 @@ function ContextBody({
   const failed = { onError: (e: unknown) => toast(errorMessage(e), "error") };
   const openRow = (r: Row) => {
     if (r.kind === "file") setViewing(r.id);
+    else if (r.kind === "folder") onFolder(r.id);
     else {
       void unwrap(commands.openProjectFolder(projectId, r.id)).catch((e: unknown) =>
         toast(errorMessage(e), "error"),
       );
     }
   };
-  const removeChosen = () =>
-    removeMany.mutate(
-      { files, folders: paths },
-      {
-        onSuccess: (r) => {
-          const done = [
-            r.files > 0 && `Removed ${count(r.files, "file")}`,
-            r.folders > 0 && `Unlinked ${count(r.folders, "folder")}`,
-          ].filter(Boolean);
-          if (done.length > 0) toast(done.join(" · "));
-          for (const e of r.errors) toast(e, "error");
-          onSelect(null);
-        },
+  const removeAll = (items: { files: string[]; folders: string[] }) =>
+    removeMany.mutate(items, {
+      onSuccess: (r) => {
+        const done = [
+          r.files > 0 && `Removed ${count(r.files, "file")}`,
+          r.folders > 0 && `Unlinked ${count(r.folders, "folder")}`,
+        ].filter(Boolean);
+        if (done.length > 0) toast(done.join(" · "));
+        for (const e of r.errors) toast(e, "error");
+        onSelect(null);
       },
-    );
+    });
 
   const error = knowledge.error ?? folders.error;
   const loading = !knowledge.data || folders.isPending;
@@ -276,8 +332,9 @@ function ContextBody({
           {errorMessage(error)}
         </p>
       )}
+      {here.path && !words && <FolderPath path={here.path} onOpen={onFolder} />}
       <div className="min-h-0 flex-1 overflow-y-auto">
-        {rows.length > 0 && (
+        {!empty && !loading && (
           <table aria-label="Context" className="w-full table-fixed text-left text-md">
             <thead className="sticky top-0 z-10 bg-app text-sm text-fg-muted">
               <tr className="h-9 shadow-[inset_0_-1px_0_var(--ox-line)]">
@@ -291,7 +348,7 @@ function ContextBody({
                       disabled={shown.length === 0}
                       onChange={(e) =>
                         toggle(
-                          shown.map((r) => r.key),
+                          shown.flatMap((r) => r.keys),
                           e.target.checked,
                         )
                       }
@@ -312,14 +369,19 @@ function ContextBody({
                 <ContextRow
                   key={r.key}
                   row={r}
-                  selected={selected ? selected.has(r.key) : null}
-                  onToggle={(on) => toggle([r.key], on)}
+                  selected={
+                    selected &&
+                    (taken(r) === 0 ? "none" : taken(r) < r.keys.length ? "some" : "all")
+                  }
+                  onToggle={(on) => toggle(r.keys, on)}
                   onOpen={() => openRow(r)}
                   onAlways={(always) => setAlways.mutate({ id: r.id, always }, failed)}
                   onRemove={() =>
                     r.kind === "file"
                       ? removeFile.mutate(r.id, failed)
-                      : unlink.mutate(r.id, failed)
+                      : r.kind === "folder"
+                        ? setRemoving(r)
+                        : unlink.mutate(r.id, failed)
                   }
                 />
               ))}
@@ -338,11 +400,11 @@ function ContextBody({
         {selected && (
           <div className="mb-4 flex items-center justify-between gap-3">
             <span role="status" className="text-base text-fg-muted">
-              {chosen.length === 0 ? "Nothing selected" : `${chosen.length} selected`}
+              {picked === 0 ? "Nothing selected" : `${picked.toLocaleString()} selected`}
             </span>
             <button
               type="button"
-              disabled={chosen.length === 0 || removeMany.isPending}
+              disabled={picked === 0 || removeMany.isPending}
               onClick={() => setConfirming(true)}
               className="h-8 rounded-lg border border-line px-3 text-base text-danger hover:bg-danger-soft disabled:pointer-events-none disabled:opacity-40"
             >
@@ -379,7 +441,24 @@ function ContextBody({
           .filter(Boolean)
           .join(" ")}
         confirmLabel={files.length === 0 ? "Unlink" : "Remove"}
-        onConfirm={removeChosen}
+        onConfirm={() => removeAll({ files, folders: paths })}
+      />
+      <ConfirmDialog
+        stacked
+        open={removing !== null}
+        onOpenChange={(open) => !open && setRemoving(null)}
+        title={`Remove “${removing?.name ?? ""}” and ${
+          removing?.keys.length === 1 ? "the file" : `the ${removing?.keys.length ?? 0} files`
+        } in it?`}
+        body="Chats in this project lose them. Nothing changes on your disk."
+        confirmLabel="Remove"
+        onConfirm={() => {
+          const keys = new Set(removing?.keys);
+          removeAll({
+            files: all.filter((f) => keys.has(`file:${f.id}`)).map((f) => f.id),
+            folders: [],
+          });
+        }}
       />
     </div>
   );
@@ -402,20 +481,21 @@ function ContextRow({
   onRemove,
 }: {
   row: Row;
-  /** `null`: not selecting. */
-  selected: boolean | null;
+  /** `null`: not selecting; "some": of a folder's files. */
+  selected: "all" | "some" | "none" | null;
   onToggle: (on: boolean) => void;
   onOpen: () => void;
   onAlways: (always: boolean) => void;
   onRemove: () => void;
 }) {
   const Icon = row.icon;
-  const folder = row.kind === "folder";
+  const file = row.kind === "file";
+  const linked = row.kind === "linked";
   const name = (
     <>
       <Icon aria-hidden className="size-[18px] shrink-0 text-fg-muted" />
       <span className="min-w-0 truncate text-fg">{row.name}</span>
-      {folder && (
+      {linked && (
         <span aria-hidden className="shrink-0 text-sm text-fg-subtle">
           On this computer
         </span>
@@ -437,7 +517,10 @@ function ContextRow({
             type="checkbox"
             id={`select-${row.key}`}
             aria-label={`Select ${row.name}`}
-            checked={selected}
+            ref={(el) => {
+              if (el) el.indeterminate = selected === "some";
+            }}
+            checked={selected === "all"}
             onChange={(e) => onToggle(e.target.checked)}
             className="block size-4 accent-accent"
           />
@@ -451,7 +534,7 @@ function ContextRow({
         ) : (
           <button
             type="button"
-            aria-label={folder ? `Open ${row.name}` : row.name}
+            aria-label={file ? row.name : `Open ${row.name}`}
             onClick={onOpen}
             className={cn(reach, "w-full text-left")}
           >
@@ -464,7 +547,7 @@ function ContextRow({
       <td>
         {selected === null && (
           <span className="relative z-[1] flex justify-end gap-0.5 pr-1.5">
-            {!folder && (
+            {file && (
               <IconButton
                 size="sm"
                 label={`Always include ${row.name} in full`}
@@ -477,16 +560,56 @@ function ContextRow({
             )}
             <IconButton
               size="sm"
-              label={`${folder ? "Unlink" : "Remove"} ${row.name}`}
+              label={`${linked ? "Unlink" : "Remove"} ${row.name}`}
               onClick={onRemove}
               className={shy}
             >
-              {folder ? <Unlink className="size-3.5" /> : <Trash2 className="size-3.5" />}
+              {linked ? <Unlink className="size-3.5" /> : <Trash2 className="size-3.5" />}
             </IconButton>
           </span>
         )}
       </td>
     </tr>
+  );
+}
+
+/** Where in the folders the table is: back, and every folder above. */
+function FolderPath({ path, onOpen }: { path: string; onOpen: (path: string) => void }) {
+  const parts = path.split("/");
+  const crumb = "min-w-0 truncate rounded-md px-1 hover:text-fg hover:underline";
+  return (
+    <nav aria-label="Folder" className="flex min-w-0 items-center gap-0.5 px-2 pb-2 text-base">
+      <IconButton size="sm" label="Back" onClick={() => onOpen(parentPath(path))}>
+        <ArrowLeft className="size-4" />
+      </IconButton>
+      <button type="button" onClick={() => onOpen("")} className={cn(crumb, "text-fg-muted")}>
+        All
+      </button>
+      {parts.map((part, i) => {
+        const here = parts.slice(0, i + 1).join("/");
+        const last = i === parts.length - 1;
+        return (
+          <Fragment key={here}>
+            <span aria-hidden className="text-fg-subtle">
+              /
+            </span>
+            {last ? (
+              <span aria-current="page" className="min-w-0 truncate px-1 text-fg">
+                {part}
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => onOpen(here)}
+                className={cn(crumb, "text-fg-muted")}
+              >
+                {part}
+              </button>
+            )}
+          </Fragment>
+        );
+      })}
+    </nav>
   );
 }
 

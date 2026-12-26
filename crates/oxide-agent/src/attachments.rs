@@ -556,6 +556,11 @@ fn image_extension(media_type: &str) -> &'static str {
     }
 }
 
+/// What a file is, from the start of its content and its name.
+pub fn readable_kind(head: &[u8], name: &str) -> Option<AttachmentKind> {
+    detect(head, &extension(name))
+}
+
 /// What a file is, from its content first and its extension second.
 fn detect(bytes: &[u8], ext: &str) -> Option<AttachmentKind> {
     if bytes.starts_with(b"%PDF-") {

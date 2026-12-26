@@ -20,6 +20,7 @@ import type {
   DesktopAction,
   DesktopStatus,
   GenerateOptions,
+  FolderScan,
   KnowledgeFile,
   KnowledgeText,
   McpEvent,
@@ -126,6 +127,10 @@ export interface FakeState {
   projects: Project[];
   /** Knowledge files with their text. */
   knowledge: KnowledgeText[];
+  /** Folders on the disk that can be uploaded, by path. */
+  folderScans: Map<string, FolderScan>;
+  /** Files in them that can't be read. */
+  brokenFolderFiles: Set<string>;
   memory: MemoryItem[];
   providers: ProviderConfig[];
   keys: Map<string, string>;
@@ -240,6 +245,8 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     messages: seed.empty ? [] : seedMessages(now),
     projects: seed.empty ? [] : seedProjects(now),
     knowledge: [],
+    folderScans: new Map(),
+    brokenFolderFiles: new Set(),
     memory: [],
     providers: seedProviders(now),
     keys: new Map(),
@@ -281,7 +288,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
         ...seed.settings?.tools,
       },
       webSearch: { provider: "none", searxngUrl: "", anthropicNative: true, maxResults: 5 },
-      projects: { knowledgeBudget: 40000 },
+      projects: { knowledgeBudget: 10000 },
       memory: { enabled: false, model: null },
       desktop: {
         closeToTray: true,
@@ -1761,6 +1768,32 @@ export const fakeCommands: typeof RealCommands = {
         ? atob(source.data)
         : `Contents of ${name}. `.repeat(ext === "pdf" ? 40 : 10);
     return addKnowledge(projectId, name, ext === "pdf" ? "pdf" : "text", text);
+  },
+  // A path whose last part has no dot is a folder here.
+  sortDroppedPaths: (paths) =>
+    ok({
+      files: paths.filter((p) => /\.[^\\/]*$/.test(p)),
+      folders: paths.filter((p) => !/\.[^\\/]*$/.test(p)),
+    }),
+  scanKnowledgeFolder: (path) => {
+    const scan = state.folderScans.get(path);
+    return scan ? ok(scan) : fail("invalid", `“${path}” isn't a folder.`);
+  },
+  addFolderFile: async (projectId, folder, path) => {
+    const scan = state.folderScans.get(folder);
+    if (!scan) return fail("invalid", `“${path}” isn't in the folder any more.`);
+    if (state.brokenFolderFiles.has(path)) return fail("invalid", `${path} couldn't be read`);
+    const name = `${scan.name}/${path}`;
+    const text = `Contents of ${name}, ${scan.files.find((f) => f.path === path)?.size} bytes.`;
+    const old = state.knowledge.find(
+      (k) => k.file.projectId === projectId && k.file.name === name && k.file.kind !== "note",
+    );
+    if (old?.text === text) return ok({ file: old.file, change: "unchanged" as const });
+    const added = await addKnowledge(projectId, name, "text", text);
+    if (added.status === "error") return added;
+    if (!old) return ok({ file: added.data, change: "added" as const });
+    state.knowledge = state.knowledge.filter((k) => k !== old);
+    return ok({ file: added.data, change: "updated" as const });
   },
   addProjectText: (projectId, name, text) => addKnowledge(projectId, name, "note", text),
   getKnowledgeFile: (id) => {

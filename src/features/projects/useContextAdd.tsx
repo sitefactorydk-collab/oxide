@@ -1,12 +1,13 @@
-import { useMemo, useRef, useState, type ReactNode } from "react";
+import { useCallback, useMemo, useRef, useState, type ReactNode } from "react";
 import { commands } from "@/bindings";
 import { baseName, readBase64 } from "@/features/attachments/useAttachments";
 import { pickFolder } from "@/features/workspace/queries";
-import { errorMessage } from "@/lib/api";
+import { errorMessage, unwrap } from "@/lib/api";
 import { inTauri } from "@/lib/platform";
 import { toast } from "@/lib/toast";
 import { AddTextDialog } from "./ProjectDialogs";
 import { useAddProjectFiles, useAddProjectFolder, type AddFilesResult } from "./queries";
+import { UploadFolderDialog } from "./UploadFolderDialog";
 
 /** Types the picker offers in a browser (the native picker has its own filter). */
 const ACCEPT =
@@ -25,8 +26,10 @@ function reportAdded(r: AddFilesResult) {
 
 export interface ContextAdd {
   upload: () => void;
+  uploadFolder: () => void;
   writeText: () => void;
   linkFolder: () => void;
+  /** Dropped paths: files are added, a folder is shown first. */
   addPaths: (paths: string[]) => void;
   addFiles: (files: File[]) => void;
   /** Files are being read and stored. */
@@ -40,18 +43,31 @@ export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
   const { mutate, isPending } = useAddProjectFiles(projectId);
   const link = useAddProjectFolder(projectId);
   const [writing, setWriting] = useState(false);
+  // Folders to look at before they are added, one after another.
+  const [folders, setFolders] = useState<string[]>([]);
   const inputRef = useRef<HTMLInputElement>(null);
 
+  const addFilePaths = useCallback(
+    (paths: string[]) =>
+      mutate(
+        paths.map((path) => ({
+          name: baseName(path),
+          source: () => Promise.resolve({ kind: "path" as const, path }),
+        })),
+        { onSuccess: reportAdded },
+      ),
+    [mutate],
+  );
   const drops = useMemo(
     () => ({
-      addPaths: (paths: string[]) =>
-        mutate(
-          paths.map((path) => ({
-            name: baseName(path),
-            source: () => Promise.resolve({ kind: "path" as const, path }),
-          })),
-          { onSuccess: reportAdded },
-        ),
+      addPaths: (paths: string[]) => {
+        unwrap(commands.sortDroppedPaths(paths))
+          .then((sorted) => {
+            if (sorted.files.length > 0) addFilePaths(sorted.files);
+            setFolders((waiting) => [...waiting, ...sorted.folders]);
+          })
+          .catch((e: unknown) => toast(errorMessage(e), "error"));
+      },
       addFiles: (files: File[]) =>
         mutate(
           files.map((file) => ({
@@ -65,7 +81,7 @@ export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
           { onSuccess: reportAdded },
         ),
     }),
-    [mutate],
+    [mutate, addFilePaths],
   );
 
   const upload = () => {
@@ -77,9 +93,18 @@ export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
       .pickFiles()
       .then((res) => {
         if (res.status === "error") toast(res.error.message, "error");
-        else if (res.data.length > 0) drops.addPaths(res.data);
+        else if (res.data.length > 0) addFilePaths(res.data);
       })
       .catch((e: unknown) => toast(errorMessage(e), "error"));
+  };
+
+  const uploadFolder = async () => {
+    try {
+      const path = await pickFolder();
+      if (path) setFolders((waiting) => [...waiting, path]);
+    } catch (e) {
+      toast(errorMessage(e), "error");
+    }
   };
 
   const linkFolder = async () => {
@@ -94,6 +119,7 @@ export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
   return {
     ...drops,
     upload,
+    uploadFolder: () => void uploadFolder(),
     writeText: () => setWriting(true),
     linkFolder: () => void linkFolder(),
     adding: isPending,
@@ -116,6 +142,12 @@ export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
           projectId={projectId}
           open={writing}
           onOpenChange={setWriting}
+          stacked={stacked}
+        />
+        <UploadFolderDialog
+          projectId={projectId}
+          path={folders[0] ?? null}
+          onClose={() => setFolders((waiting) => waiting.slice(1))}
           stacked={stacked}
         />
       </>

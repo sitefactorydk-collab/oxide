@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-add-folder-file"
+description = "Enables the add_folder_file command without any pre-configured scope."
+commands.allow = ["add_folder_file"]
+
+[[permission]]
+identifier = "deny-add-folder-file"
+description = "Denies the add_folder_file command without any pre-configured scope."
+commands.deny = ["add_folder_file"]

@@ -112,11 +112,13 @@ export function Modal({
 
 export function DialogButtons({
   onCancel,
+  cancelLabel = "Cancel",
   submitLabel,
   disabled,
   danger,
 }: {
   onCancel: () => void;
+  cancelLabel?: string;
   submitLabel: string;
   disabled?: boolean;
   danger?: boolean;
@@ -130,7 +132,7 @@ export function DialogButtons({
         data-autofocus={danger ? "" : undefined}
         className="h-9 rounded-lg px-3.5 text-base text-fg-muted hover:bg-hover"
       >
-        Cancel
+        {cancelLabel}
       </button>
       <button
         type="submit"

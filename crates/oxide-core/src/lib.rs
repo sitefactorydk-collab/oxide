@@ -26,6 +26,7 @@ pub mod game_scene;
 pub mod generation;
 pub mod github;
 pub mod grants;
+pub mod knowledge_folder;
 pub mod mcp;
 pub mod memory;
 pub mod message;
@@ -125,6 +126,9 @@ pub use grants::{
     ALL_TOOLS_UNIT, GrantLevel, GrantSet, GrantState, LevelStates, ResolvedGrant, ToolCheckRow,
     ToolCheckStatus, ToolChecks, ToolGrant, ToolGrantInfo, all_tools_cover, connector_unit,
     grant_for, key_connector, unit_connector, valid_unit,
+};
+pub use knowledge_folder::{
+    FolderFile, FolderScan, KnowledgeChange, LeftOut, LeftOutReason, SortedPaths, StoredKnowledge,
 };
 pub use mcp::{
     ChatTools, ImportCandidate, ImportPreview, ImportStatus, McpAnswer, McpAsk, McpCapabilities,

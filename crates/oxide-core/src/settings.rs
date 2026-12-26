@@ -294,7 +294,7 @@ impl Default for WebSearchSettings {
 }
 
 /// Default knowledge budget: projects up to this size go into the prompt in full.
-pub const DEFAULT_KNOWLEDGE_BUDGET: u32 = 40_000;
+pub const DEFAULT_KNOWLEDGE_BUDGET: u32 = 10_000;
 /// Smallest and largest knowledge budget Settings accepts.
 pub const MIN_KNOWLEDGE_BUDGET: u32 = 1_000;
 pub const MAX_KNOWLEDGE_BUDGET: u32 = 400_000;

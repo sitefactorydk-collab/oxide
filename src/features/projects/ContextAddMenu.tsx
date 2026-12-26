@@ -1,4 +1,4 @@
-import { FolderPlus, NotebookPen, Upload } from "lucide-react";
+import { FolderPlus, FolderUp, NotebookPen, Upload } from "lucide-react";
 import { useRef, type ReactElement } from "react";
 import { MenuContent, MenuItem, MenuRoot, MenuSeparator, MenuTrigger } from "@/components/ui/Menu";
 import type { ContextAdd } from "./useContextAdd";
@@ -25,6 +25,10 @@ export function ContextAddMenu({ add, children }: { add: ContextAdd; children: R
         <MenuItem className={item} onSelect={add.upload}>
           <Upload />
           Upload files
+        </MenuItem>
+        <MenuItem className={item} onSelect={add.uploadFolder}>
+          <FolderUp />
+          Upload folder
         </MenuItem>
         <MenuItem
           className={item}

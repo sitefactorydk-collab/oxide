@@ -62,7 +62,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
     alwaysAsk: [],
   },
   webSearch: { provider: "none", searxngUrl: "", anthropicNative: true, maxResults: 5 },
-  projects: { knowledgeBudget: 40000 },
+  projects: { knowledgeBudget: 10000 },
   memory: { enabled: false, model: null },
   desktop: {
     closeToTray: true,

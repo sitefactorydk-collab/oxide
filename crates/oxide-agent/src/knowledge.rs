@@ -159,59 +159,106 @@ fn index_line(label: &str, f: &KnowledgeFile) -> String {
     line
 }
 
-/// The lines for `files` in at most `max` characters. When they don't all fit, whole folders
-/// become one line (the smallest folders stay open), and at last the rest is counted.
-fn index_lines(files: &[(String, &KnowledgeFile)], max: usize) -> String {
-    let size = |lines: &[String]| -> usize { lines.iter().map(|l| l.chars().count() + 1).sum() };
-    let mut top: Vec<String> = Vec::new();
-    let mut folders: BTreeMap<&str, Vec<&(String, &KnowledgeFile)>> = BTreeMap::new();
-    for f in files {
-        match f.0.split_once('/') {
-            Some((folder, _)) => folders.entry(folder).or_default().push(f),
-            None => top.push(index_line(&f.0, f.1)),
+/// A folder in the index: what is in it, by name.
+#[derive(Default)]
+struct Branch<'a> {
+    /// Its path, without the last `/`.
+    path: String,
+    folders: BTreeMap<&'a str, Branch<'a>>,
+    /// The lines of the files right in it.
+    files: Vec<String>,
+    count: usize,
+    tokens: u32,
+    open: bool,
+}
+
+impl<'a> Branch<'a> {
+    fn add(&mut self, rest: &'a str, line: String, tokens: u32) {
+        self.count += 1;
+        self.tokens = self.tokens.saturating_add(tokens);
+        match rest.split_once('/') {
+            Some((folder, rest)) => {
+                let path = if self.path.is_empty() {
+                    folder.to_owned()
+                } else {
+                    format!("{}/{folder}", self.path)
+                };
+                let inside = self.folders.entry(folder).or_default();
+                inside.path = path;
+                inside.add(rest, line, tokens);
+            }
+            None => self.files.push(line),
         }
     }
-    let mut open: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    let mut closed: BTreeMap<&str, String> = BTreeMap::new();
-    for (folder, list) in &folders {
-        let tokens = list.iter().map(|f| f.1.tokens).fold(0, u32::saturating_add);
-        let line = format!(
+
+    /// The folder as one line.
+    fn closed(&self) -> String {
+        format!(
             "{}/ ({} file{}, {} tokens)",
-            escape_name(folder),
-            list.len(),
-            if list.len() == 1 { "" } else { "s" },
-            short(tokens)
-        );
-        closed.insert(folder, line);
-        open.insert(folder, list.iter().map(|f| index_line(&f.0, f.1)).collect());
+            escape_name(&self.path),
+            self.count,
+            if self.count == 1 { "" } else { "s" },
+            short(self.tokens)
+        )
     }
-    let mut used = size(&top)
-        + closed
-            .values()
-            .map(|l| l.chars().count() + 1)
-            .sum::<usize>();
-    let mut order: Vec<&str> = folders.keys().copied().collect();
-    order.sort_by_key(|f| (size(&open[f]), *f));
-    let mut opened: HashSet<&str> = HashSet::new();
-    for folder in order {
-        let more = size(&open[folder]).saturating_sub(closed[folder].chars().count() + 1);
-        if used + more <= max {
-            used += more;
-            opened.insert(folder);
+
+    /// The characters opening it adds: its files' and folders' lines instead of its own.
+    fn cost(&self) -> usize {
+        let len = |l: &str| l.chars().count() + 1;
+        let inside: usize = self.files.iter().map(|l| len(l)).sum::<usize>()
+            + self
+                .folders
+                .values()
+                .map(|f| len(&f.closed()))
+                .sum::<usize>();
+        inside.saturating_sub(len(&self.closed()))
+    }
+
+    /// The closed folder that is cheapest to open, of those not hidden in a closed one.
+    fn cheapest(&mut self) -> Option<&mut Branch<'a>> {
+        self.folders
+            .values_mut()
+            .filter_map(|f| if f.open { f.cheapest() } else { Some(f) })
+            .min_by_key(|f| f.cost())
+    }
+
+    fn lines(&self, out: &mut Vec<String>) {
+        for f in self.folders.values() {
+            if f.open {
+                f.lines(out);
+            } else {
+                out.push(f.closed());
+            }
         }
+        out.extend(self.files.iter().cloned());
+    }
+}
+
+/// The lines for `files` in at most `max` characters. When they don't all fit, folders become
+/// one line each (the cheapest ones are opened, level by level), and at last the rest is
+/// counted.
+fn index_lines(files: &[(String, &KnowledgeFile)], max: usize) -> String {
+    let mut root = Branch::default();
+    for (label, f) in files {
+        // A note has a title, not a path.
+        let line = index_line(label, f);
+        if f.kind == KnowledgeKind::Note {
+            root.files.push(line);
+        } else {
+            root.add(label, line, f.tokens);
+        }
+    }
+    let mut used = root.cost();
+    while let Some(next) = root.cheapest() {
+        used += next.cost();
+        if used > max {
+            break;
+        }
+        next.open = true;
     }
     // Folders first: when even this is too long, a folder's line says more than a file's.
-    let lines: Vec<String> = folders
-        .keys()
-        .flat_map(|f| {
-            if opened.contains(f) {
-                open[f].clone()
-            } else {
-                vec![closed[f].clone()]
-            }
-        })
-        .chain(top)
-        .collect();
+    let mut lines = Vec::new();
+    root.lines(&mut lines);
     let mut out = String::new();
     let mut taken = 0usize;
     for (i, l) in lines.iter().enumerate() {
@@ -741,6 +788,23 @@ mod tests {
             "a small folder stays open: {s}"
         );
         assert!(s.contains("\nREADME.md (100 tokens): Start here\n"));
+        // One folder with everything in it (a whole folder was added): it opens level by level.
+        let mut files: Vec<KnowledgeFile> = (0..300)
+            .map(|i| {
+                file(
+                    &format!("Oxide/src/part{i}.rs"),
+                    1_000,
+                    "Something about it",
+                )
+            })
+            .collect();
+        files.push(file("Oxide/docs/a.md", 100, "A"));
+        files.push(file("Oxide/README.md", 100, "Start here"));
+        let s = index_block(&files, &HashSet::new(), 40_000, true);
+        assert!(s.contains("\nOxide/src/ (300 files, 300k tokens)\n"), "{s}");
+        assert!(s.contains("\nOxide/docs/a.md (100 tokens): A\n"), "{s}");
+        assert!(s.contains("\nOxide/README.md (100 tokens): Start here\n"));
+        assert!(!s.contains("\nOxide/ ("), "{s}");
         // Many files without folders: cut, and it says how to see the rest.
         let flat: Vec<KnowledgeFile> = (0..500)
             .map(|i| file(&format!("file-number-{i}.md"), 1_000, ""))

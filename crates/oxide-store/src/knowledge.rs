@@ -2,8 +2,12 @@
 //! `project_search` can rank them with BM25.
 
 use oxide_core::about::{ABOUT_HEAD_CHARS, about_text};
+use oxide_core::knowledge_folder::MAX_KNOWLEDGE_NAME;
 use oxide_core::project::estimate_tokens;
-use oxide_core::{KnowledgeFile, KnowledgeHit, KnowledgeKind, KnowledgeText};
+use oxide_core::{
+    KnowledgeChange, KnowledgeFile, KnowledgeHit, KnowledgeKind, KnowledgeText, StoredKnowledge,
+};
+use sqlx::SqliteConnection;
 
 use crate::conversations::map_fk;
 use crate::{Result, Store, StoreError, new_id, now_ms};
@@ -167,99 +171,163 @@ pub fn any_word_query(input: &str) -> Option<String> {
     }
 }
 
+/// Checks a new file and gives it its record and its trimmed text.
+fn checked(project_id: &str, file: NewKnowledgeFile) -> Result<(KnowledgeFile, String)> {
+    let text = file.text.trim();
+    if text.is_empty() {
+        return Err(StoreError::Invalid(format!(
+            "“{}” has no text to add",
+            file.name
+        )));
+    }
+    let chars = text.chars().count();
+    if chars > MAX_FILE_CHARS {
+        return Err(StoreError::Invalid(format!(
+            "“{}” is too long for project knowledge ({chars} characters; the limit is \
+             {MAX_FILE_CHARS})",
+            file.name
+        )));
+    }
+    let name: String = file.name.trim().chars().take(MAX_KNOWLEDGE_NAME).collect();
+    let name = if name.is_empty() {
+        "Untitled".to_owned()
+    } else {
+        name
+    };
+    let head: String = text.chars().take(ABOUT_HEAD_CHARS).collect();
+    let record = KnowledgeFile {
+        about: about_text(&name, file.kind, &head),
+        always: false,
+        id: new_id(),
+        project_id: project_id.to_owned(),
+        name,
+        kind: file.kind,
+        media_type: file.media_type,
+        chars: u32::try_from(chars).unwrap_or(u32::MAX),
+        tokens: estimate_tokens(chars),
+        pages: file.pages,
+        note: file.note,
+        created_at: now_ms(),
+    };
+    Ok((record, text.to_owned()))
+}
+
+/// Writes a file and its passages.
+async fn insert(tx: &mut SqliteConnection, record: &KnowledgeFile, text: &str) -> Result<()> {
+    let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM project_files WHERE project_id = ?")
+        .bind(&record.project_id)
+        .fetch_one(&mut *tx)
+        .await?;
+    if count >= MAX_PROJECT_FILES {
+        return Err(StoreError::Invalid(format!(
+            "a project holds at most {MAX_PROJECT_FILES} files"
+        )));
+    }
+    sqlx::query(
+        "INSERT INTO project_files
+         (id, project_id, name, kind, media_type, chars, pages, note, text, always, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&record.id)
+    .bind(&record.project_id)
+    .bind(&record.name)
+    .bind(record.kind.as_str())
+    .bind(&record.media_type)
+    .bind(i64::from(record.chars))
+    .bind(record.pages.map(i64::from))
+    .bind(&record.note)
+    .bind(text)
+    .bind(record.always)
+    .bind(record.created_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| map_fk(e, "project"))?;
+    for (position, (start, chunk)) in chunk_text(text).into_iter().enumerate() {
+        sqlx::query(
+            "INSERT INTO knowledge_chunks (file_id, project_id, position, start, text)
+             VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind(&record.id)
+        .bind(&record.project_id)
+        .bind(i64::try_from(position).unwrap_or(i64::MAX))
+        .bind(i64::try_from(start).unwrap_or(i64::MAX))
+        .bind(chunk)
+        .execute(&mut *tx)
+        .await?;
+    }
+    Ok(())
+}
+
+/// The project changed now.
+async fn touch(tx: &mut SqliteConnection, project_id: &str) -> Result<()> {
+    sqlx::query("UPDATE projects SET updated_at = ? WHERE id = ?")
+        .bind(now_ms())
+        .bind(project_id)
+        .execute(&mut *tx)
+        .await?;
+    Ok(())
+}
+
 impl Store {
-    /// Adds a file's text to a project and indexes it.
+    /// Adds a file's text to a project and indexes it. A file with the same name stays beside it.
     pub async fn add_knowledge_file(
         &self,
         project_id: &str,
         file: NewKnowledgeFile,
     ) -> Result<KnowledgeFile> {
-        let text = file.text.trim();
-        if text.is_empty() {
-            return Err(StoreError::Invalid(format!(
-                "“{}” has no text to add",
-                file.name
-            )));
-        }
-        let chars = text.chars().count();
-        if chars > MAX_FILE_CHARS {
-            return Err(StoreError::Invalid(format!(
-                "“{}” is too long for project knowledge ({chars} characters; the limit is \
-                 {MAX_FILE_CHARS})",
-                file.name
-            )));
-        }
-        let name: String = file.name.trim().chars().take(200).collect();
-        let name = if name.is_empty() {
-            "Untitled".to_owned()
-        } else {
-            name
-        };
-        let count: i64 =
-            sqlx::query_scalar("SELECT COUNT(*) FROM project_files WHERE project_id = ?")
-                .bind(project_id)
-                .fetch_one(&self.pool)
-                .await?;
-        if count >= MAX_PROJECT_FILES {
-            return Err(StoreError::Invalid(format!(
-                "a project holds at most {MAX_PROJECT_FILES} files"
-            )));
-        }
-        let now = now_ms();
-        let head: String = text.chars().take(ABOUT_HEAD_CHARS).collect();
-        let record = KnowledgeFile {
-            about: about_text(&name, file.kind, &head),
-            always: false,
-            id: new_id(),
-            project_id: project_id.to_owned(),
-            name,
-            kind: file.kind,
-            media_type: file.media_type,
-            chars: u32::try_from(chars).unwrap_or(u32::MAX),
-            tokens: estimate_tokens(chars),
-            pages: file.pages,
-            note: file.note,
-            created_at: now,
-        };
+        let (record, text) = checked(project_id, file)?;
         let mut tx = self.pool.begin().await?;
-        sqlx::query(
-            "INSERT INTO project_files
-             (id, project_id, name, kind, media_type, chars, pages, note, text, created_at)
-             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-        )
-        .bind(&record.id)
-        .bind(project_id)
-        .bind(&record.name)
-        .bind(record.kind.as_str())
-        .bind(&record.media_type)
-        .bind(i64::from(record.chars))
-        .bind(record.pages.map(i64::from))
-        .bind(&record.note)
-        .bind(text)
-        .bind(now)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| map_fk(e, "project"))?;
-        for (position, (start, chunk)) in chunk_text(text).into_iter().enumerate() {
-            sqlx::query(
-                "INSERT INTO knowledge_chunks (file_id, project_id, position, start, text)
-                 VALUES (?, ?, ?, ?, ?)",
-            )
-            .bind(&record.id)
-            .bind(project_id)
-            .bind(i64::try_from(position).unwrap_or(i64::MAX))
-            .bind(i64::try_from(start).unwrap_or(i64::MAX))
-            .bind(chunk)
-            .execute(&mut *tx)
-            .await?;
-        }
-        sqlx::query("UPDATE projects SET updated_at = ? WHERE id = ?")
-            .bind(now)
-            .bind(project_id)
-            .execute(&mut *tx)
-            .await?;
+        insert(&mut tx, &record, &text).await?;
+        touch(&mut tx, project_id).await?;
         tx.commit().await?;
         Ok(record)
+    }
+
+    /// Adds a file from a folder: one with the same name is replaced and keeps its place and its
+    /// "always" mark; when the text is the same, nothing changes. Notes keep out of it: they have
+    /// titles, not paths.
+    pub async fn put_knowledge_file(
+        &self,
+        project_id: &str,
+        file: NewKnowledgeFile,
+    ) -> Result<StoredKnowledge> {
+        let (mut record, text) = checked(project_id, file)?;
+        let mut tx = self.pool.begin().await?;
+        let old: Option<(String, i64, bool, String)> = sqlx::query_as(
+            "SELECT id, created_at, always, text FROM project_files
+             WHERE project_id = ? AND name = ? AND kind <> 'note'
+             ORDER BY created_at, id LIMIT 1",
+        )
+        .bind(project_id)
+        .bind(&record.name)
+        .fetch_optional(&mut *tx)
+        .await?;
+        let mut change = KnowledgeChange::Added;
+        if let Some((id, created_at, always, old_text)) = old {
+            if old_text == text {
+                tx.rollback().await?;
+                return Ok(StoredKnowledge {
+                    file: self.knowledge_file(&id).await?.file,
+                    change: KnowledgeChange::Unchanged,
+                });
+            }
+            // Its passages go with it, and out of the search index.
+            sqlx::query("DELETE FROM project_files WHERE id = ?")
+                .bind(&id)
+                .execute(&mut *tx)
+                .await?;
+            record.id = id;
+            record.created_at = created_at;
+            record.always = always;
+            change = KnowledgeChange::Updated;
+        }
+        insert(&mut tx, &record, &text).await?;
+        touch(&mut tx, project_id).await?;
+        tx.commit().await?;
+        Ok(StoredKnowledge {
+            file: record,
+            change,
+        })
     }
 
     /// A project's files (without their text), oldest first.
@@ -564,5 +632,62 @@ mod tests {
                 .always
         );
         assert!(s.set_knowledge_always("nope", true).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_file_from_a_folder_replaces_the_one_with_its_name() {
+        let s = store().await;
+        let p = project(&s).await;
+        let put = async |name: &str, text: &str| {
+            s.put_knowledge_file(&p, file(name, text))
+                .await
+                .expect("puts")
+        };
+        let a = put("docs/a.md", "The walrus waits.").await;
+        put("docs/b.md", "Another file.").await;
+        assert_eq!(a.change, KnowledgeChange::Added);
+        s.set_knowledge_always(&a.file.id, true)
+            .await
+            .expect("marks");
+        let same = put("docs/a.md", " The walrus waits.\n").await;
+        assert_eq!(same.change, KnowledgeChange::Unchanged);
+        assert!(same.file.always);
+
+        let new = put("docs/a.md", "The penguin waits.").await;
+        assert_eq!(new.change, KnowledgeChange::Updated);
+        assert_eq!((&new.file.id, new.file.always), (&a.file.id, true));
+        let names: Vec<String> = s
+            .knowledge_files(&p)
+            .await
+            .expect("lists")
+            .into_iter()
+            .map(|f| f.name)
+            .collect();
+        assert_eq!(names, ["docs/a.md", "docs/b.md"], "it keeps its place");
+        let hits = async |q: &str| s.search_knowledge(&p, q, 5).await.expect("ok").len();
+        assert_eq!((hits("walrus").await, hits("penguin").await), (0, 1));
+
+        // A note called the same is something else.
+        let mut note = file("docs/a.md", "A note.");
+        note.kind = KnowledgeKind::Note;
+        s.add_knowledge_file(&p, note).await.expect("adds");
+        put("docs/a.md", "The penguin left.").await;
+        assert_eq!(s.knowledge_files(&p).await.expect("lists").len(), 3);
+    }
+
+    #[tokio::test]
+    async fn the_old_default_budget_moves_along_and_a_chosen_one_stays() {
+        let sql = include_str!("../migrations/0026_knowledge_budget.sql");
+        for (saved, wanted) in [(40_000, 10_000), (25_000, 25_000)] {
+            let s = store().await;
+            let mut v = oxide_core::AppSettings::default();
+            v.projects.knowledge_budget = saved;
+            v.profile.name = "Ada".into();
+            s.save_app_settings(v).await.expect("saves");
+            sqlx::query(sql).execute(&s.pool).await.expect("runs");
+            let now = s.app_settings().await.expect("reads");
+            assert_eq!(now.projects.knowledge_budget, wanted);
+            assert_eq!(now.profile.name, "Ada");
+        }
     }
 }

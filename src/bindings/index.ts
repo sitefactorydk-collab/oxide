@@ -3288,6 +3288,39 @@ async addProjectFile(projectId: string, source: AttachmentSource) : Promise<Resu
 }
 },
 /**
+ * Tells the folders among dropped paths from the files.
+ */
+async sortDroppedPaths(paths: string[]) : Promise<Result<SortedPaths, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("sort_dropped_paths", { paths }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * What a folder holds that can be added to a project, and what is left out. Adds nothing.
+ */
+async scanKnowledgeFolder(path: string) : Promise<Result<FolderScan, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("scan_knowledge_folder", { path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Adds one file of a folder as "<folder>/<path>". A file with that name is replaced.
+ */
+async addFolderFile(projectId: string, folder: string, path: string) : Promise<Result<StoredKnowledge, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("add_folder_file", { projectId, folder, path }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Adds typed or pasted text to a project's knowledge ("Add text content").
  */
 async addProjectText(projectId: string, name: string, text: string) : Promise<Result<KnowledgeFile, CommandError>> {
@@ -5424,6 +5457,34 @@ export type FindingSeverity = "high" | "medium" | "low" | "info" |
  */
 "modelSays"
 /**
+ * A file of a folder that can be added.
+ */
+export type FolderFile = { 
+/**
+ * Its path in the folder, with `/`.
+ */
+path: string; 
+/**
+ * Bytes on the disk.
+ */
+size: number }
+/**
+ * What a folder holds, before it is added.
+ */
+export type FolderScan = { 
+/**
+ * The resolved path.
+ */
+path: string; 
+/**
+ * The folder's own name: the first part of its files' names in the project.
+ */
+name: string; 
+/**
+ * By path, folders and files mixed as sorted.
+ */
+files: FolderFile[]; leftOut: LeftOut[] }
+/**
  * A game on the shelf.
  */
 export type Game = { id: string; projectId: string; projectName: string; 
@@ -6094,6 +6155,18 @@ servers: string[]; unused: string[]; fields: BundleField[];
  */
 path: string; installedAt: number; updatedAt: number }
 /**
+ * What adding a file under a name did.
+ */
+export type KnowledgeChange = "added" | 
+/**
+ * It replaced the file with the same name.
+ */
+"updated" | 
+/**
+ * The same text was there already.
+ */
+"unchanged"
+/**
  * One file in a project's knowledge. Its text lives in the database.
  */
 export type KnowledgeFile = { id: string; projectId: string; name: string; kind: KnowledgeKind; mediaType: string; 
@@ -6175,6 +6248,46 @@ finished: number; wallSecsMedian: number; outputTokPerSec: number | null; toolCa
  * Mean score per task, in [`BENCH_TASKS`] order (`None`: never checked).
  */
 perTask: (number | null)[] }
+/**
+ * What a folder holds that isn't offered, for one reason.
+ */
+export type LeftOut = { reason: LeftOutReason; count: number; 
+/**
+ * Up to three paths.
+ */
+examples: string[] }
+/**
+ * Why something in a folder isn't offered.
+ */
+export type LeftOutReason = 
+/**
+ * Folders with what tools make or fetch (`node_modules`, `target`) and hidden ones.
+ */
+"folders" | 
+/**
+ * Hidden files.
+ */
+"hidden" | 
+/**
+ * Pictures, programs and other files without text.
+ */
+"noText" | 
+/**
+ * Written by a tool (lock files, minified code).
+ */
+"generated" | 
+/**
+ * Named like a file that holds a key or a certificate.
+ */
+"keys" | "tooLarge" | 
+/**
+ * Links to other places.
+ */
+"links" | 
+/**
+ * Names too long to keep, and what can't be opened.
+ */
+"unreadable"
 /**
  * One unit's state on each level.
  */
@@ -7911,6 +8024,10 @@ files: SkillFileChange[];
  */
 notes: string[] }
 /**
+ * Paths dropped on the window, by what they are.
+ */
+export type SortedPaths = { files: string[]; folders: string[] }
+/**
  * What the New run dialog sends.
  */
 export type StartBenchmark = { model: string; 
@@ -7985,6 +8102,10 @@ export type StopReason =
  * A reason Oxide doesn't know.
  */
 "other"
+/**
+ * A file added from a folder.
+ */
+export type StoredKnowledge = { file: KnowledgeFile; change: KnowledgeChange }
 /**
  * One step of a reply being written. Sent to the UI as it happens.
  */

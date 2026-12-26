@@ -1,16 +1,22 @@
 //! Projects and their knowledge files.
 
+use std::path::Path;
+
+use oxide_agent::AgentError;
 use oxide_agent::knowledge::read_knowledge_file;
+use oxide_agent::knowledge_folder::{read_folder_file, scan_folder, sort_paths};
 use oxide_core::project::knowledge_mode;
 use oxide_core::{
-    AttachmentSource, KnowledgeFile, KnowledgeKind, KnowledgeText, NewProject, PinRef, Project,
-    ProjectKnowledge, ProjectPatch,
+    AttachmentSource, FolderScan, KnowledgeFile, KnowledgeKind, KnowledgeText, NewProject, PinRef,
+    Project, ProjectKnowledge, ProjectPatch, SortedPaths, StoredKnowledge,
 };
 use oxide_store::NewKnowledgeFile;
-use tauri::State;
+use tauri::{AppHandle, State};
 
-use crate::error::CmdResult;
+use crate::error::{CmdResult, CommandError};
 use crate::state::AppState;
+
+const FOLDER_PURPOSE: &str = "copy the text of this folder's files into a project";
 
 #[tauri::command]
 #[specta::specta]
@@ -97,6 +103,50 @@ pub async fn add_project_file(
 ) -> CmdResult<KnowledgeFile> {
     let file = read_knowledge_file(&state.attachments, source).await?;
     Ok(state.store.add_knowledge_file(&project_id, file).await?)
+}
+
+/// Tells the folders among dropped paths from the files.
+#[tauri::command]
+#[specta::specta]
+pub async fn sort_dropped_paths(paths: Vec<String>) -> CmdResult<SortedPaths> {
+    blocking(move || Ok(sort_paths(paths))).await
+}
+
+/// What a folder holds that can be added to a project, and what is left out. Adds nothing.
+#[tauri::command]
+#[specta::specta]
+pub async fn scan_knowledge_folder(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    path: String,
+) -> CmdResult<FolderScan> {
+    crate::chosen::ensure_chosen(&app, Path::new(&path), FOLDER_PURPOSE).await?;
+    let limits = state.attachments.limits();
+    blocking(move || scan_folder(&path, &limits)).await
+}
+
+/// Adds one file of a folder as "<folder>/<path>". A file with that name is replaced.
+#[tauri::command]
+#[specta::specta]
+pub async fn add_folder_file(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    project_id: String,
+    folder: String,
+    path: String,
+) -> CmdResult<StoredKnowledge> {
+    crate::chosen::ensure_chosen(&app, Path::new(&folder), FOLDER_PURPOSE).await?;
+    let file = read_folder_file(&state.attachments, &folder, &path).await?;
+    Ok(state.store.put_knowledge_file(&project_id, file).await?)
+}
+
+/// Runs disk work off the async runtime.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, AgentError> + Send + 'static,
+) -> CmdResult<T> {
+    Ok(tokio::task::spawn_blocking(work)
+        .await
+        .map_err(|e| CommandError::Internal(e.to_string()))??)
 }
 
 /// Adds typed or pasted text to a project's knowledge ("Add text content").

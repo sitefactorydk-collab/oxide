@@ -1,6 +1,6 @@
 # Phase 54: the project page, closer to Claude desktop
 
-**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes wait for the Windows run, then questions 5 and 8 again, then the default budget. Part 2 (whole folders) and part 3 (GitHub) haven't started.
+**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes are committed (`c41e22c`) and tried again. The user said yes to a default budget of 10,000. **Part 2 (whole folders)** is built with it and waits for the Windows run. Part 3 (GitHub) hasn't started.
 
 Written 2026-12-26 for a new chat. The user, Mikkel, asked for it with three pictures of Claude desktop's project page, and made the three choices in section 2 the same day. **54a can start without asking for approval again.** After 54a he looks at it in Oxide; 54b starts when he is happy with it.
 
@@ -153,7 +153,9 @@ Release v1.0.28 (2026-12-26) committed this file and the notes on Phase 53. Look
 
 **54b, part 1:** a project over the budget: Qwen opens the right file from the index and answers from it; a pinned file is there without opening; a small project works as before; the footer says which of the two it is.
 
-**54b, part 2 and 3:** a folder and a repository added, grouped, updated and removed; a chat in the project answers from them; adding twice makes no doubles.
+**54b, part 2:** a folder uploaded after a look at what is in it; gone into and out of, searched, removed; uploaded again after a change: updated, no doubles; a chat answers from a file in it.
+
+**54b, part 3:** a folder and a repository added, grouped, updated and removed; a chat in the project answers from them; adding twice makes no doubles.
 
 ## 9. Not in the pictures
 Ask him for a picture when it matters, and otherwise choose something plain and tell him: what opens behind the arrow of “Upload from device”; the Instructions and Scheduled rows when they are filled; the inside of a folder in the Context window; what Select shows; dark.

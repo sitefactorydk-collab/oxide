@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-sort-dropped-paths"
+description = "Enables the sort_dropped_paths command without any pre-configured scope."
+commands.allow = ["sort_dropped_paths"]
+
+[[permission]]
+identifier = "deny-sort-dropped-paths"
+description = "Denies the sort_dropped_paths command without any pre-configured scope."
+commands.deny = ["sort_dropped_paths"]

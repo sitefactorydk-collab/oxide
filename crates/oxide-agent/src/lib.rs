@@ -37,6 +37,7 @@ pub mod games;
 pub mod generation;
 mod grants;
 pub mod knowledge;
+pub mod knowledge_folder;
 pub mod markdown_html;
 pub mod memory;
 mod permissions;
