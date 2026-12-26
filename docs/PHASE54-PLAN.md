@@ -1,6 +1,6 @@
 # Phase 54: the project page, closer to Claude desktop
 
-**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes are committed (`c41e22c`) and tried again. The user said yes to a default budget of 10,000. **Part 2 (whole folders)** is built with it and waits for the Windows run. Part 3 (GitHub) hasn't started.
+**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes are committed (`c41e22c`) and tried again. The user said yes to a default budget of 10,000. **Part 2 (whole folders)** is committed with it (`a086fcd`) and checked; folders open in place since the user's picture of 2026-12-26. Part 3 (GitHub) hasn't started.
 
 Written 2026-12-26 for a new chat. The user, Mikkel, asked for it with three pictures of Claude desktop's project page, and made the three choices in section 2 the same day. **54a can start without asking for approval again.** After 54a he looks at it in Oxide; 54b starts when he is happy with it.
 
@@ -101,7 +101,7 @@ He asked for “a more clever way to include files in context”: an index that 
 
 ### Part 2 and 3: whole folders, then GitHub
 **Folders in Context.** In picture 3 “claude” is a folder with 34 files. Oxide's files have a plain name.
-- A file may be called `docs/PLAN.md`; the window groups by the part before “/”, with a way in and back. No migration.
+- A file may be called `docs/PLAN.md`; the window groups by the part before “/”; a folder opens in place, its files indented under it, an arrow at the right. No migration.
 - `read_knowledge_file` takes the last part of a path as the name, so adding needs a name to go with it. Clean it: no `..`, no drive, no leading slash, at most 200 characters.
 - **Adding the same file again** makes a second one today. A file with the same full name from a folder or from GitHub replaces the old one, in one transaction, and its search index with it.
 - Removing a folder removes its files, after asking with the number.

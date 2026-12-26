@@ -1,8 +1,9 @@
 import {
-  ArrowLeft,
+  ChevronRight,
   FileCode2,
   FileText,
   Folder,
+  FolderOpen,
   Info,
   ListTree,
   NotebookPen,
@@ -13,7 +14,7 @@ import {
   X,
   type LucideIcon,
 } from "lucide-react";
-import { Fragment, useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { commands, type KnowledgeFile, type ProjectKnowledge } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -22,7 +23,7 @@ import { errorMessage, unwrap } from "@/lib/api";
 import { cn } from "@/lib/cn";
 import { toast } from "@/lib/toast";
 import { ContextAddMenu } from "./ContextAddMenu";
-import { fileTree, filesIn, folderAt, parentPath, type TreeFolder } from "./folderTree";
+import { fileTree, filesIn, type TreeFolder } from "./folderTree";
 import {
   budgetPercent,
   contextCounts,
@@ -61,6 +62,10 @@ interface Row {
   kind: "file" | "folder" | "linked";
   /** The file's id or the folder's path. */
   id: string;
+  /** How many folders it is in. */
+  depth: number;
+  /** A folder whose files are listed below it. */
+  open?: boolean;
   /** What its box selects: itself, or the files in the folder. */
   keys: string[];
   name: string;
@@ -73,8 +78,9 @@ interface Row {
   always: boolean;
 }
 
-function fileRow(f: KnowledgeFile, name: string): Row {
+function fileRow(f: KnowledgeFile, name: string, depth = 0): Row {
   return {
+    depth,
     key: `file:${f.id}`,
     kind: "file",
     id: f.id,
@@ -88,21 +94,34 @@ function fileRow(f: KnowledgeFile, name: string): Row {
   };
 }
 
-function folderRow(folder: TreeFolder<KnowledgeFile>): Row {
+function folderRow(folder: TreeFolder<KnowledgeFile>, depth: number, open: boolean): Row {
   const files = filesIn(folder);
   const sum = (of: (f: KnowledgeFile) => number) => files.reduce((n, f) => n + of(f), 0);
   return {
+    depth,
+    open,
     key: `folder:${folder.path}`,
     kind: "folder",
     id: folder.path,
     keys: files.map((f) => `file:${f.id}`),
     name: folder.name,
-    icon: Folder,
+    icon: open ? FolderOpen : Folder,
     size: formatSize(sum((f) => f.chars)),
     details: `${count(files.length, "file")} · ~${formatTokens(sum((f) => f.tokens))} tokens`,
     hint: folder.path,
     always: false,
   };
+}
+
+/** What a folder holds, with the folders in `open` listed out in place. */
+function treeRows(folder: TreeFolder<KnowledgeFile>, open: ReadonlySet<string>, depth = 0): Row[] {
+  return [
+    ...folder.folders.flatMap((f) => [
+      folderRow(f, depth, open.has(f.path)),
+      ...(open.has(f.path) ? treeRows(f, open, depth + 1) : []),
+    ]),
+    ...folder.files.map((f) => fileRow(f.file, f.name.replaceAll(NO_FOLDER, "/"), depth)),
+  ];
 }
 
 /**
@@ -122,13 +141,13 @@ export function ContextWindow({
 }) {
   const [query, setQuery] = useState<string | null>(null);
   const [selected, setSelected] = useState<ReadonlySet<string> | null>(null);
-  /** The folder that is open ("docs/notes"); "" is the top. */
-  const [folder, setFolder] = useState("");
+  /** The folders that are listed out, by path. */
+  const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
   const change = (next: boolean) => {
     if (!next) {
       setQuery(null);
       setSelected(null);
-      setFolder("");
+      setUnfolded(new Set());
     }
     onOpenChange(next);
   };
@@ -141,13 +160,12 @@ export function ContextWindow({
       title="Context"
       size="window"
       tall
-      // Esc goes back one step at a time: the search, the selection, the folder, the window.
+      // Esc goes back one step at a time: the search, the selection, then the window.
       onEscapeKeyDown={(e) => {
-        if (query === null && !selecting && !folder) return;
+        if (query === null && !selecting) return;
         e.preventDefault();
         if (query !== null) setQuery(null);
-        else if (selecting) setSelected(null);
-        else setFolder(parentPath(folder));
+        else setSelected(null);
       }}
       actions={
         <>
@@ -179,8 +197,14 @@ export function ContextWindow({
         query={query ?? ""}
         selected={selected}
         onSelect={setSelected}
-        folder={folder}
-        onFolder={setFolder}
+        unfolded={unfolded}
+        onUnfold={(path) =>
+          setUnfolded((old) => {
+            const next = new Set(old);
+            if (!next.delete(path)) next.add(path);
+            return next;
+          })
+        }
       />
     </Modal>
   );
@@ -224,16 +248,17 @@ function ContextBody({
   query,
   selected,
   onSelect,
-  folder,
-  onFolder,
+  unfolded,
+  onUnfold,
 }: {
   projectId: string;
   add: ContextAdd;
   query: string;
   selected: ReadonlySet<string> | null;
   onSelect: (s: ReadonlySet<string> | null) => void;
-  folder: string;
-  onFolder: (path: string) => void;
+  unfolded: ReadonlySet<string>;
+  /** Lists a folder out, or folds it again. */
+  onUnfold: (path: string) => void;
 }) {
   const knowledge = useProjectKnowledge(projectId);
   const folders = useProjectFolders(projectId);
@@ -257,6 +282,7 @@ function ContextBody({
       folders.data.map((f) => ({
         key: `linked:${f.path}`,
         kind: "linked",
+        depth: 0,
         id: f.path,
         keys: [`linked:${f.path}`],
         name: f.name,
@@ -273,16 +299,12 @@ function ContextBody({
     () => fileTree(all, (f) => (f.kind === "note" ? f.name.replaceAll("/", NO_FOLDER) : f.name)),
     [all],
   );
-  const here = folderAt(top, folder);
   const words = query.trim().toLowerCase();
-  // A search looks everywhere and says where; else one folder at a time.
-  const rows = words
-    ? [...linked, ...all.map((f) => fileRow(f, f.name))]
-    : [
-        ...(here === top ? linked : []),
-        ...here.folders.map(folderRow),
-        ...here.files.map((f) => fileRow(f.file, f.name.replaceAll(NO_FOLDER, "/"))),
-      ];
+  // A search looks into every folder and says where a file is.
+  const rows = [
+    ...linked,
+    ...(words ? all.map((f) => fileRow(f, f.name)) : treeRows(top, unfolded)),
+  ];
   const shown = words ? rows.filter((r) => r.name.toLowerCase().includes(words)) : rows;
   const empty = all.length === 0 && linked.length === 0;
   const files = all.filter((f) => selected?.has(`file:${f.id}`)).map((f) => f.id);
@@ -302,7 +324,7 @@ function ContextBody({
   const failed = { onError: (e: unknown) => toast(errorMessage(e), "error") };
   const openRow = (r: Row) => {
     if (r.kind === "file") setViewing(r.id);
-    else if (r.kind === "folder") onFolder(r.id);
+    else if (r.kind === "folder") onUnfold(r.id);
     else {
       void unwrap(commands.openProjectFolder(projectId, r.id)).catch((e: unknown) =>
         toast(errorMessage(e), "error"),
@@ -332,8 +354,8 @@ function ContextBody({
           {errorMessage(error)}
         </p>
       )}
-      {here.path && !words && <FolderPath path={here.path} onOpen={onFolder} />}
-      <div className="min-h-0 flex-1 overflow-y-auto">
+      {/* The list fades out above the line at the bottom. */}
+      <div className="min-h-0 flex-1 overflow-y-auto pb-6 [mask-image:linear-gradient(to_bottom,black_calc(100%-24px),transparent)]">
         {!empty && !loading && (
           <table aria-label="Context" className="w-full table-fixed text-left text-md">
             <thead className="sticky top-0 z-10 bg-app text-sm text-fg-muted">
@@ -396,7 +418,7 @@ function ContextBody({
           </p>
         )}
       </div>
-      <div className="px-3 pt-4">
+      <div className="px-3 pt-1">
         {selected && (
           <div className="mb-4 flex items-center justify-between gap-3">
             <span role="status" className="text-base text-fg-muted">
@@ -526,7 +548,7 @@ function ContextRow({
           />
         </td>
       )}
-      <td className="pl-3 pr-3">
+      <td className="pr-3" style={{ paddingLeft: 12 + row.depth * 20 }}>
         {selected !== null ? (
           <label htmlFor={`select-${row.key}`} className={reach}>
             {name}
@@ -534,7 +556,8 @@ function ContextRow({
         ) : (
           <button
             type="button"
-            aria-label={file ? row.name : `Open ${row.name}`}
+            aria-label={linked ? `Open ${row.name}` : row.name}
+            aria-expanded={row.open}
             onClick={onOpen}
             className={cn(reach, "w-full text-left")}
           >
@@ -566,50 +589,20 @@ function ContextRow({
             >
               {linked ? <Unlink className="size-3.5" /> : <Trash2 className="size-3.5" />}
             </IconButton>
+            {row.open !== undefined && (
+              <span
+                aria-hidden
+                className="pointer-events-none inline-flex size-7 items-center justify-center text-fg-muted"
+              >
+                <ChevronRight
+                  className={cn("size-4 transition-transform", row.open && "rotate-90")}
+                />
+              </span>
+            )}
           </span>
         )}
       </td>
     </tr>
-  );
-}
-
-/** Where in the folders the table is: back, and every folder above. */
-function FolderPath({ path, onOpen }: { path: string; onOpen: (path: string) => void }) {
-  const parts = path.split("/");
-  const crumb = "min-w-0 truncate rounded-md px-1 hover:text-fg hover:underline";
-  return (
-    <nav aria-label="Folder" className="flex min-w-0 items-center gap-0.5 px-2 pb-2 text-base">
-      <IconButton size="sm" label="Back" onClick={() => onOpen(parentPath(path))}>
-        <ArrowLeft className="size-4" />
-      </IconButton>
-      <button type="button" onClick={() => onOpen("")} className={cn(crumb, "text-fg-muted")}>
-        All
-      </button>
-      {parts.map((part, i) => {
-        const here = parts.slice(0, i + 1).join("/");
-        const last = i === parts.length - 1;
-        return (
-          <Fragment key={here}>
-            <span aria-hidden className="text-fg-subtle">
-              /
-            </span>
-            {last ? (
-              <span aria-current="page" className="min-w-0 truncate px-1 text-fg">
-                {part}
-              </span>
-            ) : (
-              <button
-                type="button"
-                onClick={() => onOpen(here)}
-                className={cn(crumb, "text-fg-muted")}
-              >
-                {part}
-              </button>
-            )}
-          </Fragment>
-        );
-      })}
-    </nav>
   );
 }
 
@@ -653,7 +646,12 @@ function Budget({
         </p>
         <Tooltip
           side="top"
-          label="Linked folders don’t count. A pinned file goes into every chat in full."
+          label={
+            <span className="block max-w-60">
+              Chats in this project can read all of these. Linked folders don’t count towards the
+              budget.
+            </span>
+          }
         >
           <button
             type="button"

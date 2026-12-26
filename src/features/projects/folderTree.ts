@@ -38,19 +38,3 @@ export function fileTree<F>(files: readonly F[], pathOf: (f: F) => string): Tree
 export function filesIn<F>(folder: TreeFolder<F>): F[] {
   return [...folder.folders.flatMap(filesIn), ...folder.files.map((f) => f.file)];
 }
-
-/** The folder at `path`, or the nearest one above it that is (still) there. */
-export function folderAt<F>(top: TreeFolder<F>, path: string): TreeFolder<F> {
-  let at = top;
-  for (const part of path ? path.split("/") : []) {
-    const next = at.folders.find((f) => f.name === part);
-    if (!next) break;
-    at = next;
-  }
-  return at;
-}
-
-/** "docs/notes" → "docs"; "docs" → "". */
-export function parentPath(path: string): string {
-  return path.split("/").slice(0, -1).join("/");
-}

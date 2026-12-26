@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { FolderScan, KnowledgeFile } from "@/bindings";
 import { fakeCommands, fakeState, resetFakeBackend, type FakeSeed } from "@/test/fakeBackend";
 import { renderApp } from "@/test/renderApp";
-import { fileTree, filesIn, folderAt, parentPath } from "./folderTree";
+import { fileTree, filesIn } from "./folderTree";
 import { useContextAdd } from "./useContextAdd";
 
 // Phase 54b, part 2: whole folders in a project's Context.
@@ -85,7 +85,7 @@ async function upload(folder: FolderScan, seed: FakeSeed = {}) {
 const stored = () => fakeState().knowledge.map((k) => k.file.name);
 
 describe("folders in the Context window", () => {
-  it("are gone into and out of; Esc goes one step back", async () => {
+  it("list their files in place, and fold again", async () => {
     renderApp("/project/p1", { backend: seeded });
     const dialog = await openContext();
     // A note's title is no path.
@@ -93,20 +93,28 @@ describe("folders in the Context window", () => {
     expect(within(dialog).getByRole("row", { name: /Garden/ })).toHaveTextContent(
       "Garden12.0 kB3 files · ~3k tokens",
     );
-    click(dialog, "Open Garden");
-    expect(names(dialog)).toEqual(["docs", "README.md"]);
-    click(dialog, "Open docs");
-    click(dialog, "Open beds");
-    expect(names(dialog)).toEqual(["north.md"]);
-    const path = within(dialog).getByRole("navigation", { name: "Folder" });
-    expect(path).toHaveTextContent("All/Garden/docs/beds");
-    click(path, "Garden");
-    expect(names(dialog)).toEqual(["docs", "README.md"]);
-    click(dialog, "Open docs");
-    fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" });
-    expect(names(dialog)).toEqual(["docs", "README.md"]);
-    click(dialog, "Back");
+    const garden = within(dialog).getByRole("button", { name: "Garden" });
+    expect(garden).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(garden);
+    expect(garden).toHaveAttribute("aria-expanded", "true");
+    expect(names(dialog)).toEqual(["Garden", "docs", "README.md", "loose.md", "Meeting 24/12"]);
+    click(dialog, "docs");
+    click(dialog, "beds");
+    expect(names(dialog)).toEqual([
+      "Garden",
+      "docs",
+      "beds",
+      "north.md",
+      "plan.md",
+      "README.md",
+      "loose.md",
+      "Meeting 24/12",
+    ]);
+    // Folded and opened again, the folders in it are as they were.
+    click(dialog, "Garden");
     expect(names(dialog)).toHaveLength(3);
+    click(dialog, "Garden");
+    expect(names(dialog)).toHaveLength(8);
     fireEvent.keyDown(document.activeElement ?? dialog, { key: "Escape" });
     await waitFor(() => expect(dialog).not.toBeInTheDocument());
   });
@@ -130,10 +138,9 @@ describe("folders in the Context window", () => {
     // Unticked inside: the folder is taken in part.
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Select Garden" }));
     click(dialog, "Done");
-    click(dialog, "Open Garden");
+    click(dialog, "Garden");
     click(dialog, "Select");
     fireEvent.click(within(dialog).getByRole("checkbox", { name: "Select docs" }));
-    click(dialog, "Back");
     const garden = within(dialog).getByRole("checkbox", { name: "Select Garden" });
     expect((garden as HTMLInputElement).indeterminate).toBe(true);
     expect(garden).not.toBeChecked();
@@ -150,14 +157,23 @@ describe("folders in the Context window", () => {
     await waitFor(() => expect(names(dialog)).toEqual(["loose.md", "Meeting 24/12"]));
   });
 
-  it("closes a folder whose last file went", async () => {
+  it("are gone with their last file", async () => {
     renderApp("/project/p1", { backend: seeded });
     const dialog = await openContext();
-    click(dialog, "Open Garden");
-    click(dialog, "Open docs");
-    click(dialog, "Open beds");
+    click(dialog, "Garden");
+    click(dialog, "docs");
+    click(dialog, "beds");
     click(dialog, "Remove north.md");
-    await waitFor(() => expect(names(dialog)).toEqual(["plan.md"]));
+    await waitFor(() =>
+      expect(names(dialog)).toEqual([
+        "Garden",
+        "docs",
+        "plan.md",
+        "README.md",
+        "loose.md",
+        "Meeting 24/12",
+      ]),
+    );
   });
 });
 
@@ -275,9 +291,6 @@ describe("the file tree", () => {
     expect(top.folders.map((f) => f.path)).toEqual(["b", "B2"]);
     expect(top.files.map((f) => f.name)).toEqual(["a.md"]);
     expect(filesIn(top)).toEqual(["b/c/y.md", "b/x.md", "B2/z.md", "a.md"]);
-    expect(folderAt(top, "b/c").files[0]?.name).toBe("y.md");
-    expect(folderAt(top, "b/gone/deeper").path).toBe("b");
-    expect(parentPath("b/c")).toBe("b");
-    expect(parentPath("b")).toBe("");
+    expect(top.folders[0]?.folders[0]?.path).toBe("b/c");
   });
 });
