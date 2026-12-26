@@ -156,6 +156,13 @@ describe("the summary line", () => {
     expect(failedText(s, en)).toBeNull();
   });
 
+  it("tells opening a project's file from searching them", () => {
+    const s = summarizeSteps(
+      steps([call("1", "project_search"), call("2", "project_read"), call("3", "project_read")]),
+    );
+    expect(summaryText(s, en)).toBe("Searched project knowledge, opened 2 project files");
+  });
+
   it("counts failures and connectors by name, singular and plural", () => {
     const s = summarizeSteps(
       steps([

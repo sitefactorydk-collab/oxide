@@ -109,6 +109,9 @@ export function useChatEvents(): void {
           if (e.message) addMessageToCache(qc, e.message);
           void qc.invalidateQueries({ queryKey: chatKeys.messages(payload.conversationId) });
           void qc.invalidateQueries({ queryKey: [...chatKeys.all, "search"] });
+          // A call is logged just after its result is sent: the last ones may be missing.
+          void qc.invalidateQueries({ queryKey: toolKeys.usage(cid) });
+          void qc.invalidateQueries({ queryKey: toolKeys.checks(cid) });
         }
       }),
     );

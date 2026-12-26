@@ -171,6 +171,8 @@ export const en = {
   "toolsum.webFetch.many": "read {n} web pages",
   "toolsum.project.one": "searched project knowledge",
   "toolsum.project.many": "searched project knowledge {n} times",
+  "toolsum.projectFile.one": "opened a project file",
+  "toolsum.projectFile.many": "opened {n} project files",
   "toolsum.tasks.one": "updated the task list",
   "toolsum.tasks.many": "updated the task list {n} times",
   "toolsum.loadSkill.one": "loaded a skill",

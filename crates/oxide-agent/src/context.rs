@@ -670,8 +670,11 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
         s.push_str(
             " Its files are listed in <project_files>, not given in full. When a question or a \
              task may be covered by one of them, open the ones you need with project_read before \
-             you answer or start, instead of answering from general knowledge or from the list; \
-             project_search finds words across all of them. Say which file an answer came from.",
+             you answer or start, also when you think you know the answer: general knowledge, \
+             your tools' descriptions and the list don't replace what the files say. The parts \
+             of a question may be in different files. project_search finds words across all of \
+             them. Only for a question about which files there are, the list is enough: don't \
+             open them for that. Say which file an answer came from.",
         );
     }
     if ctx.context_notes {

@@ -140,6 +140,7 @@ type SumKind =
   | "webSearch"
   | "webFetch"
   | "project"
+  | "projectFile"
   | "tasks"
   | "loadSkill"
   | "saveSkill"
@@ -182,7 +183,7 @@ function sumKind(call: ToolCallView): SumKind {
     case "fetch":
       return "webFetch";
     case "project":
-      return "project";
+      return call.tool === "project_read" ? "projectFile" : "project";
     case "tasks":
       return "tasks";
     case "skill":

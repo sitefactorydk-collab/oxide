@@ -158,6 +158,8 @@ export const da: Catalog = {
   "toolsum.webFetch.many": "læste {n} websider",
   "toolsum.project.one": "søgte i projektets viden",
   "toolsum.project.many": "søgte i projektets viden {n} gange",
+  "toolsum.projectFile.one": "åbnede en projektfil",
+  "toolsum.projectFile.many": "åbnede {n} projektfiler",
   "toolsum.tasks.one": "opdaterede opgavelisten",
   "toolsum.tasks.many": "opdaterede opgavelisten {n} gange",
   "toolsum.loadSkill.one": "indlæste en færdighed",

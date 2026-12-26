@@ -1,6 +1,6 @@
 # Phase 54: the project page, closer to Claude desktop
 
-**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is built and waits for the Windows run and the comparison with Qwen (section 5, part 1). Part 2 (whole folders) and part 3 (GitHub) haven't started.
+**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes wait for the Windows run, then questions 5 and 8 again, then the default budget. Part 2 (whole folders) and part 3 (GitHub) haven't started.
 
 Written 2026-12-26 for a new chat. The user, Mikkel, asked for it with three pictures of Claude desktop's project page, and made the three choices in section 2 the same day. **54a can start without asking for approval again.** After 54a he looks at it in Oxide; 54b starts when he is happy with it.
 

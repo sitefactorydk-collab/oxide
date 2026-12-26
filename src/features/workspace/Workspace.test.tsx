@@ -181,6 +181,20 @@ describe("progress", () => {
     expect(used).toHaveTextContent("Commandsgit status");
   });
 
+  it("lists a call that was logged after its result, once the reply is done", async () => {
+    renderApp("/chat/c2", { ui: { rightPanelOpen: true } });
+    await screen.findByText(/warm neutral palette/);
+    const base = { conversationId: "c2", messageId: "m6", isError: false, createdAt: 1 };
+    const entry = { ...base, kind: "projectSearch" as const, server: null, tool: "project_read" };
+    act(() => logToolUse([{ ...entry, id: "u1", toolUseId: "t1", label: "a.md" }]));
+    emitStream("c2", { type: "toolResult", id: "x", content: [], isError: false, durationMs: 0 });
+    const used = await screen.findByRole("list", { name: "Used in this session" });
+    await waitFor(() => expect(used).toHaveTextContent("a.md"));
+    act(() => logToolUse([{ ...entry, id: "u2", toolUseId: "t2", label: "b.md" }]));
+    emitStream("c2", { type: "done", message: null });
+    await waitFor(() => expect(used).toHaveTextContent("b.md"));
+  });
+
   it("shows how long the calls in Used in this session took", async () => {
     renderApp("/chat/c2", { ui: { rightPanelOpen: true } });
     await screen.findByText(/warm neutral palette/);
