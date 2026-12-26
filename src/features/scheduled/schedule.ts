@@ -166,6 +166,19 @@ export function formatWhen(ts: number, now: Date = new Date()): string {
   return `${date}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 }
 
+/**
+ * The next run in few words, for narrow places: "Today, 09:00", "Tomorrow, 09:00",
+ * "14 Nov, 09:00" (in the computer's language).
+ */
+export function formatSoon(ts: number, now: Date = new Date()): string {
+  const d = new Date(ts);
+  const time = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  const tomorrow = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+  if (localDate(d) === localDate(now)) return `Today, ${time}`;
+  if (localDate(d) === localDate(tomorrow)) return `Tomorrow, ${time}`;
+  return `${d.toLocaleDateString(undefined, { day: "numeric", month: "short" })}, ${time}`;
+}
+
 /** What comes next for a task: "Next: Fri 14 Nov, 09:00", "Paused", "Ran once". */
 export function describeNext(task: ScheduledTask): string {
   if (task.enabled) {

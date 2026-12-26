@@ -10,6 +10,7 @@ export function SideRow({
   icon: Icon,
   name,
   note,
+  hint = note,
   error,
   onOpen,
   action,
@@ -18,6 +19,8 @@ export function SideRow({
   name: string;
   /** What is set, in a few words (empty while loading and when nothing is). */
   note?: string;
+  /** The note in full, on hover, when the note itself is shortened. */
+  hint?: string;
   /** Loading failed: said in place of the note. */
   error?: string | null;
   onOpen: () => void;
@@ -33,13 +36,13 @@ export function SideRow({
         type="button"
         aria-haspopup="dialog"
         onClick={onOpen}
-        className="absolute -inset-x-3 inset-y-0 flex items-center gap-3 rounded-xl pl-3 pr-16 text-left group-hover:bg-hover"
+        className="absolute -inset-x-3 inset-y-0 flex items-center gap-3 rounded-xl pl-3 pr-14 text-left group-hover:bg-hover"
       >
         <Icon aria-hidden className="size-[18px] shrink-0 text-fg-muted" />
         <span className="shrink-0 text-md text-fg">{name}</span>
         {text && (
           <span
-            title={text}
+            title={error ?? hint}
             className={cn("min-w-0 truncate text-sm", error ? "text-danger" : "text-fg-muted")}
           >
             {text}

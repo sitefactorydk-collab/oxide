@@ -1,6 +1,6 @@
 import { X } from "lucide-react";
 import { Dialog } from "radix-ui";
-import { useState, type ReactNode } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import type { Project } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { errorMessage } from "@/lib/api";
@@ -45,6 +45,8 @@ export function Modal({
   onEscapeKeyDown?: (e: KeyboardEvent) => void;
   children: ReactNode;
 }) {
+  // Radix gives the focus back to a `Dialog.Trigger` only, and these dialogs have none.
+  const cameFrom = useRef<Element | null>(null);
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
@@ -55,13 +57,21 @@ export function Modal({
           {...(description ? {} : { "aria-describedby": undefined })}
           // Radix focuses the first button (the ✕) when nothing inside takes focus, which
           // pops its tooltip open. Keep a field or button that asked for focus, else focus
-          // the dialog itself.
+          // the dialog itself. Fields use `data-autofocus`, not `autoFocus`: that one runs before
+          // we note where the focus was (so it can't go back there), and a menu that is
+          // still closing takes the focus from it.
           onOpenAutoFocus={(e) => {
             e.preventDefault();
+            cameFrom.current = document.activeElement;
             const dialog = e.currentTarget as HTMLElement;
             const wanted = dialog.querySelector<HTMLElement>("[data-autofocus]");
             if (wanted) wanted.focus();
             else if (!dialog.contains(document.activeElement)) dialog.focus();
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            const back = cameFrom.current;
+            if (back instanceof HTMLElement && back.isConnected) back.focus();
           }}
           className={cn(
             "ox-pop fixed left-1/2 top-1/2 z-50 flex -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-app p-6 shadow-lg outline-none",
@@ -180,7 +190,7 @@ function EditProjectForm({ project, onDone }: { project: Project; onDone: () => 
       <label className="flex flex-col gap-1.5 text-sm font-medium text-fg-muted">
         Name
         <input
-          autoFocus
+          data-autofocus=""
           value={name}
           onChange={(e) => setName(e.target.value)}
           className={`${field} h-10`}
@@ -244,7 +254,7 @@ function InstructionsForm({ project, onDone }: { project: Project; onDone: () =>
       }}
     >
       <textarea
-        autoFocus
+        data-autofocus=""
         aria-label="Project instructions"
         value={text}
         onChange={(e) => setText(e.target.value)}
@@ -299,7 +309,7 @@ function AddTextForm({ projectId, onDone }: { projectId: string; onDone: () => v
       <label className="flex flex-col gap-1.5 text-sm font-medium text-fg-muted">
         Title
         <input
-          autoFocus
+          data-autofocus=""
           value={name}
           onChange={(e) => setName(e.target.value)}
           placeholder="e.g. Meeting notes"

@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   defaultScheduleForm,
   describeSchedule,
+  formatSoon,
   fromSchedule,
   toSchedule,
   type ScheduleForm,
@@ -60,5 +61,15 @@ describe("schedule forms", () => {
     expect(describeSchedule({ kind: "once", at: new Date(2026, 10, 14, 9, 0).getTime() })).toMatch(
       /^Once, .*14.*09:00$/,
     );
+  });
+});
+
+describe("formatSoon", () => {
+  it("names today and tomorrow, else the date without the weekday", () => {
+    expect(formatSoon(new Date(2026, 10, 13, 18, 5).getTime(), NOW)).toBe("Today, 18:05");
+    expect(formatSoon(new Date(2026, 10, 14, 9, 0).getTime(), NOW)).toBe("Tomorrow, 09:00");
+    const later = new Date(2027, 0, 4, 9, 0);
+    const date = later.toLocaleDateString(undefined, { day: "numeric", month: "short" });
+    expect(formatSoon(later.getTime(), NOW)).toBe(`${date}, 09:00`);
   });
 });

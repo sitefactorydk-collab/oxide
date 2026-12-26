@@ -47,7 +47,7 @@ describe("A project's Permissions", () => {
       backend: { setup: (st) => st.projectGrants.set("p1", new Map([["sppb/*", "allowed"]])) },
     });
     const row = await screen.findByRole("region", { name: "Permissions" });
-    expect(await within(row).findByText("1 allowed")).toBeInTheDocument();
+    expect(await within(row).findByText("1 tool allowed")).toBeInTheDocument();
     fireEvent.click(within(row).getByRole("button", { name: "Edit permissions" }));
     const shell = await screen.findByRole("combobox", { name: "Shell commands in this project" });
     expect(shell).toHaveValue("");
@@ -65,8 +65,8 @@ describe("A project's Permissions", () => {
     fireEvent.click(within(list).getByRole("button", { name: "Remove All sppb tools" }));
     await waitFor(() => expect(fakeState().projectGrants.get("p1")?.size).toBe(0));
     // The row on the page says what is set now.
-    await waitFor(() => expect(row).toHaveTextContent("Shell commands: Full"));
-    expect(row).not.toHaveTextContent("allowed");
+    await waitFor(() => expect(row).toHaveTextContent("Shell: Full"));
+    expect(row).not.toHaveTextContent("tool");
   });
 });
 

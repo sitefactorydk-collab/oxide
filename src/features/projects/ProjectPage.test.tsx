@@ -92,6 +92,25 @@ describe("the rows of a project's page", () => {
     await waitFor(() => expect(context).toHaveTextContent(/2 filesAdd/));
   });
 
+  it("shorten the permissions, and say them in full on hover", async () => {
+    renderApp("/project/p1", {
+      backend: { setup: (s) => s.projectCapabilities.set("p1", new Map([["web", "off"]])) },
+    });
+    const permissions = await row("Permissions");
+    const one = await within(permissions).findByText("Web: Off");
+    expect(one).toHaveAttribute("title", "Web search & fetch: Off");
+
+    fireEvent.click(within(permissions).getByRole("button", { name: "Edit permissions" }));
+    fireEvent.change(await screen.findByRole("combobox", { name: "Python in this project" }), {
+      target: { value: "full" },
+    });
+    await waitFor(() => expect(permissions).toHaveTextContent("2 changed"));
+    expect(within(permissions).getByText("2 changed", { exact: false })).toHaveAttribute(
+      "title",
+      "Web search & fetch: Off · Python: Full",
+    );
+  });
+
   it("say when something can't be loaded", async () => {
     const broken = vi.spyOn(fakeCommands, "projectKnowledge").mockResolvedValue({
       status: "error",
@@ -198,6 +217,27 @@ describe("the Context window", () => {
   });
 });
 
+describe("windows opened from a menu", () => {
+  it("put the cursor in their first field, and give the focus back", async () => {
+    renderApp("/project/p1");
+    const add = within(await row("Context")).getByRole("button", { name: "Add context" });
+    fireEvent.keyDown(add, { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Add text content" }));
+    const title = await screen.findByRole("textbox", { name: "Title" });
+    await waitFor(() => expect(title).toHaveFocus());
+    fireEvent.keyDown(title, { key: "Escape" });
+    await waitFor(() => expect(title).not.toBeInTheDocument());
+    await waitFor(() => expect(add).toHaveFocus());
+
+    fireEvent.keyDown(screen.getByRole("button", { name: "Project options" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "Edit details" }));
+    const name = await screen.findByRole("textbox", { name: "Name" });
+    // The menu is gone by now, and the cursor is still there.
+    await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+    await waitFor(() => expect(name).toHaveFocus());
+  });
+});
+
 describe("the project's scheduled tasks", () => {
   it("start in the project, show in the row and can be paused in the window", async () => {
     const { location } = renderApp("/project/p1");
@@ -222,7 +262,7 @@ describe("the project's scheduled tasks", () => {
     fireEvent.click(within(scheduled).getByRole("button", { name: /^Scheduled/ }));
     await create("Morning brief");
     expect(fakeScheduleState().saved[0]?.projectId).toBe("p1");
-    await waitFor(() => expect(scheduled).toHaveTextContent(/Next: /));
+    await waitFor(() => expect(scheduled).toHaveTextContent(/\d\d:\d\d/));
 
     fireEvent.click(within(scheduled).getByRole("button", { name: "Add scheduled task" }));
     await create("Evening brief");

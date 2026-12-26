@@ -3,11 +3,12 @@ import { useState } from "react";
 import type { Project } from "@/bindings";
 import {
   CAPABILITY_LABELS,
+  CAPABILITY_SHORT,
   LEVEL_LABELS,
   useCapabilityRows,
 } from "@/features/permissions/capabilities";
 import { useScheduledTasks } from "@/features/scheduled/queries";
-import { describeNext } from "@/features/scheduled/schedule";
+import { describeNext, formatSoon } from "@/features/scheduled/schedule";
 import { TaskDialog } from "@/features/scheduled/TaskDialog";
 import { useLevelGrants } from "@/features/tools/queries";
 import { errorMessage } from "@/lib/api";
@@ -97,14 +98,20 @@ function ScheduledRow({ project }: { project: Project }) {
   const [creating, setCreating] = useState(false);
   const tasks = data.filter((t) => t.projectId === project.id);
   const [only] = tasks;
+  const next = only && describeNext(only);
   const note =
-    tasks.length > 1 ? count(tasks.length, "task") : only ? describeNext(only) : undefined;
+    tasks.length > 1
+      ? count(tasks.length, "task")
+      : only?.enabled && only.nextRunAt
+        ? formatSoon(only.nextRunAt)
+        : next;
   return (
     <>
       <SideRow
         icon={Clock}
         name="Scheduled"
         note={note}
+        hint={tasks.length > 1 ? note : next}
         error={error && errorMessage(error)}
         // Nothing to list yet: straight to a new task.
         onOpen={() => (tasks.length === 0 && !isPending && !error ? setCreating : setOpen)(true)}
@@ -137,25 +144,28 @@ function PermissionsRow({ projectId }: { projectId: string }) {
   const grants = useLevelGrants("project", projectId);
   const [open, setOpen] = useState(false);
   const error = rows.error ?? grants.error;
-  const set = (rows.data ?? []).flatMap((r) =>
-    r.projectLevel === null
-      ? []
-      : [`${CAPABILITY_LABELS[r.capability]}: ${LEVEL_LABELS[r.projectLevel]}`],
-  );
+  const set = (rows.data ?? []).filter((r) => r.projectLevel !== null);
+  const say = (names: typeof CAPABILITY_LABELS) =>
+    set.map((r) => `${names[r.capability]}: ${LEVEL_LABELS[r.projectLevel ?? r.level]}`);
   const allowed = (grants.data ?? []).filter((g) => g.state === "allowed").length;
   const asks = (grants.data ?? []).length - allowed;
-  const parts = [
-    // More than two don't fit beside the name.
-    ...(set.length > 2 ? [`${set.length} changed`] : set),
-    ...(allowed > 0 ? [`${allowed} allowed`] : []),
-    ...(asks > 0 ? [`${asks} asking`] : []),
+  const tools = [
+    allowed > 0 && `${count(allowed, "tool")} allowed`,
+    asks > 0 && count(asks, "tool asks", "tools ask"),
+  ].filter(Boolean);
+  // Little fits beside the name: one level by name, and with it only how many tools.
+  const note = [
+    ...(set.length > 1 ? [`${set.length} changed`] : say(CAPABILITY_SHORT)),
+    ...(set.length > 0 && tools.length > 0 ? [count(allowed + asks, "tool")] : tools),
   ];
+  const known = rows.data && grants.data;
   return (
     <>
       <SideRow
         icon={ShieldCheck}
         name="Permissions"
-        note={rows.data && grants.data ? parts.join(" · ") || "Default" : undefined}
+        note={known && (note.join(" · ") || "Default")}
+        hint={known && ([...say(CAPABILITY_LABELS), ...tools].join(" · ") || "Default")}
         error={error && errorMessage(error)}
         onOpen={() => setOpen(true)}
         action={

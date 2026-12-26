@@ -35,6 +35,17 @@ export const CAPABILITY_LABELS: Record<Capability, string> = {
   python: "Python",
 };
 
+/** The same in one word, where there is little room. */
+export const CAPABILITY_SHORT: Record<Capability, string> = {
+  web: "Web",
+  browser: "Browser",
+  chrome: "Chrome",
+  computer: "Computer",
+  sandbox: "Sandbox",
+  shell: "Shell",
+  python: "Python",
+};
+
 /** One line on what each capability lets the AI do. */
 export const CAPABILITY_HINTS: Record<Capability, string> = {
   web: "Search the web and read pages.",
