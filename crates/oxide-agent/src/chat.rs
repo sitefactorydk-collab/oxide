@@ -2918,7 +2918,8 @@ impl ChatService {
             points = Some(self.reference_text(model_id, kind, &info, prompt).await?);
         }
         let last = parts.last().map_or("", String::as_str);
-        let prompt = reference::draft_prompt(&project.name, &files, points.as_deref(), last);
+        let date = self.local_date(thread.last().map_or_else(now_ms, |m| m.created_at));
+        let prompt = reference::draft_prompt(&project.name, &files, points.as_deref(), last, &date);
         let answer = self.reference_text(model_id, kind, &info, prompt).await?;
         let answer = reference::parse_answer(&answer).ok_or_else(|| {
             AgentError::Invalid("the model's answer couldn't be used. Try again.".into())
@@ -2927,8 +2928,19 @@ impl ChatService {
             Answer::Nothing(reason) => return Ok(ReferenceResult::Nothing { reason }),
             Answer::New { name, text } | Answer::Update { name, text } => (name, text),
         };
-        // A new note with the name of one that is there is about the same subject too.
-        let draft = match reference::find_note(&files, &name) {
+        // A new note may still be about the subject of one that is there. Models overlook that
+        // when they write, so they are asked once more, about nothing else.
+        let mut note = reference::meant_note(&files, &name);
+        if note.is_none()
+            && files
+                .iter()
+                .any(|f| oxide_core::reference::is_reference(&f.name))
+        {
+            let prompt = reference::same_subject_prompt(&files, &name, &text);
+            let answer = self.reference_text(model_id, kind, &info, prompt).await?;
+            note = reference::same_subject(&files, &answer);
+        }
+        let draft = match note {
             Some(f) => {
                 let old = self.store.knowledge_file(&f.id).await?;
                 let (old, _) = reference::split_sources(&old.text);
@@ -3004,6 +3016,13 @@ impl ChatService {
         self.save_reference_draft(conversation_id, &draft).await
     }
 
+    /// The user's date at a time, as 2026-12-27.
+    fn local_date(&self, ms: i64) -> String {
+        let offset = lock(&self.clock).utc_offset_minutes.unwrap_or(0);
+        let (y, m, d) = crate::context::civil_date(ms + i64::from(offset) * 60_000);
+        format!("{y:04}-{m:02}-{d:02}")
+    }
+
     async fn save_reference_draft(
         &self,
         conversation_id: &str,
@@ -3013,9 +3032,7 @@ impl ChatService {
         let project_id = conversation
             .project_id
             .ok_or_else(|| AgentError::Invalid("this chat isn't in a project".into()))?;
-        let offset = lock(&self.clock).utc_offset_minutes.unwrap_or(0);
-        let (y, m, d) = crate::context::civil_date(now_ms() + i64::from(offset) * 60_000);
-        let date = format!("{y:04}-{m:02}-{d:02}");
+        let date = self.local_date(now_ms());
         Ok(
             crate::reference::save(&self.store, &project_id, draft, &conversation.title, &date)
                 .await?,
@@ -11547,6 +11564,48 @@ class Agent:
             .save_reference(&f.chat.id, "guide.md", "# x", true)
             .await;
         assert!(other.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_draft_called_new_still_updates_the_note_it_belongs_in() {
+        let f = project_chat(
+            vec![
+                answer("FILE: Port update\n# Port update\n\n8080 is free."),
+                answer("From chats/Ports.md"),
+                answer("# Taken ports\n\n8080 is free."),
+                answer("FILE: Backups\n# Backups\n\nAt night."),
+                answer("NONE"),
+            ],
+            "Port 8080 is free now",
+        )
+        .await;
+        in_project(
+            &f,
+            vec![knowledge(
+                "From chats/Ports.md",
+                "# Taken ports\n\n8080 is taken.",
+            )],
+        )
+        .await;
+        let mut drafts = Vec::new();
+        for _ in 0..2 {
+            match f.service.draft_reference(&f.chat.id, None).await {
+                Ok(ReferenceResult::Draft { draft }) => drafts.push(draft),
+                other => panic!("a draft: {other:?}"),
+            }
+        }
+        assert_eq!(drafts[0].name, "From chats/Ports.md");
+        assert!(drafts[0].update);
+        assert_eq!(drafts[1].name, "From chats/Backups.md");
+        assert!(!drafts[1].update);
+        // The title of a note finds it for a change, and a wrong name lists the right ones.
+        let change = |n: &'static str| f.service.save_reference(&f.chat.id, n, "# T\n\nx", true);
+        let wrong = change("Something else").await;
+        assert!(wrong.is_err_and(|e| e.to_string().contains("From chats/Ports.md")));
+        assert_eq!(
+            change("Taken ports").await.expect("saves").name,
+            "From chats/Ports.md"
+        );
     }
 
     #[tokio::test]

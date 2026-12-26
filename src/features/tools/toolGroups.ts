@@ -142,6 +142,7 @@ type SumKind =
   | "project"
   | "projectFile"
   | "projectSave"
+  | "projectSaveFailed"
   | "tasks"
   | "loadSkill"
   | "saveSkill"
@@ -187,7 +188,9 @@ function sumKind(call: ToolCallView): SumKind {
       return call.tool === "project_read"
         ? "projectFile"
         : call.tool === "project_save"
-          ? "projectSave"
+          ? call.status === "error"
+            ? "projectSaveFailed"
+            : "projectSave"
           : "project";
     case "tasks":
       return "tasks";

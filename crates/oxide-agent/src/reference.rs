@@ -22,7 +22,8 @@ numbers, paths and settings that were found out; commands and steps that worked;
 works; rules and wishes the user gave for the project; what was tried and failed, and why.\n\
 What doesn't: how the conversation went, who said what, plans that are already carried out, \
 passing questions, general knowledge any assistant has, anything the project's files already \
-say, and passwords, keys or other secrets.";
+say, advice and guesses of the assistant that nobody tried or agreed to, dates the conversation \
+doesn't give, and passwords, keys or other secrets.";
 
 /// Most characters of the list of files in a prompt.
 const MAX_LIST_CHARS: usize = 8_000;
@@ -81,6 +82,7 @@ pub fn draft_prompt(
     files: &[KnowledgeFile],
     so_far: Option<&str>,
     transcript: &str,
+    date: &str,
 ) -> String {
     let mut p = format!(
         "The conversation below belongs to the project “{project}”. Write a note with what later \
@@ -91,11 +93,15 @@ pub fn draft_prompt(
          - It is read without the conversation: say what things are, with exact names, numbers, \
          paths and commands.\n\
          - Short and to the point, at most about 600 words. Headings and lists where they help.\n\
-         - In the language the user writes in.\n\n\
+         - In the language the user writes in.\n\
+         - No line about when or from which conversation it is: that is added by itself. The last \
+         message is from {date}; give a date only where it matters for the subject.\n\n\
          These files are in the project already:\n{}\n\n\
          The first line of your answer is one of these three, and nothing else is on it:\n\
-         FILE: <a short name for a new note, after its subject>\n\
-         UPDATE: <the name of one of the notes above that is about the same subject>\n\
+         UPDATE: <the name of the note in <notes> that is about the same subject. Also when the \
+         conversation changes or replaces what it says>\n\
+         FILE: <a name for a new note, when none of the notes is about the subject: two to five \
+         plain words such as “Backups of the server”, never “update” or “new”>\n\
          NOTHING: <why, in one sentence>\n\
          Many conversations hold nothing worth keeping: then answer NOTHING instead of making \
          something up. After FILE or UPDATE comes the note in Markdown: a # title, one sentence \
@@ -110,6 +116,34 @@ pub fn draft_prompt(
     }
     p.push_str(&format!("<conversation>\n{transcript}</conversation>"));
     p
+}
+
+/// Asks which of the project's notes a draft belongs in, after the model called it a new one.
+pub fn same_subject_prompt(files: &[KnowledgeFile], name: &str, text: &str) -> String {
+    let notes: String = files
+        .iter()
+        .filter(|f| is_reference(&f.name))
+        .take(100)
+        .map(|f| format!("- {}: {}\n", f.name, f.about))
+        .collect();
+    format!(
+        "A project has these notes:\n<notes>\n{notes}</notes>\n\nThis is a draft called “{name}”:\n\
+         <draft>\n{text}\n</draft>\n\n\
+         Is one of the notes about the same thing, so that the draft belongs in it: it adds to the \
+         note, corrects it or replaces what it says? Notes that only share a wide field (both \
+         about the garden, both about the same program) are not the same thing.\n\n\
+         Answer with that note's name exactly as it is listed, or with NONE. Nothing else."
+    )
+}
+
+/// The note named in an answer to [`same_subject_prompt`].
+pub fn same_subject<'a>(files: &'a [KnowledgeFile], answer: &str) -> Option<&'a KnowledgeFile> {
+    let line = answer.lines().rev().find(|l| !l.trim().is_empty())?;
+    let line = line
+        .trim()
+        .trim_start_matches("- ")
+        .trim_matches(['`', '*', '"', '“', '”', ' ']);
+    find_note(files, line)
 }
 
 /// Asks to work new material into a note that is there.
@@ -249,6 +283,31 @@ pub fn find_note<'a>(files: &'a [KnowledgeFile], name: &str) -> Option<&'a Knowl
         .find(|f| f.name.to_lowercase() == wanted)
 }
 
+/// The note a model means: by its file name, or by the title in it, which models use as often.
+pub fn meant_note<'a>(files: &'a [KnowledgeFile], name: &str) -> Option<&'a KnowledgeFile> {
+    if let Some(f) = find_note(files, name) {
+        return Some(f);
+    }
+    let base = name.trim().rsplit('/').next().unwrap_or(name);
+    let title = base
+        .strip_suffix(".md")
+        .unwrap_or(base)
+        .trim()
+        .to_lowercase();
+    if title.is_empty() {
+        return None;
+    }
+    let mut hits = files.iter().filter(|f| {
+        is_reference(&f.name)
+            && f.about
+                .to_lowercase()
+                .strip_prefix(&title)
+                .is_some_and(|rest| !rest.starts_with(char::is_alphanumeric))
+    });
+    let first = hits.next()?;
+    hits.next().is_none().then_some(first)
+}
+
 /// Works out what saving `text` as `name` does, for the card or the dialog. The error is for
 /// whoever named it.
 pub async fn plan(
@@ -273,7 +332,12 @@ pub async fn plan(
         .knowledge_files(project_id)
         .await
         .map_err(|e| e.to_string())?;
-    match (find_note(&files, name), update) {
+    let found = if update {
+        meant_note(&files, name)
+    } else {
+        find_note(&files, name)
+    };
+    match (found, update) {
         (Some(f), true) => {
             let old = store
                 .knowledge_file(&f.id)
@@ -294,10 +358,26 @@ pub async fn plan(
              name.",
             f.name
         )),
-        (None, true) => Err(format!(
-            "There is no note called “{wanted}” to change. Only files in “{REFERENCE_FOLDER}” \
-             can be changed from a chat."
-        )),
+        (None, true) => {
+            let notes: Vec<&str> = files
+                .iter()
+                .filter(|f| is_reference(&f.name))
+                .take(50)
+                .map(|f| f.name.as_str())
+                .collect();
+            Err(if notes.is_empty() {
+                format!(
+                    "There is no note called “{wanted}” to change, and no others yet. Only files \
+                     in “{REFERENCE_FOLDER}” can be changed from a chat. Save a new note instead."
+                )
+            } else {
+                format!(
+                    "There is no note called “{wanted}” to change. The notes that can be changed \
+                     are: {}. Call it again with one of these names.",
+                    notes.join(", ")
+                )
+            })
+        }
         (None, false) => Ok(ReferenceDraft {
             name: wanted,
             text,
@@ -350,7 +430,7 @@ pub fn project_save_entry() -> ToolEntry {
             "type": "object",
             "properties": {
                 "name": { "type": "string",
-                          "description": "The note's name, after its subject (\"Deploying to the server\"), or the name of the note to change." },
+                          "description": "The note's name, after its subject (\"Deploying to the server\"), or for a change the file name of the note as the project's files list it, not its title." },
                 "text": { "type": "string", "description": "The whole note in Markdown." },
                 "update": { "type": "boolean",
                             "description": "Change the note with this name (default false: a new note)." }
@@ -377,10 +457,10 @@ pub async fn plan_call(
     };
     let name = get(&["name", "file", "title", "path"]);
     let text = get(&["text", "content", "markdown"]);
-    let update = input
-        .get("update")
-        .and_then(Value::as_bool)
-        .unwrap_or(false);
+    let update = match input.get("update") {
+        Some(Value::String(s)) => s.eq_ignore_ascii_case("true"),
+        v => v.and_then(Value::as_bool).unwrap_or(false),
+    };
     if name.trim().is_empty() || text.trim().is_empty() {
         return Err("project_save needs a \"name\" and the \"text\".".into());
     }
@@ -490,7 +570,13 @@ mod tests {
             f("From chats/Ports.md", "Which are taken"),
             f("docs/a.md", ""),
         ];
-        let p = draft_prompt("Launch", &files, Some("- a point"), "[User]\nhi\n");
+        let p = draft_prompt(
+            "Launch",
+            &files,
+            Some("- a point"),
+            "[User]\nhi\n",
+            "2026-12-27",
+        );
         assert!(
             p.contains("<notes>\n- From chats/Ports.md: Which are taken\n</notes>"),
             "{p}"
@@ -499,5 +585,23 @@ mod tests {
         assert!(p.contains("- a point") && p.ends_with("hi\n</conversation>"));
         assert!(find_note(&files, "ports").is_some());
         assert!(find_note(&files, "a").is_none());
+        assert!(p.contains("from 2026-12-27"));
+        // By its title too, for models that name a note after what is in it.
+        let named = |n: &str| meant_note(&files, n).map(|f| f.name.as_str());
+        assert_eq!(named("Which are taken"), Some("From chats/Ports.md"));
+        assert_eq!(named("which are"), Some("From chats/Ports.md"));
+        assert_eq!(named("Which ar"), None);
+        assert_eq!(named(""), None);
+        // Which note a draft belongs in.
+        let q = same_subject_prompt(&files, "New ports", "# New ports");
+        assert!(q.contains("- From chats/Ports.md: Which") && !q.contains("docs/a.md"));
+        let same = |a: &str| same_subject(&files, a).map(|f| f.name.as_str());
+        assert_eq!(same("From chats/Ports.md"), Some("From chats/Ports.md"));
+        assert_eq!(
+            same("- `From chats/Ports.md`\n"),
+            Some("From chats/Ports.md")
+        );
+        assert_eq!(same("NONE"), None);
+        assert_eq!(same(""), None);
     }
 }

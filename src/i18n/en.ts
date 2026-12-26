@@ -175,6 +175,9 @@ export const en = {
   "toolsum.projectFile.many": "opened {n} project files",
   "toolsum.projectSave.one": "saved a note to the project",
   "toolsum.projectSave.many": "saved {n} notes to the project",
+  // Nothing was saved, so the line mustn’t say so.
+  "toolsum.projectSaveFailed.one": "tried to save a note to the project",
+  "toolsum.projectSaveFailed.many": "tried to save a note to the project",
   "toolsum.tasks.one": "updated the task list",
   "toolsum.tasks.many": "updated the task list {n} times",
   "toolsum.loadSkill.one": "loaded a skill",

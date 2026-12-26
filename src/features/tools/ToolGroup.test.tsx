@@ -163,6 +163,22 @@ describe("the summary line", () => {
     expect(summaryText(s, en)).toBe("Searched project knowledge, opened 2 project files");
   });
 
+  it("doesn't call a note saved when it wasn't", () => {
+    const text = (...failed: boolean[]) =>
+      summaryText(
+        summarizeSteps(
+          steps(
+            failed.map((f, i) =>
+              call(String(i), "project_save", { status: f ? "error" : "done", isError: f }),
+            ),
+          ),
+        ),
+        en,
+      );
+    expect(text(true, true)).toBe("Tried to save a note to the project");
+    expect(text(false)).toBe("Saved a note to the project");
+  });
+
   it("counts failures and connectors by name, singular and plural", () => {
     const s = summarizeSteps(
       steps([
