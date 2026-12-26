@@ -7,6 +7,7 @@ import { artifactCallInfo, artifactRefOf } from "@/features/artifacts/partial";
 import { contextKeys } from "@/features/context/queries";
 import { useArtifactPanel } from "@/features/artifacts/store";
 import { memoryKeys } from "@/features/memory/queries";
+import { projectKeys } from "@/features/projects/queries";
 import { toolKeys } from "@/features/tools/queries";
 import { setTaskListData } from "@/features/workspace/queries";
 import { useSessionPanelStore } from "@/features/workspace/store";
@@ -81,6 +82,11 @@ export function useChatEvents(): void {
             .live[cid]?.blocks.find((b) => b.kind === "tool" && b.call.id === e.id);
           if (block?.kind === "tool" && block.call.name === "save_skill" && !e.isError) {
             void qc.invalidateQueries({ queryKey: extensionKeys.skills });
+          }
+          // A note saved from the chat shows in its project's Context.
+          if (block?.kind === "tool" && block.call.name === "project_save" && !e.isError) {
+            void qc.invalidateQueries({ queryKey: projectKeys.allKnowledge() });
+            void qc.invalidateQueries({ queryKey: projectKeys.files() });
           }
           const ref = artifactRefOf(e.content);
           if (ref) {

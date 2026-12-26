@@ -44,6 +44,7 @@ mod permissions;
 pub mod plugins;
 pub mod preview;
 pub mod recordings;
+pub mod reference;
 mod registry;
 pub mod reports;
 pub mod sampling;

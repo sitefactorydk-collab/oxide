@@ -173,6 +173,8 @@ export const en = {
   "toolsum.project.many": "searched project knowledge {n} times",
   "toolsum.projectFile.one": "opened a project file",
   "toolsum.projectFile.many": "opened {n} project files",
+  "toolsum.projectSave.one": "saved a note to the project",
+  "toolsum.projectSave.many": "saved {n} notes to the project",
   "toolsum.tasks.one": "updated the task list",
   "toolsum.tasks.many": "updated the task list {n} times",
   "toolsum.loadSkill.one": "loaded a skill",

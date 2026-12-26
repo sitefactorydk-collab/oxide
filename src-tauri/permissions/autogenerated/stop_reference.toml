@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-stop-reference"
+description = "Enables the stop_reference command without any pre-configured scope."
+commands.allow = ["stop_reference"]
+
+[[permission]]
+identifier = "deny-stop-reference"
+description = "Denies the stop_reference command without any pre-configured scope."
+commands.deny = ["stop_reference"]

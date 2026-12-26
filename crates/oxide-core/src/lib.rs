@@ -37,6 +37,7 @@ pub mod project;
 pub mod provider;
 pub mod python;
 pub mod redact;
+pub mod reference;
 pub mod registry;
 pub mod report;
 pub mod sandbox;
@@ -153,6 +154,7 @@ pub use python::{
     PYTHON_PACKAGES, PYTHON_VERSION, PythonPackage, PythonSettings, PythonState, PythonStatus,
     PythonStep, RUN_PYTHON,
 };
+pub use reference::{ReferenceDraft, ReferenceResult};
 pub use registry::{
     CatalogueItem, CatalogueNote, CataloguePage, RegistryAdd, RegistryConnector, RegistryField,
     RegistryFieldTarget, RegistryOption, RegistryOptionKind, RegistryPlan, RegistryRef,

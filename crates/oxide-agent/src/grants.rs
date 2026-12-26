@@ -115,6 +115,8 @@ pub(crate) const HARD_COMPUTER: &str =
     "Computer use keeps its own consent: once for the chat, then for each app it reaches.";
 pub(crate) const HARD_SKILL: &str = "A skill shapes later chats, so Oxide always asks before \
      saving one.";
+pub(crate) const HARD_REFERENCE: &str = "Later chats rely on a project's notes, so Oxide always \
+     asks before saving one.";
 pub(crate) const HARD_REPORT: &str = "A report is public under your name, so Oxide always asks \
      before filing one.";
 pub(crate) const HARD_LISTED: &str =
@@ -137,6 +139,7 @@ pub(crate) fn hard_stop(
             oxide_core::computer::COMPUTER_TOOL => Some(HARD_COMPUTER),
             oxide_core::extension::SAVE_SKILL => Some(HARD_SKILL),
             oxide_core::REPORT_ISSUE => Some(HARD_REPORT),
+            oxide_core::reference::PROJECT_SAVE => Some(HARD_REFERENCE),
             oxide_core::workspace::DELETE_FILE if allows_delete => Some(HARD_DELETE),
             _ => None,
         };

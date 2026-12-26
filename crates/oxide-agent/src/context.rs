@@ -209,6 +209,8 @@ pub struct PromptContext<'a> {
     /// The project's files are too large to include: `ChatRequest::system_context` has an index
     /// of them, and the model has `project_read` and `project_search`.
     pub project_files: bool,
+    /// `project_save` is on.
+    pub project_save: bool,
     /// What Oxide remembers about the user, as a bullet list (memory on).
     pub memory: Option<&'a str>,
     /// The skills the model may load, as `- name: description` lines (`load_skill` is on).
@@ -675,6 +677,13 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
              of a question may be in different files. project_search finds words across all of \
              them. Only for a question about which files there are, the list is enough: don't \
              open them for that. Say which file an answer came from.",
+        );
+    }
+    if ctx.project_save {
+        s.push_str(
+            " When the user asks to keep something from this chat for the project (\"save this to \
+             the project\", \"remember this for later chats here\"), use project_save. Don't save \
+             anything on your own.",
         );
     }
     if ctx.context_notes {

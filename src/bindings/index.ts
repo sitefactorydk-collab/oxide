@@ -266,6 +266,39 @@ async compactChat(conversationId: string, leafId: string) : Promise<Result<Compa
 }
 },
 /**
+ * Reads a project chat for material later chats need and drafts a note. Saves nothing.
+ */
+async draftReference(conversationId: string, leafId: string | null) : Promise<Result<ReferenceResult, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("draft_reference", { conversationId, leafId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Stops drafting a note from a chat.
+ */
+async stopReference(conversationId: string) : Promise<Result<null, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("stop_reference", { conversationId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Saves a drafted note in the project's files, as the user left it.
+ */
+async saveReference(conversationId: string, name: string, text: string, update: boolean) : Promise<Result<KnowledgeFile, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_reference", { conversationId, name, text, update }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * Full-text search over chat titles and message text.
  */
 async searchConversations(query: string, limit: number) : Promise<Result<SearchHit[], CommandError>> {
@@ -7287,6 +7320,34 @@ clock: string;
  */
 values: string[]; dataUrl: string }
 /**
+ * A note as it would be saved.
+ */
+export type ReferenceDraft = { 
+/**
+ * Its name in the project, folder included.
+ */
+name: string; 
+/**
+ * The Markdown, without the line that says where it came from.
+ */
+text: string; 
+/**
+ * It changes the note with this name.
+ */
+update: boolean; 
+/**
+ * For a change: a unified diff.
+ */
+diff: string | null }
+/**
+ * What reading a chat for reference material gave.
+ */
+export type ReferenceResult = { type: "draft"; draft: ReferenceDraft } | 
+/**
+ * The model found nothing later chats would need, and says why.
+ */
+{ type: "nothing"; reason: string }
+/**
  * The form's answer: add (or update) a connector from the registry.
  */
 export type RegistryAdd = { registryName: string; version: string; option: string; 
@@ -8338,6 +8399,10 @@ destructive: boolean;
  * always").
  */
 skill: SkillSavePreview | null; 
+/**
+ * For `project_save` (Phase 54b): the whole note and what it changes.
+ */
+reference?: ReferenceDraft | null; 
 /**
  * For `report_issue` (Phase 31): the whole issue as it will be sent, the account and
  * similar issues (the card never offers "Allow always").

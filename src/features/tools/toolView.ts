@@ -310,6 +310,9 @@ export function callDetail(call: Pick<ToolCallView, "tool" | "server" | "inputJs
   if (call.server === null && call.tool === "project_read") {
     return str("file") ?? str("path") ?? str("name") ?? "";
   }
+  if (call.server === null && call.tool === "project_save") {
+    return (str("name") ?? "").replace(/^.*[/\\]/, "").replace(/\.md$/i, "");
+  }
   if (call.server === null && (call.tool === "move_file" || call.tool === "copy_file")) {
     const from = str("from") ?? str("source") ?? "";
     const to = str("to") ?? str("destination") ?? "";
@@ -464,7 +467,10 @@ export function toolKind(call: Pick<ToolCallView, "tool" | "server">): ToolKind 
     return "search";
   }
   if (call.tool === "web_fetch" && call.server === null) return "fetch";
-  if ((call.tool === "project_search" || call.tool === "project_read") && call.server === null) {
+  if (
+    call.server === null &&
+    ["project_search", "project_read", "project_save"].includes(call.tool)
+  ) {
     return "project";
   }
   if (call.tool === "artifact" && call.server === null) return "artifact";
@@ -503,6 +509,10 @@ export function callHeadline(call: ToolCallView): { action: string; detail: stri
     case "project":
       if (call.tool === "project_read") {
         return { action: busy ? "Opening project file" : "Opened project file", detail };
+      }
+      if (call.tool === "project_save") {
+        const done = call.status === "error" ? "Save to the project" : "Saved to the project";
+        return { action: busy ? "Saving to the project" : done, detail };
       }
       return {
         action: busy ? "Searching project knowledge" : "Searched project knowledge",

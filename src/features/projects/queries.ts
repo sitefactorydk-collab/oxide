@@ -19,6 +19,7 @@ export const projectKeys = {
   list: () => [...projectKeys.all, "list"] as const,
   allKnowledge: () => [...projectKeys.all, "knowledge"] as const,
   knowledge: (id: string) => [...projectKeys.all, "knowledge", id] as const,
+  files: () => [...projectKeys.all, "file"] as const,
   file: (id: string) => [...projectKeys.all, "file", id] as const,
   folders: (id: string) => [...projectKeys.all, "folders", id] as const,
 };

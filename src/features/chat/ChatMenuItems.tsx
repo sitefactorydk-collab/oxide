@@ -1,6 +1,7 @@
 import {
   Archive,
   ArchiveRestore,
+  BookmarkPlus,
   Braces,
   Check,
   FileDown,
@@ -23,6 +24,7 @@ import {
   MenuSubTrigger,
 } from "@/components/ui/Menu";
 import { useProjects, useSetConversationProject } from "@/features/projects/queries";
+import { useReference } from "@/features/reference/store";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { useChatActions } from "./chatActions";
@@ -47,8 +49,8 @@ function copyChatLink(id: string) {
 
 /**
  * A chat's menu items, shared by the sidebar rows, the Recents page, the project page and the
- * title bar: Select (where offered), Pin, Rename, Change project, Remove from project, Copy
- * link, Export (where offered), Archive, Delete.
+ * title bar: Select (where offered), Pin, Rename, Change project, Remove from project, Save to
+ * project context, Copy link, Export (where offered), Archive, Delete.
  */
 export function ChatMenuItems({
   conversation,
@@ -66,6 +68,7 @@ export function ChatMenuItems({
 }) {
   const { pinned, togglePin, toggleArchive } = useChatActions(conversation);
   const move = useSetConversationProject();
+  const saveToProject = useReference((s) => s.open);
   return (
     <>
       {onSelect && (
@@ -97,6 +100,12 @@ export function ChatMenuItems({
         >
           <FolderMinus />
           Remove from project
+        </MenuItem>
+      )}
+      {conversation.projectId && (
+        <MenuItem onSelect={() => saveToProject(conversation)}>
+          <BookmarkPlus />
+          Save to project context
         </MenuItem>
       )}
       <MenuItem onSelect={() => copyChatLink(conversation.id)}>

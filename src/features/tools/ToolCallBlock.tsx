@@ -43,6 +43,7 @@ import {
 import { ArtifactCard } from "@/features/artifacts/ArtifactCard";
 import { ComputerApprovalCard } from "@/features/computer/ComputerApprovalCard";
 import { FiledReportLink, ReportApprovalCard } from "@/features/reports/ReportApprovalCard";
+import { ReferenceDetails } from "@/features/reference/ReferenceDialog";
 import { SkillSaveDetails } from "@/features/extensions/SkillSavePreview";
 import { useSkillFocus } from "@/features/extensions/store";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
@@ -375,7 +376,9 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
   const skill = request.server === null && request.tool === "save_skill" ? request.skill : null;
   const isSkill = request.server === null && request.tool === "save_skill";
   // Saving a skill, and what Auto asks for every time, offer no Allow always.
-  const once = isSkill || !!request.onceOnly;
+  // So does a note for the project (Phase 54b).
+  const note = request.server === null ? (request.reference ?? null) : null;
+  const once = isSkill || !!note || !!request.onceOnly;
   // Commands and Python are allowed per chat, one command at a time (or by their level), so
   // only plain tools get "for this project" (Phase 49).
   const projectOption =
@@ -404,6 +407,11 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
               {skill.isNew ? "Save a new skill " : "Change the skill "}
               <strong className="font-mono font-semibold">{skill.name}</strong>?
             </p>
+          ) : note ? (
+            <p className="text-fg">
+              {note.update ? "Update the project note " : "Save to the project as "}
+              <strong className="break-words font-semibold">{note.name}</strong>?
+            </p>
           ) : (
             <p className="text-fg">
               Allow Oxide to use <strong className="font-semibold">{name}</strong>
@@ -422,7 +430,7 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
               {request.autoReason}.
             </p>
           )}
-          {request.description && !isSkill && (
+          {request.description && !isSkill && !note && (
             <p className="mt-0.5 line-clamp-3 text-sm text-fg-subtle">{request.description}</p>
           )}
           {request.destructive && (
@@ -468,6 +476,8 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
       )}
       {skill ? (
         <SkillSaveDetails preview={skill} />
+      ) : note ? (
+        <ReferenceDetails draft={note} />
       ) : requestEdits ? (
         <EditDiff edits={requestEdits} />
       ) : request.server === null && request.tool === "sandbox_exec" ? (
@@ -506,7 +516,7 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
           onClick={() => send("deny")}
           className="h-8 rounded-lg px-3 text-sm text-fg-muted hover:bg-hover hover:text-fg disabled:opacity-50"
         >
-          Deny
+          {note ? "Don’t save" : "Deny"}
         </button>
         {!once && (
           <button
@@ -537,7 +547,7 @@ function ToolApprovalCard({ request }: { request: ToolApprovalRequest }) {
           onClick={() => send("allowOnce")}
           className="h-8 rounded-lg bg-fg px-3 text-sm font-medium text-app disabled:opacity-50"
         >
-          Allow once
+          {note ? (note.update ? "Update" : "Save") : "Allow once"}
         </button>
       </div>
       {answer.error && (

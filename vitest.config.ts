@@ -38,6 +38,8 @@ export default defineConfig({
   test: {
     environment: "jsdom",
     setupFiles: ["./src/test/setup.ts"],
+    // Tests that load the whole app can need more than the usual 5 s on the Windows machine.
+    testTimeout: 15_000,
     include: ["src/**/*.test.{ts,tsx}", "game-runtime/*.test.ts"],
   },
 });

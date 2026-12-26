@@ -33,6 +33,7 @@ import type {
   PythonChanged,
   SandboxChange,
   ProviderModels,
+  ReferenceResult,
   Result,
   SearchHit,
   StreamEvent,
@@ -169,6 +170,10 @@ export interface FakeState {
   tasks: Map<string, TaskList>;
   /** Stored summaries ("Compact now", or `compactHeldReply`). */
   compactions: Compaction[];
+  /** Chats read for a note (Phase 54b), those stopped, and what reading one gives. */
+  referenceAsked: string[];
+  referenceStopped: string[];
+  referenceAnswer: () => Promise<Result<ReferenceResult, CommandError>>;
   searchKeys: WebSearchKeys;
   clock: { offset: number; zone: string | null } | null;
   artifacts: Artifact[];
@@ -378,6 +383,9 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     projectFolders: new Map(),
     tasks: new Map(),
     compactions: [],
+    referenceAsked: [],
+    referenceStopped: [],
+    referenceAnswer: () => ok({ type: "nothing", reason: "Only a greeting." }),
     searchKeys: { brave: null, tavily: null },
     clock: null,
     artifacts: [],
@@ -1794,6 +1802,26 @@ export const fakeCommands: typeof RealCommands = {
     if (!old) return ok({ file: added.data, change: "added" as const });
     state.knowledge = state.knowledge.filter((k) => k !== old);
     return ok({ file: added.data, change: "updated" as const });
+  },
+  draftReference: (conversationId) => {
+    state.referenceAsked.push(conversationId);
+    return state.referenceAnswer();
+  },
+  stopReference: (conversationId) => {
+    state.referenceStopped.push(conversationId);
+    return ok(null);
+  },
+  saveReference: async (conversationId, name, text, update) => {
+    const projectId = state.conversations.find((c) => c.id === conversationId)?.projectId;
+    if (!projectId) return fail("invalid", "this chat isn't in a project");
+    const full = `From chats/${name.replace(/^From chats\//, "").replace(/\.md$/, "")}.md`;
+    const old = state.knowledge.find((k) => k.file.projectId === projectId && k.file.name === full);
+    if (!!old !== update) return fail("invalid", `There is a note called “${full}” already.`);
+    if (old) {
+      old.text = text;
+      return ok(old.file);
+    }
+    return addKnowledge(projectId, full, "text", text);
   },
   addProjectText: (projectId, name, text) => addKnowledge(projectId, name, "note", text),
   getKnowledgeFile: (id) => {

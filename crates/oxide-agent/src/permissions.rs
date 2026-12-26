@@ -98,7 +98,10 @@ pub(crate) fn auto_route(entry: &ToolEntry, input: &Value, ctx: &RouteContext<'_
         // A skill shapes later chats; a report is public under the user's name.
         // Asking to turn a capability on is the user's call (Phase 49).
         ToolKind::Builtin(
-            Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability,
+            Builtin::SaveSkill
+            | Builtin::ProjectSave
+            | Builtin::ReportIssue
+            | Builtin::RequestCapability,
         ) => return Route::Ask(None),
         // Computer use keeps its own consent: once for the chat, then per app as it acts.
         ToolKind::Computer => {

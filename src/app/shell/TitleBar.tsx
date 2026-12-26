@@ -1,4 +1,5 @@
 import {
+  BookmarkPlus,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -34,6 +35,7 @@ import { ProjectMenuItems } from "@/features/projects/ProjectActions";
 import { useProjectActions, useProjectDialogs } from "@/features/projects/projectHooks";
 import { patchOf, useProject, useProjects, useUpdateProject } from "@/features/projects/queries";
 import type { Conversation, ExportFormat, Project } from "@/bindings";
+import { useReference } from "@/features/reference/store";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { StepPill } from "@/features/workspace/StepPill";
 import { useSessionPanel } from "@/features/workspace/store";
@@ -105,12 +107,19 @@ export function TitleBar({ pagePath }: { pagePath: string }) {
   );
 }
 
-/** The "Step n of m" pill and the session panel button of a chat. */
+/** The "Step n of m" pill, Save to project context (project chats) and the session panel button. */
 function ChatPanelButtons({ conversationId }: { conversationId: string }) {
   const panel = useSessionPanel(conversationId);
+  const { conversation } = useConversation(conversationId);
+  const saveToProject = useReference((s) => s.open);
   return (
     <>
       <StepPill conversationId={conversationId} />
+      {conversation?.projectId && (
+        <IconButton label="Save to project context" onClick={() => saveToProject(conversation)}>
+          <BookmarkPlus className="size-[18px]" />
+        </IconButton>
+      )}
       <IconButton
         label={panel.open ? "Hide chat details" : "Show chat details"}
         active={panel.open}

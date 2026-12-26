@@ -1,6 +1,6 @@
 # Phase 54: the project page, closer to Claude desktop
 
-**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes are committed (`c41e22c`) and tried again. The user said yes to a default budget of 10,000. **Part 2 (whole folders)** is committed with it (`a086fcd`) and checked; folders open in place since the user's picture of 2026-12-26. Part 3 (GitHub) hasn't started.
+**Status (2026-12-26):** 54a is committed (`6958f47`, fixes `6aa34c0`; details in PROGRESS.md); the user checked it and said yes. **54b, part 1 (the index)** is committed (`fbb4b76`) and compared with Qwen (results in PROGRESS.md); its fixes are committed (`c41e22c`) and tried again. The user said yes to a default budget of 10,000. **Part 2 (whole folders)** is committed with it (`a086fcd`) and checked; folders open in place since the user's picture of 2026-12-26. **Part 3 (Save to project context,** the user's idea of 2026-12-26) is built (`scripts\win\phase54b-reference.cmd`). Part 4 (GitHub) hasn't started.
 
 Written 2026-12-26 for a new chat. The user, Mikkel, asked for it with three pictures of Claude desktop's project page, and made the three choices in section 2 the same day. **54a can start without asking for approval again.** After 54a he looks at it in Oxide; 54b starts when he is happy with it.
 
@@ -99,7 +99,7 @@ He asked for “a more clever way to include files in context”: an index that 
 
 **The comparison:** a new project with ten of Oxide's own documents (about 28,000 tokens), Qwen 4, the same eight questions, each in a new chat: first with the budget at 40,000 (everything in full), then at 10,000 (index). Compared: right or wrong, time, tokens read. The files are in `target\test-54b\`, the questions with their answers in `logs\p54b-qwen-questions.md`. The index becomes the default for middle-sized projects only if the answers are as good.
 
-### Part 2 and 3: whole folders, then GitHub
+### Part 2: whole folders
 **Folders in Context.** In picture 3 “claude” is a folder with 34 files. Oxide's files have a plain name.
 - A file may be called `docs/PLAN.md`; the window groups by the part before “/”; a folder opens in place, its files indented under it, an arrow at the right. No migration.
 - `read_knowledge_file` takes the last part of a path as the name, so adding needs a name to go with it. Clean it: no `..`, no drive, no leading slash, at most 200 characters.
@@ -108,6 +108,17 @@ He asked for “a more clever way to include files in context”: an index that 
 
 **Upload a folder** (the arrow behind Claude's “Upload from device” opens more; what exactly isn't in the pictures): pick a folder, take text, code and PDF files, leave out `.git`, `node_modules`, `target`, hidden folders and binary files, and show **before** adding how many files and how much, with what is left out. Limits there are: 500 files in a project, 2,000,000 characters a file (`oxide-store/src/knowledge.rs`).
 
+### Part 3: Save to project context (2026-12-26, the user's idea)
+What a chat found out becomes a Markdown note in the project's Context, for later chats. His idea: the AI judges what is worth keeping, or a button asks it to. He chose the button before GitHub.
+1. **Save to project context** in a project chat (its menu and a button in the title bar). Asking in the chat works too (“save this to the project”). The AI never saves on its own.
+2. The chat's own model reads the thread on screen and drafts a short note: decisions, facts, what worked, what didn't. No small talk, general knowledge or keys.
+3. He sees the draft first and can rename it, edit it, save it or cancel.
+4. It is saved in the folder “From chats”, with the chat's name and the date at the end.
+5. A note about the same subject is **updated** instead, and he sees what changes. Files he added himself are never changed.
+6. The model may answer that nothing is worth saving, and says why.
+7. Later, only if Qwen's drafts are good: a small suggestion at the end of long chats.
+
+### Part 4: GitHub
 **GitHub.** The sign-in, the list of repositories and the branches are there since the Utility Apps (`crates/oxide-agent/src/apps/github.rs`, `src/features/github/`).
 - The client is tied to apps (`GitHub` holds an `AppBuilder`; `remote_tree` lets only app files through and says so in its errors). Take the general part out, so both use it; every test in `apps/` must still pass.
 - Choose account, repository and branch, then folders and files in a tree with the size; add. The files are named `<repo>/<path>`.
@@ -155,7 +166,9 @@ Release v1.0.28 (2026-12-26) committed this file and the notes on Phase 53. Look
 
 **54b, part 2:** a folder uploaded after a look at what is in it; gone into and out of, searched, removed; uploaded again after a change: updated, no doubles; a chat answers from a file in it.
 
-**54b, part 3:** a folder and a repository added, grouped, updated and removed; a chat in the project answers from them; adding twice makes no doubles.
+**54b, part 3:** the button gives a draft that says only what the chat says; edited and renamed, it shows under Context → From chats; a second chat on the same subject updates it and shows what changes; a chat without anything to keep says so; Stop stops; “save this to the project” in a chat shows the note before saving; a new chat answers from it.
+
+**54b, part 4:** a folder and a repository added, grouped, updated and removed; a chat in the project answers from them; adding twice makes no doubles.
 
 ## 9. Not in the pictures
 Ask him for a picture when it matters, and otherwise choose something plain and tell him: what opens behind the arrow of “Upload from device”; the Instructions and Scheduled rows when they are filled; the inside of a folder in the Context window; what Select shows; dark.

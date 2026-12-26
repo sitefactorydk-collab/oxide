@@ -543,6 +543,11 @@ dense summary in Markdown. You never answer the user or continue the conversatio
 
 /// The conversation as plain text for the summarizer. Long tool results are shortened.
 pub fn transcript(messages: &[ChatMessage]) -> String {
+    transcript_with(messages, SUMMARY_RESULT_CHARS)
+}
+
+/// [`transcript`] with at most `max_result` characters of each tool result.
+pub fn transcript_with(messages: &[ChatMessage], max_result: usize) -> String {
     let mut s = String::new();
     for m in messages {
         for b in &m.content {
@@ -576,10 +581,9 @@ pub fn transcript(messages: &[ChatMessage]) -> String {
                         .collect::<Vec<_>>()
                         .join("\n");
                     let n = text.chars().count();
-                    let mut shown: String = text.chars().take(SUMMARY_RESULT_CHARS).collect();
-                    if n > SUMMARY_RESULT_CHARS {
-                        shown
-                            .push_str(&format!(" […{} more characters]", n - SUMMARY_RESULT_CHARS));
+                    let mut shown: String = text.chars().take(max_result).collect();
+                    if n > max_result {
+                        shown.push_str(&format!(" […{} more characters]", n - max_result));
                     }
                     let label = if *is_error {
                         "Tool error"

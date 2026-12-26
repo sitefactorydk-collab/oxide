@@ -37,6 +37,9 @@ pub struct ToolApprovalRequest {
     /// For `save_skill`: what would be written (the card shows it; it never offers "Allow
     /// always").
     pub skill: Option<crate::SkillSavePreview>,
+    /// For `project_save` (Phase 54b): the whole note and what it changes.
+    #[serde(default)]
+    pub reference: Option<Box<crate::ReferenceDraft>>,
     /// For `report_issue` (Phase 31): the whole issue as it will be sent, the account and
     /// similar issues (the card never offers "Allow always").
     #[serde(default)]

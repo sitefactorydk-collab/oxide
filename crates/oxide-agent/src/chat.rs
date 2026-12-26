@@ -33,7 +33,7 @@ use oxide_core::{
     ModelInfo, ProviderKind, Role, StopReason, StreamEvent, TaskItem, TaskList, TaskStatus,
     ThinkingStyle, ToolApprovalRequest, ToolUsageKind, Usage,
 };
-use oxide_core::{Attachment, NoteRemoval, PendingNote, always_ask_matches};
+use oxide_core::{Attachment, NoteRemoval, PendingNote, ReferenceResult, always_ask_matches};
 use oxide_core::{AutoMark, GENERATION_SWITCH, GenerationKind, MediaSource, PermissionMode};
 use oxide_llm::capabilities::{anthropic_computer_flavor, anthropic_curated};
 use oxide_llm::{
@@ -51,7 +51,7 @@ use crate::compaction::{
     SUMMARY_SYSTEM, anchor_before, chunks, clear_results, cleared_calls, cleared_count,
     default_window, drop_old_result_images, fit_output, history_for, messages_tokens, note_texts,
     overhead_tokens, result_turns, summary_prompt, summary_text, text_tokens, transcript,
-    with_latest_request, with_notes,
+    transcript_with, with_latest_request, with_notes,
 };
 use crate::context::{PromptContext, SandboxPrompt, plan_request, request_messages, system_prompt};
 use crate::games::chat::{GAME_PREVIEW, GameTurn};
@@ -80,6 +80,8 @@ const FLUSH_EVERY: Duration = Duration::from_millis(40);
 const TITLE_TIMEOUT: Duration = Duration::from_secs(30);
 /// Longest wait for memory items after a reply.
 const MEMORY_TIMEOUT: Duration = Duration::from_secs(60);
+/// Characters of each tool result that go into a reference note's prompt.
+const REFERENCE_RESULT_CHARS: usize = 1_500;
 /// Longest wait for one summarizing request.
 const SUMMARY_TIMEOUT: Duration = Duration::from_secs(300);
 /// Steps cut off for repeating before the reply is given up.
@@ -232,6 +234,8 @@ pub struct ChatService {
     /// Tool calls waiting for the user, by tool call id.
     approvals: Mutex<HashMap<String, PendingApproval>>,
     clock: Mutex<ClientClock>,
+    /// Chats that are being read for a reference note, with what stops it.
+    drafting: Mutex<HashMap<String, watch::Sender<bool>>>,
     /// What the last request of each chat looked like, for the context meter.
     context_memo: Mutex<HashMap<String, ContextMemo>>,
     /// Context windows named by "context full" answers, by model id.
@@ -540,6 +544,7 @@ impl ChatService {
             running: Mutex::new(HashMap::new()),
             approvals: Mutex::new(HashMap::new()),
             clock: Mutex::new(ClientClock::default()),
+            drafting: Mutex::default(),
             context_memo: Mutex::new(HashMap::new()),
             learned_windows: Mutex::new(HashMap::new()),
             unattended: Mutex::new(HashMap::new()),
@@ -867,6 +872,7 @@ impl ChatService {
         // time have no Allow always either.
         let decision = if ((p.request.server.is_none()
             && (p.request.tool == oxide_core::SAVE_SKILL
+                || p.request.tool == oxide_core::reference::PROJECT_SAVE
                 || p.request.tool == oxide_core::REPORT_ISSUE))
             || p.request.once_only)
             && matches!(
@@ -1799,6 +1805,12 @@ impl ChatService {
                 }
             }
             system_context = Some(blocks.join("\n")).filter(|b| !b.is_empty());
+            // A scheduled run has nobody to ask, and nobody asked it to.
+            if caps.tools && !lock(&self.unattended).contains_key(&conversation.id) {
+                tool_set
+                    .entries
+                    .push(crate::reference::project_save_entry());
+            }
         }
         if let Some(only) = &limits.only_tools {
             tool_set.entries.retain(|e| only.contains(&e.api_name));
@@ -1879,6 +1891,10 @@ impl ChatService {
             game: game_prompt.as_deref(),
             chrome_closes_tabs: settings.chrome.close_tabs,
             computer: computer_prompt,
+            project_save: tool_set
+                .entries
+                .iter()
+                .any(|e| e.kind == ToolKind::Builtin(Builtin::ProjectSave)),
             save_skill: tool_set
                 .entries
                 .iter()
@@ -2822,6 +2838,190 @@ impl ChatService {
         Ok(so_far.map(|s| (s, model_id)))
     }
 
+    /// Reads a project chat for reference material and drafts a note (Phase 54b): the **Save to
+    /// project context** button. Saves nothing. The chat's own model does it, in parts when the
+    /// chat is longer than it can read at once. `leaf_id`: the branch on screen.
+    pub async fn draft_reference(
+        &self,
+        conversation_id: &str,
+        leaf_id: Option<&str>,
+    ) -> Result<ReferenceResult, AgentError> {
+        let (cancel, mut cancelled) = watch::channel(false);
+        {
+            let mut drafting = lock(&self.drafting);
+            if drafting.contains_key(conversation_id) {
+                return Err(AgentError::Invalid(
+                    "this chat is being read already".into(),
+                ));
+            }
+            drafting.insert(conversation_id.to_owned(), cancel);
+        }
+        let work = self.write_reference(conversation_id, leaf_id);
+        let result = tokio::select! {
+            r = work => r,
+            _ = cancelled.wait_for(|c| *c) => Err(AgentError::Invalid("stopped".into())),
+        };
+        lock(&self.drafting).remove(conversation_id);
+        result
+    }
+
+    /// Stops [`Self::draft_reference`].
+    pub fn stop_reference(&self, conversation_id: &str) {
+        if let Some(c) = lock(&self.drafting).get(conversation_id) {
+            let _ = c.send(true);
+        }
+    }
+
+    async fn write_reference(
+        &self,
+        conversation_id: &str,
+        leaf_id: Option<&str>,
+    ) -> Result<ReferenceResult, AgentError> {
+        use crate::reference::{self, Answer};
+        let conversation = self.store.get_conversation(conversation_id).await?;
+        let project_id = conversation
+            .project_id
+            .clone()
+            .ok_or_else(|| AgentError::Invalid("this chat isn't in a project".into()))?;
+        let project = self.store.get_project(&project_id).await?;
+        let messages = self.store.list_messages(conversation_id).await?;
+        let leaf = leaf_id
+            .map(str::to_owned)
+            .or_else(|| messages.last().map(|m| m.id.clone()));
+        let thread = leaf
+            .and_then(|l| path_to(&messages, &l))
+            .unwrap_or_default();
+        let text = transcript_with(
+            &crate::context::build_messages(&thread),
+            REFERENCE_RESULT_CHARS,
+        );
+        if text.trim().is_empty() {
+            return Err(AgentError::Invalid("this chat is still empty".into()));
+        }
+        let files = self.store.knowledge_files(&project_id).await?;
+        let settings = self.store.app_settings().await?;
+        let model_id = &conversation.model;
+        let kind = match split_model_id(model_id) {
+            Some((p, _)) => self.store.get_provider(p).await?.kind,
+            None => return Err(AgentError::Invalid("unknown model".into())),
+        };
+        let info = self.registry.find(model_id).await;
+        let (window, _) = self.window_for(model_id, info.as_ref(), kind, &settings.context);
+        // Half the window for the chat (the prompt around it and the answer take the rest), and
+        // not more than a model reads carefully at once.
+        let room = (window / 2).clamp(1_000, 60_000) as usize * 4;
+        let parts = chunks(&text, room);
+        let n = parts.len();
+        let mut points: Option<String> = None;
+        for (i, part) in parts.iter().enumerate().take(n - 1) {
+            let prompt = reference::gather_prompt(points.as_deref(), part, i + 1, n);
+            points = Some(self.reference_text(model_id, kind, &info, prompt).await?);
+        }
+        let last = parts.last().map_or("", String::as_str);
+        let prompt = reference::draft_prompt(&project.name, &files, points.as_deref(), last);
+        let answer = self.reference_text(model_id, kind, &info, prompt).await?;
+        let answer = reference::parse_answer(&answer).ok_or_else(|| {
+            AgentError::Invalid("the model's answer couldn't be used. Try again.".into())
+        })?;
+        let (name, text) = match answer {
+            Answer::Nothing(reason) => return Ok(ReferenceResult::Nothing { reason }),
+            Answer::New { name, text } | Answer::Update { name, text } => (name, text),
+        };
+        // A new note with the name of one that is there is about the same subject too.
+        let draft = match reference::find_note(&files, &name) {
+            Some(f) => {
+                let old = self.store.knowledge_file(&f.id).await?;
+                let (old, _) = reference::split_sources(&old.text);
+                let prompt = reference::merge_prompt(&f.name, &old, &text);
+                let merged = self.reference_text(model_id, kind, &info, prompt).await?;
+                let (merged, _) = reference::split_sources(reference::unfenced(&merged));
+                if merged == old {
+                    return Ok(ReferenceResult::Nothing {
+                        reason: format!("“{}” says all of it already.", f.name),
+                    });
+                }
+                reference::plan(&self.store, &project_id, &f.name, &merged, true).await
+            }
+            None => reference::plan(&self.store, &project_id, &name, &text, false).await,
+        }
+        .map_err(AgentError::Invalid)?;
+        tracing::info!(conversation = %conversation_id, parts = n, update = draft.update,
+            chars = draft.text.chars().count(), "drafted a reference note");
+        Ok(ReferenceResult::Draft { draft })
+    }
+
+    /// One answer of the chat's model while a note is written.
+    async fn reference_text(
+        &self,
+        model_id: &str,
+        kind: ProviderKind,
+        info: &Option<oxide_core::ModelInfo>,
+        prompt: String,
+    ) -> Result<String, AgentError> {
+        let (provider_id, model) =
+            split_model_id(model_id).ok_or_else(|| AgentError::Invalid("unknown model".into()))?;
+        let (_, provider) = self.registry.provider(provider_id).await?;
+        let caps = match (info, kind) {
+            (Some(i), _) => i.capabilities.clone(),
+            (None, ProviderKind::Anthropic) => anthropic_curated(model),
+            (None, _) => ModelCapabilities::default(),
+        };
+        let mut request = ChatRequest::new(model, vec![ChatMessage::user(prompt)]);
+        request.system = Some(crate::reference::REFERENCE_SYSTEM.to_owned());
+        // Room for a long note, and for reasoning models' thinking.
+        request.max_tokens = Some(8_192);
+        if (caps.thinking == ThinkingStyle::Adaptive && caps.thinking_off)
+            || caps.thinking == ThinkingStyle::Switch
+        {
+            request.thinking = Thinking::Off;
+        }
+        let answer =
+            tokio::time::timeout(SUMMARY_TIMEOUT, complete_text(provider.as_ref(), request))
+                .await
+                .map_err(|_| AgentError::Invalid("the model took too long".into()))??;
+        let answer = strip_thinking(&answer);
+        if answer.is_empty() {
+            return Err(AgentError::Invalid("the model answered nothing".into()));
+        }
+        Ok(answer)
+    }
+
+    /// Saves a note the user has seen (the dialog's Save).
+    pub async fn save_reference(
+        &self,
+        conversation_id: &str,
+        name: &str,
+        text: &str,
+        update: bool,
+    ) -> Result<oxide_core::KnowledgeFile, AgentError> {
+        let conversation = self.store.get_conversation(conversation_id).await?;
+        let project_id = conversation
+            .project_id
+            .ok_or_else(|| AgentError::Invalid("this chat isn't in a project".into()))?;
+        let draft = crate::reference::plan(&self.store, &project_id, name, text, update)
+            .await
+            .map_err(AgentError::Invalid)?;
+        self.save_reference_draft(conversation_id, &draft).await
+    }
+
+    async fn save_reference_draft(
+        &self,
+        conversation_id: &str,
+        draft: &oxide_core::ReferenceDraft,
+    ) -> Result<oxide_core::KnowledgeFile, AgentError> {
+        let conversation = self.store.get_conversation(conversation_id).await?;
+        let project_id = conversation
+            .project_id
+            .ok_or_else(|| AgentError::Invalid("this chat isn't in a project".into()))?;
+        let offset = lock(&self.clock).utc_offset_minutes.unwrap_or(0);
+        let (y, m, d) = crate::context::civil_date(now_ms() + i64::from(offset) * 60_000);
+        let date = format!("{y:04}-{m:02}-{d:02}");
+        Ok(
+            crate::reference::save(&self.store, &project_id, draft, &conversation.title, &date)
+                .await?,
+        )
+    }
+
     /// How full a chat's context is for the thread ending at `leaf_id`, against the model's
     /// window (the composer's meter).
     pub async fn context_usage(
@@ -3166,7 +3366,10 @@ impl ChatService {
         if matches!(
             entry.kind,
             ToolKind::Builtin(
-                Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability
+                Builtin::SaveSkill
+                    | Builtin::ProjectSave
+                    | Builtin::ReportIssue
+                    | Builtin::RequestCapability
             )
         ) {
             return true;
@@ -3232,7 +3435,10 @@ impl ChatService {
             // A read-only preview of a folder the user shared, on this computer only.
             ToolKind::Builtin(Builtin::Preview | Builtin::GamePreview) => false,
             ToolKind::Builtin(
-                Builtin::SaveSkill | Builtin::ReportIssue | Builtin::RequestCapability,
+                Builtin::SaveSkill
+                | Builtin::ProjectSave
+                | Builtin::ReportIssue
+                | Builtin::RequestCapability,
             ) => true,
             // The user granted the folder: looking is fine, changing asks.
             ToolKind::Builtin(Builtin::File(op)) => !op.read_only(),
@@ -3447,6 +3653,7 @@ impl ChatService {
         entry: &ToolEntry,
         input: &Value,
         skill: Option<&crate::skills::SavePlan>,
+        reference: Option<&oxide_core::ReferenceDraft>,
         report: Option<&oxide_core::ReportCard>,
         computer: Option<ComputerApproval>,
         capability: Option<oxide_core::CapabilityRequest>,
@@ -3466,11 +3673,12 @@ impl ChatService {
             read_only: entry.read_only,
             destructive: entry.destructive,
             skill: skill.map(|p| p.preview.clone()),
+            reference: reference.map(|d| Box::new(d.clone())),
             report: report.map(|c| Box::new(c.clone())),
             computer: computer.map(Box::new),
             capability,
             auto_reason,
-            once_only,
+            once_only: once_only || reference.is_some(),
             requested_at: now_ms(),
         };
         let (tx, rx) = oneshot::channel();
@@ -3557,6 +3765,8 @@ impl ChatService {
             ask: bool,
             /// `save_skill`: what it would write (shown on the card, written on Allow).
             skill: Option<crate::skills::SavePlan>,
+            /// `project_save`: the note (shown on the card, saved on Allow).
+            reference: Option<oxide_core::ReferenceDraft>,
             /// `report_issue`: the issue as it will be sent (shown on the card, sent on Allow).
             report: Option<oxide_core::ReportCard>,
             /// `computer`: the action.
@@ -3662,6 +3872,20 @@ impl ChatService {
                     }
                 }
             }
+            let mut reference = None;
+            if entry.kind == ToolKind::Builtin(Builtin::ProjectSave) {
+                match crate::reference::plan_call(&self.store, setup.project_id.as_deref(), &input)
+                    .await
+                {
+                    Ok(d) => reference = Some(d),
+                    Err(e) => {
+                        let out = ToolOutput::error(e);
+                        self.finish_call(cid, reply_id, &call, Some(&entry), &input, out, reply)
+                            .await;
+                        continue;
+                    }
+                }
+            }
             let mut report = None;
             if entry.kind == ToolKind::Builtin(Builtin::ReportIssue) {
                 // The whole issue and similar ones, worked out before asking; arguments that
@@ -3717,6 +3941,7 @@ impl ChatService {
                 input,
                 ask,
                 skill,
+                reference,
                 report,
                 computer,
                 route,
@@ -3851,6 +4076,7 @@ impl ChatService {
                 self.refresh_grants(grants, cid, project_id).await;
                 let key = Self::grant_key(&r.entry, &r.input);
                 let granted = r.skill.is_none()
+                    && r.reference.is_none()
                     && r.report.is_none()
                     && r.capability.is_none()
                     && lock(grants).allows(&r.entry, &key, settings, sandbox.allows_delete());
@@ -3961,6 +4187,7 @@ impl ChatService {
                             &r.entry,
                             &r.input,
                             r.skill.as_ref(),
+                            r.reference.as_ref(),
                             r.report.as_ref(),
                             card,
                             r.capability.clone(),
@@ -4017,6 +4244,7 @@ impl ChatService {
                         // sees. Tools only the chat's own Allow always can answer get that.
                         Some(ApprovalDecision::AllowProject)
                             if r.skill.is_none()
+                                && r.reference.is_none()
                                 && r.report.is_none()
                                 && project_id.is_some()
                                 && key == r.entry.grant_key()
@@ -4216,6 +4444,23 @@ impl ChatService {
                 } else if let (Some(card), Some(rp)) = (&r.report, self.tools.reports()) {
                     let started = Instant::now();
                     let mut out = rp.send_card(&r.call.id, card).await;
+                    out.duration_ms =
+                        u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
+                    out
+                } else if let Some(draft) = &r.reference {
+                    let started = Instant::now();
+                    let mut out = match self.save_reference_draft(cid, draft).await {
+                        Ok(f) => ToolOutput {
+                            content: vec![ContentBlock::text(format!(
+                                "Saved as “{}” in the project's files. Later chats of the project \
+                                 can read it; the user finds it under Context.",
+                                f.name
+                            ))],
+                            is_error: false,
+                            duration_ms: 0,
+                        },
+                        Err(e) => ToolOutput::error(format!("The note wasn't saved: {e}")),
+                    };
                     out.duration_ms =
                         u32::try_from(started.elapsed().as_millis()).unwrap_or(u32::MAX);
                     out
@@ -4680,6 +4925,7 @@ impl ChatService {
                             call,
                             entry,
                             input,
+                            None,
                             None,
                             None,
                             Some(card),
@@ -11181,6 +11427,226 @@ class Agent:
 
     fn title_step() -> Vec<Step> {
         vec![text("T"), ev(ChatEvent::Stop(StopReason::EndTurn))]
+    }
+
+    // ----- Reference notes (Phase 54b, part 3) -----
+
+    /// Everything a request says.
+    fn said(r: &ChatRequest) -> String {
+        format!("{:?}", r.messages)
+    }
+
+    async fn project_chat(scripts: Vec<Vec<Step>>, first: &str) -> Fixture {
+        fixture_fake(FakeProvider::new(scripts), None, None, first).await
+    }
+
+    async fn note_text(f: &Fixture, project: &str, name: &str) -> String {
+        let files = f.store.knowledge_files(project).await.expect("files");
+        let file = files.iter().find(|x| x.name == name).expect("the note");
+        f.store.knowledge_file(&file.id).await.expect("reads").text
+    }
+
+    #[tokio::test]
+    async fn a_chat_becomes_a_note_and_a_later_draft_changes_it() {
+        let f = project_chat(
+            vec![
+                answer("FILE: Ports\n# Ports\n\nWhich ports are taken.\n\n- 8080: the shop"),
+                // Later: the same subject under a new-file answer, then the merge.
+                answer("FILE: ports.md\n# Ports\n\n- 8080: free again"),
+                answer("```markdown\n# Ports\n\nWhich ports are taken.\n\n- 8080: free again\n```"),
+                answer("NOTHING: Only a greeting."),
+            ],
+            "Port 8080 is taken by the shop",
+        )
+        .await;
+        let project = in_project(&f, vec![knowledge("guide.md", "Bridges everywhere.")]).await;
+        let ReferenceResult::Draft { draft } = f
+            .service
+            .draft_reference(&f.chat.id, None)
+            .await
+            .expect("drafts")
+        else {
+            panic!("a draft");
+        };
+        assert_eq!(draft.name, "From chats/Ports.md");
+        assert!(!draft.update && draft.diff.is_none());
+        // Nothing is saved by drafting; the model saw the chat and the project's files.
+        assert_eq!(
+            f.store
+                .knowledge_files(&project)
+                .await
+                .expect("files")
+                .len(),
+            1
+        );
+        let asked = said(&f.fake.requests()[0]);
+        assert!(asked.contains("8080 is taken by the shop") && asked.contains("guide.md"));
+
+        // The user renames and edits it.
+        let saved = f
+            .service
+            .save_reference(
+                &f.chat.id,
+                "Ports",
+                &format!("{}\n- 90: mail", draft.text),
+                false,
+            )
+            .await
+            .expect("saves");
+        assert_eq!(saved.name, "From chats/Ports.md");
+        let stored = note_text(&f, &project, "From chats/Ports.md").await;
+        assert!(
+            stored.contains("- 90: mail") && stored.contains("From the chats: “"),
+            "{stored}"
+        );
+        // The same name again is refused unless it's a change.
+        let again = f
+            .service
+            .save_reference(&f.chat.id, "PORTS.md", "# x", false)
+            .await;
+        assert!(again.is_err_and(|e| e.to_string().contains("already")));
+
+        let ReferenceResult::Draft { draft } = f
+            .service
+            .draft_reference(&f.chat.id, None)
+            .await
+            .expect("drafts")
+        else {
+            panic!("a draft");
+        };
+        assert!(draft.update);
+        let diff = draft.diff.as_deref().expect("a diff");
+        assert!(
+            diff.contains("+- 8080: free again") && diff.contains("-- 90: mail"),
+            "{diff}"
+        );
+        // The line about the chats is Oxide's own and stays out of the model's sight.
+        let asked = said(&f.fake.requests()[2]);
+        assert!(asked.contains("- 90: mail") && !asked.contains("From the chats:"));
+        f.service
+            .save_reference(&f.chat.id, &draft.name, &draft.text, true)
+            .await
+            .expect("saves");
+        let stored = note_text(&f, &project, "From chats/Ports.md").await;
+        assert!(
+            stored.contains("free again") && !stored.contains("8080: the shop"),
+            "{stored}"
+        );
+        assert_eq!(stored.matches("From the chats:").count(), 1);
+
+        let nothing = f.service.draft_reference(&f.chat.id, None).await;
+        assert_eq!(
+            nothing.expect("answers"),
+            ReferenceResult::Nothing {
+                reason: "Only a greeting.".into()
+            }
+        );
+        // Files the user added are never changed from a chat.
+        let other = f
+            .service
+            .save_reference(&f.chat.id, "guide.md", "# x", true)
+            .await;
+        assert!(other.is_err());
+    }
+
+    #[tokio::test]
+    async fn a_long_chat_is_read_in_parts() {
+        let long = "word ".repeat(30_000);
+        let f = project_chat(
+            vec![
+                answer("- points one"),
+                answer("- points two"),
+                answer("- points three"),
+                answer("- points four"),
+                answer("- points five"),
+                answer("- points six"),
+            ],
+            &long,
+        )
+        .await;
+        in_project(&f, Vec::new()).await;
+        // The last answer has no title, so it's not usable; what counts is how it was asked.
+        let r = f.service.draft_reference(&f.chat.id, None).await;
+        assert!(r.is_err());
+        let requests = f.fake.requests();
+        assert!(requests.len() > 1, "{}", requests.len());
+        let all: Vec<String> = requests.iter().map(said).collect();
+        assert!(all[0].contains("part 1 of") && !all[0].contains("list_so_far>"));
+        assert!(
+            all.last()
+                .is_some_and(|l| l.contains("points_from_the_earlier_parts"))
+        );
+    }
+
+    #[tokio::test]
+    async fn drafting_can_be_stopped_and_needs_a_project() {
+        let f = project_chat(vec![vec![text("FILE: x"), Step::Gate]], "Hi").await;
+        assert!(f.service.draft_reference(&f.chat.id, None).await.is_err());
+        in_project(&f, Vec::new()).await;
+        let service = f.service.clone();
+        let id = f.chat.id.clone();
+        let task = tokio::spawn(async move { service.draft_reference(&id, None).await });
+        while f.fake.requests().is_empty() {
+            tokio::time::sleep(Duration::from_millis(5)).await;
+        }
+        assert!(f.service.draft_reference(&f.chat.id, None).await.is_err());
+        f.service.stop_reference(&f.chat.id);
+        assert!(task.await.expect("joins").is_err());
+        assert!(lock(&f.service.drafting).is_empty());
+    }
+
+    #[tokio::test]
+    async fn the_tool_shows_the_note_and_saves_it_on_allow() {
+        let note = json!({ "name": "Ports", "text": "# Ports\n\n8080 is taken." }).to_string();
+        let bad = json!({ "name": "guide.md", "text": "# Mine", "update": true }).to_string();
+        let mut first = call("p1", "project_save", &note);
+        first.extend(call("p2", "project_save", &bad));
+        let f = project_chat(
+            vec![
+                turn(first, StopReason::ToolUse),
+                turn(call("p3", "project_save", &note), StopReason::ToolUse),
+                turn(vec![text("Saved.")], StopReason::EndTurn),
+                title_step(),
+            ],
+            "Save this to the project",
+        )
+        .await;
+        let project = in_project(&f, vec![knowledge("guide.md", "Bridges.")]).await;
+        f.service
+            .reply(&f.chat.id, &f.first.id, GenerateOptions::default())
+            .await
+            .expect("starts");
+        let card = wait_approval(&f, "p1").await;
+        assert!(card.once_only);
+        let draft = card.reference.expect("the note is on the card");
+        assert_eq!(draft.name, "From chats/Ports.md");
+        assert_eq!(
+            f.store
+                .knowledge_files(&project)
+                .await
+                .expect("files")
+                .len(),
+            1
+        );
+        assert!(
+            f.service
+                .answer_approval(&f.chat.id, "p1", ApprovalDecision::AllowChat)
+        );
+        f.sink.wait_finished().await;
+        let m = saved(&f);
+        let (r, bad) = result_of(&m, "p1");
+        assert!(!bad && r.contains("From chats/Ports.md"), "{r}");
+        let (r, bad) = result_of(&m, "p2");
+        assert!(bad && r.contains("From chats"), "{r}");
+        // The same name again, without update, is told so.
+        let (r, bad) = result_of(&m, "p3");
+        assert!(bad && r.contains("already"), "{r}");
+        assert!(
+            note_text(&f, &project, "From chats/Ports.md")
+                .await
+                .contains("8080 is taken.")
+        );
+        assert_eq!(note_text(&f, &project, "guide.md").await, "Bridges.");
     }
 
     // ----- A game's chat (Phase 51) -----

@@ -6,7 +6,8 @@ use oxide_agent::export::{
 use oxide_agent::path_to;
 use oxide_core::{
     Attachment, Compaction, ContentBlock, ContextUsage, Conversation, Feedback, GenerateOptions,
-    MediaSource, Message, PendingNote, PermissionMode, SearchHit, StartConversation,
+    KnowledgeFile, MediaSource, Message, PendingNote, PermissionMode, ReferenceResult, SearchHit,
+    StartConversation,
 };
 use serde::{Deserialize, Serialize};
 use specta::Type;
@@ -257,6 +258,44 @@ pub async fn compact_chat(
     leaf_id: String,
 ) -> CmdResult<Compaction> {
     Ok(state.chat.compact_now(&conversation_id, &leaf_id).await?)
+}
+
+/// Reads a project chat for material later chats need and drafts a note. Saves nothing.
+#[tauri::command]
+#[specta::specta]
+pub async fn draft_reference(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    leaf_id: Option<String>,
+) -> CmdResult<ReferenceResult> {
+    Ok(state
+        .chat
+        .draft_reference(&conversation_id, leaf_id.as_deref())
+        .await?)
+}
+
+/// Stops drafting a note from a chat.
+#[tauri::command]
+#[specta::specta]
+pub async fn stop_reference(state: State<'_, AppState>, conversation_id: String) -> CmdResult<()> {
+    state.chat.stop_reference(&conversation_id);
+    Ok(())
+}
+
+/// Saves a drafted note in the project's files, as the user left it.
+#[tauri::command]
+#[specta::specta]
+pub async fn save_reference(
+    state: State<'_, AppState>,
+    conversation_id: String,
+    name: String,
+    text: String,
+    update: bool,
+) -> CmdResult<KnowledgeFile> {
+    Ok(state
+        .chat
+        .save_reference(&conversation_id, &name, &text, update)
+        .await?)
 }
 
 /// Stops the reply being written in a chat, keeping what was written. Returns whether a reply

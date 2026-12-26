@@ -13,6 +13,7 @@ import { useMcpEvents } from "@/features/mcp/useMcpEvents";
 import { usePythonEvents } from "@/features/python/queries";
 import { useSandboxEvents } from "@/features/sandbox/queries";
 import { useScheduleEvents } from "@/features/scheduled/queries";
+import { ReferenceDialog } from "@/features/reference/ReferenceDialog";
 import { ReportDialog } from "@/features/reports/ReportDialog";
 import { useReportDialog } from "@/features/reports/store";
 import { SearchDialog } from "@/features/search/SearchDialog";
@@ -91,6 +92,7 @@ export function AppLayout() {
       <SearchDialog />
       <ShortcutsDialog />
       <ReportDialog />
+      <ReferenceDialog />
       <McpAskDialog />
       <Toaster
         reportLabel={t("report.reportThis")}
