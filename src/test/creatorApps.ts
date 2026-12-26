@@ -1,5 +1,5 @@
 import { fireEvent, screen } from "@testing-library/react";
-import { vi } from "vitest";
+import { afterEach, vi } from "vitest";
 import * as realSdk from "@/appframe/sdk";
 import sppbApp from "../../utility-apps/sp-page-builder-addon-creator/App.tsx?raw";
 import elementorApp from "../../utility-apps/elementor-widget-creator/App.tsx?raw";
@@ -31,6 +31,20 @@ const pluginCreator = Object.fromEntries(
 );
 
 export type Data = string | Uint8Array;
+
+/** Reads and writes that aren't answered yet. */
+let working = 0;
+
+/**
+ * A test may end while its app is still writing (a checkpoint, the log). The rest would land
+ * in the next test's folder, so every test waits for it here.
+ */
+afterEach(async () => {
+  for (let quiet = 0, i = 0; quiet < 3 && i < 1000; i++) {
+    await new Promise((done) => setTimeout(done, 2));
+    quiet = working === 0 ? quiet + 1 : 0;
+  }
+});
 
 /** An in-memory folder with the SDK's `folder` methods (paths relative to it). */
 export function memoryFolder(files: Record<string, Data> = {}, chosen = true) {
@@ -134,6 +148,24 @@ export function fakeSdk(folder: ReturnType<typeof memoryFolder>["api"], stored =
     (work: (p: Record<string, unknown>, event: (e: unknown) => void) => unknown): Answer =>
     async (p, o) =>
       work(p, o.event);
+  // A busy PC's disk answers a little after the file is there. `VITE_SLOW_DISK=60 npm test`
+  // finds the tests that don't wait for it.
+  const lag = Number(import.meta.env.VITE_SLOW_DISK ?? 0);
+  const busy = (work: (p: Record<string, unknown>) => unknown): Answer =>
+    call(async (p) => {
+      working++;
+      try {
+        return await work(p);
+      } finally {
+        working--;
+      }
+    });
+  const late = (work: (p: Record<string, unknown>) => unknown): Answer =>
+    busy(async (p) => {
+      const r = await work(p);
+      if (lag > 0) await new Promise((done) => setTimeout(done, lag));
+      return r;
+    });
   const text = (p: Record<string, unknown>) => String(p.path ?? "");
   const host = fakeHost(
     {
@@ -152,15 +184,15 @@ export function fakeSdk(folder: ReturnType<typeof memoryFolder>["api"], stored =
       ),
       "folder.get": () => folder.get(),
       "folder.choose": () => folder.choose(),
-      "folder.list": call(async (p) => ({
+      "folder.list": busy(async (p) => ({
         entries: await folder.list(text(p), { depth: p.depth as number | undefined }),
       })),
-      "folder.read": call(async (p) => {
+      "folder.read": busy(async (p) => {
         if (p.as !== "base64") return { content: await folder.readText(text(p)) };
         const bytes = await folder.readBytes(text(p));
         return { content: btoa(String.fromCharCode(...bytes)) };
       }),
-      "folder.write": call((p) =>
+      "folder.write": late((p) =>
         folder.write(
           text(p),
           typeof p.text === "string"
@@ -168,9 +200,9 @@ export function fakeSdk(folder: ReturnType<typeof memoryFolder>["api"], stored =
             : Uint8Array.from(atob(String(p.base64)), (c) => c.charCodeAt(0)),
         ),
       ),
-      "folder.mkdir": call((p) => folder.mkdir(text(p))),
-      "folder.delete": call((p) => folder.delete(text(p))),
-      "folder.rename": call((p) => folder.rename(String(p.from), String(p.to))),
+      "folder.mkdir": late((p) => folder.mkdir(text(p))),
+      "folder.delete": late((p) => folder.delete(text(p))),
+      "folder.rename": late((p) => folder.rename(String(p.from), String(p.to))),
     },
     stored,
   );

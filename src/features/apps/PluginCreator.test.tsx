@@ -375,6 +375,68 @@ describe("the Plugin Creator's kinds", () => {
     ).toContain("field_storage_config has no bundle");
   });
 
+  it("Drupal: finds what stopped a module that was installed for real", () => {
+    const files = drupalFiles();
+    const problems = (more: Record<string, string>) =>
+      check(drupalModule, { ...files, ...more }).filter((p) => !p.includes("which isn't"));
+    const php = (space: string, body: string) =>
+      `<?php\nnamespace Drupal\\event_list\\${space};\n${body}`;
+    // The page asks for the service by its class, and Drupal only knows the other name.
+    const page = (services: string, param = "protected readonly Events $events") =>
+      problems({
+        "event_list.services.yml": `services:\n${services}`,
+        "src/Service/Events.php": php("Service", "class Events {}"),
+        "src/Controller/Page.php": php(
+          "Controller",
+          `use Drupal\\event_list\\Service\\Events;\nclass Page { public function __construct(${param}) {} }`,
+        ),
+      });
+    const entry = "    class: Drupal\\event_list\\Service\\Events\n    autowire: true\n";
+    expect(page(`  event_list.events:\n${entry}`)).toEqual([
+      "src/Controller/Page.php asks for Drupal\\event_list\\Service\\Events, but no service has that name: name the service in the .services.yml after its class (“Drupal\\event_list\\Service\\Events:” with “autowire: true”).",
+    ]);
+    expect(page("  Drupal\\event_list\\Service\\Events:\n    autowire: true\n")).toEqual([]);
+    expect(
+      page(
+        `  event_list.events:\n${entry}  Drupal\\event_list\\Service\\Events: '@event_list.events'\n`,
+      ),
+    ).toEqual([]);
+    expect(
+      page(
+        `  event_list.events:\n${entry}`,
+        "#[Autowire(service: 'event_list.events')] protected readonly Events $events",
+      ),
+    ).toEqual([]);
+
+    // The settings form: a list of constraints, though inside another constraint it is fine.
+    const schema = (rest: string) =>
+      problems({
+        "config/schema/event_list.schema.yml": `event_list.settings:\n  type: config_object\n  mapping:\n    a:\n      type: string\n${rest}`,
+      });
+    expect(schema("      constraints:\n        - NotBlank: ~\n")[0]).toContain(
+      "constraints written as a list",
+    );
+    expect(schema("      constraints:\n        NotBlank: {}\n")).toEqual([]);
+    expect(
+      schema(
+        "      constraints:\n        Sequentially:\n          constraints:\n            - NotBlank: {}\n",
+      ),
+    ).toEqual([]);
+
+    // The #ajax callback: a new element has no name in the form.
+    const form = (body: string) =>
+      problems({
+        "src/Form/F.php": php(
+          "Form",
+          `class F { function buildForm() { return ['#ajax' => ['callback' => [$this, 'again']]]; }\nfunction again(array $form) { ${body} } }`,
+        ),
+      });
+    expect(form("return ['field' => ['#type' => 'select']];")[0]).toContain(
+      "#ajax callback again()",
+    );
+    expect(form("return $form['field'];")).toEqual([]);
+  });
+
   it("Drupal: finds what would go wrong", () => {
     const files = drupalFiles();
     const info = "event_list.info.yml";

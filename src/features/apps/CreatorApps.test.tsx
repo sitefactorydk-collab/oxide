@@ -21,6 +21,12 @@ vi.setConfig({ testTimeout: 15_000 });
 
 // SP Page Builder Addons and Elementor Widgets.
 
+/** Clicks a button once it can be clicked: while a file is being saved it can't. */
+async function clickReady(name: string | RegExp) {
+  await waitFor(() => expect(screen.getByRole("button", { name })).toBeEnabled());
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
 describe("the plugin creator apps", () => {
   it("SP Page Builder: asks for a folder, generates an addon and opens it in the editor", async () => {
     const { api, fs } = memoryFolder({}, false);
@@ -113,7 +119,7 @@ describe("the plugin creator apps", () => {
     fireEvent.change(screen.getByLabelText("What to change"), {
       target: { value: "Add a title color" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
     expect(await screen.findByText("Added a title color.")).toBeInTheDocument();
     const req = sdk.ai.json.mock.calls[0]?.[0] as { prompt: string };
     expect(req.prompt).toContain("--- FILE: addons/c10faq/site.php ---");
@@ -141,11 +147,13 @@ describe("the plugin creator apps", () => {
     );
     expect(fs.get("plg_sppagebuilder_c10faq/addons/c10faq/assets/css/c10faq.css")).toBe(".x{}\n");
 
-    fireEvent.click(screen.getByRole("button", { name: /Undo/ }));
+    await clickReady(/Undo/);
     await waitFor(() =>
       expect(fs.get("plg_sppagebuilder_c10faq/addons/c10faq/admin.php")).toContain("addon_name"),
     );
-    expect(fs.has("plg_sppagebuilder_c10faq/addons/c10faq/assets/css/c10faq.css")).toBe(false);
+    await waitFor(() =>
+      expect(fs.has("plg_sppagebuilder_c10faq/addons/c10faq/assets/css/c10faq.css")).toBe(false),
+    );
   });
 
   it("SP Page Builder: a file cut off at the output limit stops the change, Undo keeps working", async () => {
@@ -172,7 +180,7 @@ describe("the plugin creator apps", () => {
     fireEvent.change(screen.getByLabelText("What to change"), {
       target: { value: "A new layout" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
     // In the error bar and in the history.
     expect(
       await screen.findAllByText(/Stopped after 1 file: addons\/c10faq\/site.php: .*was cut off/),
@@ -242,7 +250,7 @@ describe("the plugin creator apps", () => {
     fireEvent.change(screen.getByLabelText("What to change"), {
       target: { value: "Add a subtitle field" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
 
     const progress = await screen.findByLabelText("Progress");
     expect(await within(progress).findByText("edited (1 change)")).toBeInTheDocument();
@@ -315,7 +323,7 @@ describe("the plugin creator apps", () => {
     fireEvent.change(screen.getByLabelText("What to change"), {
       target: { value: "Add a subtitle" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
     expect(await screen.findByText("Done.")).toBeInTheDocument();
     expect((sdk.ai.json.mock.calls[0]?.[0] as { thinking?: boolean }).thinking).toBe(false);
     expect((sdk.ai.edit.mock.calls[0]?.[0] as { thinking?: boolean }).thinking).toBe(true);
@@ -335,7 +343,7 @@ describe("the plugin creator apps", () => {
     fireEvent.change(screen.getByLabelText("What to change"), {
       target: { value: "Redo the layout" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
     expect(await screen.findByText("New layout.")).toBeInTheDocument();
     expect((sdk.ai.edit.mock.calls[0]?.[0] as { mode: string }).mode).toBe("rewrite");
     expect(fs.get("plg_sppagebuilder_c10faq/addons/c10faq/site.php")).toBe("<?php // all new\n");
@@ -393,9 +401,7 @@ describe("the plugin creator apps", () => {
     zip.file("__MACOSX/._junk", "x");
     const bytes = await zip.generateAsync({ type: "arraybuffer" });
     sdk.files.pick.mockResolvedValue([new File([bytes], "hello.zip")]);
-    await act(async () => {
-      fireEvent.click(screen.getByRole("button", { name: /Import ZIP/ }));
-    });
+    await clickReady(/Import ZIP/);
     await waitFor(() => expect(fs.has("plg_sppagebuilder_hello/hello.xml")).toBe(true));
     expect(fs.get("plg_sppagebuilder_hello/addons/hello/assets/images/icon.png")).toEqual(
       new Uint8Array([1, 2]),
@@ -420,7 +426,7 @@ describe("the plugin creator apps", () => {
     sdk.ai.edit.mockResolvedValue(edited("<?php // with color\n"));
     sdk.ai.text.mockImplementation(writesFiles(() => ".x{}"));
     fireEvent.change(screen.getByLabelText("What to change"), { target: { value: "Color" } });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
     await screen.findByText("Added a title color.");
     const at = (p: string) => fs.get(`plg_sppagebuilder_c10faq/addons/c10faq/${p}`);
     /** Types into a file's code; Ctrl+S when `save`. */
@@ -439,7 +445,7 @@ describe("the plugin creator apps", () => {
     const { at, type } = await changedByAi();
     await type("admin.php", "<?php // with color, and mine\n", true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await clickReady("Undo");
     let dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
     expect(within(dialog).getByText("addons/c10faq/admin.php")).toBeInTheDocument();
     expect(within(dialog).queryByText("addons/c10faq/c10faq.css")).not.toBeInTheDocument();
@@ -450,13 +456,13 @@ describe("the plugin creator apps", () => {
     expect(at("c10faq.css")).toBe(".x{}\n");
 
     // Keeping them undoes the rest; the kept file can still be undone afterwards.
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await clickReady("Undo");
     dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
     await waitFor(() => expect(at("c10faq.css")).toBeUndefined());
     expect(at("admin.php")).toBe("<?php // with color, and mine\n");
 
-    fireEvent.click(await screen.findByRole("button", { name: "Undo" }));
+    await clickReady("Undo");
     dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Undo everything" }));
     await waitFor(() => expect(at("admin.php")).toContain("addon_name"));
@@ -468,7 +474,7 @@ describe("the plugin creator apps", () => {
   it("Undo keeps unsaved edits in other files, and asks about those in changed ones", async () => {
     const { at, type } = await changedByAi();
     await type("site.php", "<?php // half a thought", false);
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await clickReady("Undo");
     await waitFor(() => expect(at("admin.php")).toContain("addon_name"));
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(await screen.findByText("● unsaved")).toBeInTheDocument();
@@ -478,7 +484,7 @@ describe("the plugin creator apps", () => {
   it("Undo asks about unsaved edits in a file the AI changed", async () => {
     const { at, type } = await changedByAi();
     await type("admin.php", "<?php // not saved yet", false);
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await clickReady("Undo");
     const dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
     await waitFor(() => expect(at("c10faq.css")).toBeUndefined());
@@ -505,7 +511,7 @@ describe("the plugin creator apps", () => {
       edited("<?php\r\n// AI was here\r\nconst VERSION = '9.9.9';\r\n$a = 1;\r\n$b = 2;\r\n"),
     );
     fireEvent.change(screen.getByLabelText("What to change"), { target: { value: "Version" } });
-    fireEvent.click(screen.getByRole("button", { name: /Apply changes/ }));
+    await clickReady(/Apply changes/);
     await screen.findByText("Raised the version.");
 
     // One edit saved, one not yet.
@@ -516,16 +522,20 @@ describe("the plugin creator apps", () => {
     fireEvent.change(code, { target: { value: saved } });
     fireEvent.keyDown(code, { key: "s", ctrlKey: true });
     await waitFor(() => expect(fs.get(site)).toBe(saved));
+    // While it is being saved, the code can't be changed.
+    await waitFor(() => expect(code).not.toHaveAttribute("readonly"));
     fireEvent.change(code, { target: { value: `${saved}// not saved\n` } });
 
-    fireEvent.click(screen.getByRole("button", { name: "Undo" }));
+    await clickReady("Undo");
     const dialog = await screen.findByRole("dialog", { name: "Undo the AI change?" });
     expect(within(dialog).queryByText(/stays as it is/)).not.toBeInTheDocument();
     fireEvent.click(within(dialog).getByRole("button", { name: "Keep my edits" }));
     const back = "<?php\nconst VERSION = '1.0.0';\n$a = 1;\n$b = 2;\n// mine\n";
     await waitFor(() => expect(fs.get(site)).toBe(back));
     await waitFor(async () => expect(await codeOf()).toHaveValue(`${back}// not saved\n`));
-    expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Undo" })).not.toBeInTheDocument(),
+    );
   });
 
   it("shows the model chosen in the app's settings while the editor is open", async () => {

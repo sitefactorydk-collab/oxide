@@ -3,6 +3,7 @@ import {
   authorLine,
   changeRequest,
   classProblems,
+  declared,
   phpFiles,
   some,
   ucfirst,
@@ -77,6 +78,100 @@ function missingAssets(machine: string, files: PluginFile[]): string[] {
 /** The arguments of #[Block(…)]; PHP stops at any other. */
 const BLOCK = new Set(["id", "admin_label", "category", "context_definitions", "deriver", "forms"]);
 
+/** What stands after the bracket or brace at `from`, up to the one that closes it. */
+function inside(code: string, from: number): string {
+  let depth = 0;
+  for (let i = from; i < code.length; i++) {
+    if ("([{".includes(code[i] ?? "")) depth++;
+    else if (")]}".includes(code[i] ?? "") && --depth === 0) return code.slice(from + 1, i);
+  }
+  return code.slice(from + 1);
+}
+
+/** The body of a method. */
+function bodyOf(php: string, name: string): string {
+  const at = php.search(new RegExp(`function\\s+${name}\\s*\\(`));
+  const open = at < 0 ? -1 : php.indexOf("{", at);
+  return open < 0 ? "" : inside(php, open);
+}
+
+/**
+ * The module's own services a class asks for by their type, though Drupal knows them by another
+ * name only: controllers, forms and hooks get what their constructor names by its class.
+ */
+function unknownServices(files: PluginFile[]): string[] {
+  const php = phpFiles(files);
+  const services = files
+    .filter((f) => f.path.endsWith(".services.yml"))
+    .map((f) => (f.content ?? "").replace(/\\\\/g, "\\"))
+    .join("\n");
+  const own = new Map<string, string>(
+    php.flatMap((f) => {
+      const { namespace, types } = declared(f.content);
+      return /^src\/(Controller|Form|Hook|Plugin|Entity)\//.test(f.path) || !namespace
+        ? []
+        : types.map((t) => [`${namespace}\\${t}`, f.path] as const);
+    }),
+  );
+  const problems = new Set<string>();
+  for (const f of php) {
+    if (!/^src\/(Controller|Form|Hook)\//.test(f.path)) continue;
+    if (/function\s+create\s*\(/.test(f.content)) continue;
+    const at = f.content.search(/function\s+__construct\s*\(/);
+    if (at < 0) continue;
+    const { namespace } = declared(f.content);
+    const imports = new Map(
+      [...f.content.matchAll(/^use\s+\\?([\w\\]+?)(?:\s+as\s+(\w+))?\s*;/gm)].map((m) => [
+        m[2] ?? (m[1] ?? "").split("\\").at(-1) ?? "",
+        m[1] ?? "",
+      ]),
+    );
+    // #[Autowire(service: '…')] names the service itself.
+    const params = inside(f.content, f.content.indexOf("(", at)).replace(
+      /#\[[^\]]*\bAutowire\b[\s\S]*?\$\w+/g,
+      "",
+    );
+    for (const m of params.matchAll(/(?<![\w\\$#[])(\\?[\w\\]+)\s+\$\w+/g)) {
+      const name = m[1] ?? "";
+      const full = name.startsWith("\\")
+        ? name.slice(1)
+        : (imports.get(name) ?? `${namespace}\\${name}`);
+      if (!own.has(full)) continue;
+      const known = new RegExp(`^ {2}['"]?\\\\?${full.replace(/\\/g, "\\\\")}['"]?[ \\t]*:`, "m");
+      if (!known.test(services)) {
+        problems.add(
+          `${f.path} asks for ${full}, but no service has that name: name the service in the .services.yml after its class (“${full}:” with “autowire: true”).`,
+        );
+      }
+    }
+  }
+  return [...problems];
+}
+
+/** `constraints:` written as a list beside `type:`; only inside another constraint it may be. */
+function listedConstraints(yaml: string): boolean {
+  const lines = yaml.split("\n");
+  const depth = (l: string) => l.length - l.trimStart().length;
+  return lines.some((line, i) => {
+    if (!/^\s*constraints:\s*$/.test(line)) return false;
+    const next = lines.slice(i + 1).find((l) => l.trim() !== "" && !/^\s*#/.test(l));
+    if (!next || !/^\s*-(\s|$)/.test(next)) return false;
+    const here = depth(line);
+    const beside = (l: string | undefined) =>
+      l !== undefined && depth(l) === here && /^\s*(?:type|label):/.test(l);
+    const same = (step: 1 | -1) => {
+      for (let j = i + step; j >= 0 && j < lines.length; j += step) {
+        const l = lines[j] ?? "";
+        if (l.trim() === "" || /^\s*-(\s|$)/.test(l) || depth(l) > here) continue;
+        if (depth(l) < here) return false;
+        if (beside(l)) return true;
+      }
+      return false;
+    };
+    return same(-1) || same(1);
+  });
+}
+
 /** Mistakes in PHP that Drupal stops at when the page or the form is opened. */
 function codeProblems(files: PluginFile[]): string[] {
   const problems: string[] = [];
@@ -118,8 +213,32 @@ function codeProblems(files: PluginFile[]): string[] {
         `${f.path}: field_storage_config has no bundle, so it finds no fields: use the EntityFieldManagerInterface's getFieldDefinitions('node', $type).`,
       );
     }
+    // What an #ajax callback makes itself has no name in the form, so its value is lost.
+    const callbacks = [
+      ...f.content.matchAll(
+        /'callback'\s*=>\s*(?:\[\s*(?:\$this|static::class|self::class)\s*,\s*'(\w+)'\s*\]|'::(\w+)')/g,
+      ),
+    ].map((m) => m[1] ?? m[2] ?? "");
+    for (const name of new Set(callbacks)) {
+      if (
+        /return\s*\[[\s\S]*'#type'\s*=>\s*'(?:select|checkbox|checkboxes|radios|textfield|textarea|number|date|datetime|entity_autocomplete)'/.test(
+          bodyOf(f.content, name),
+        )
+      ) {
+        problems.push(
+          `${f.path}: the #ajax callback ${name}() makes a new form element, whose value isn't saved: return the one buildForm() made (return $form['…'];).`,
+        );
+      }
+    }
   }
-  return problems;
+  for (const f of files) {
+    if (f.path.endsWith(".schema.yml") && listedConstraints(f.content ?? "")) {
+      problems.push(
+        `${f.path}: constraints written as a list stop the settings form: leave them out, type and label are enough.`,
+      );
+    }
+  }
+  return [...problems, ...unknownServices(files)];
 }
 
 const SYSTEM = (
@@ -133,7 +252,7 @@ Machine name N (lower-case letters, digits and "_", e.g. "event_list"), Pascal n
 - src/Hook/PHooks.php — namespace Drupal\\N\\Hook; one class whose methods implement hooks, each with the attribute #[Hook('hook_name_without_hook')] from Drupal\\Core\\Hook\\Attribute\\Hook, e.g. #[Hook('theme')], #[Hook('form_alter')], #[Hook('node_presave')], #[Hook('page_attachments')], #[Hook('preprocess_node')], #[Hook('cron')], #[Hook('help')]. Drupal registers the class as an autowired service itself: services come through the constructor, and it needs no entry in N.services.yml.
 - N.install — only for hook_install(), hook_uninstall(), hook_schema() and hook_update_N(): these stay functions (N_install() …). Don't make a N.module file: it is deprecated since Drupal 11.5.
 - N.routing.yml — path, defaults (_controller: '\\Drupal\\N\\Controller\\PController::page' or _form: '\\Drupal\\N\\Form\\SettingsForm', _title), requirements (_permission: '…'). Every route has a real requirement.
-- N.permissions.yml, N.links.menu.yml, N.links.task.yml, N.links.action.yml, N.libraries.yml, N.services.yml — only when needed. Services stay public (no public: false), and use autowire: true instead of arguments.
+- N.permissions.yml, N.links.menu.yml, N.links.task.yml, N.links.action.yml, N.libraries.yml, N.services.yml — only when needed. A service of the module is registered under its class name, so constructors can ask for it by type: “  Drupal\\N\\Service\\Events:” and below it “    autowire: true” (no other id, no arguments, no public: false).
 - config/install/N.settings.yml with the defaults, and config/schema/N.schema.yml that describes every key (N.settings: type: config_object, label, mapping:). A module with settings always has both. The schema has only type and label for each key: no constraints.
 - src/Controller, src/Form, src/Plugin/Block, src/Plugin/Field/…, src/EventSubscriber, src/Entity … — one class per file; the namespace follows the folders (src/Form/SettingsForm.php is Drupal\\N\\Form\\SettingsForm).
 - templates/N-something.html.twig for each theme hook (declared in #[Hook('theme')] with 'variables' => […]), css/ and js/ through a library.
@@ -141,9 +260,9 @@ Machine name N (lower-case letters, digits and "_", e.g. "event_list"), Pascal n
 
 ## How to build things
 - Plugins are found by PHP attributes, not annotations: #[Block(id: 'N_list', admin_label: new TranslatableMarkup('…'), category: new TranslatableMarkup('…'))] (it has no description) from Drupal\\Core\\Block\\Attribute\\Block, on a class that extends Drupal\\Core\\Block\\BlockBase with build(): array, and blockForm(), blockSubmit() and defaultConfiguration() for its settings. The same way: Drupal\\Core\\Field\\Attribute\\FieldType, FieldWidget and FieldFormatter, Drupal\\filter\\Attribute\\Filter.
-- Dependency injection: controllers extend Drupal\\Core\\Controller\\ControllerBase and are autowired: name the services as typed arguments of the constructor (EntityTypeManagerInterface $entityTypeManager is there already as $this->entityTypeManager()). Blocks that need services implement Drupal\\Core\\Plugin\\ContainerFactoryPluginInterface with create(). \\Drupal::service() only in functions.
-- Settings form: extends Drupal\\Core\\Form\\ConfigFormBase, use Drupal\\Core\\Form\\RedundantEditableConfigNamesTrait, getFormId() and buildForm(array $form, FormStateInterface $form_state): each element has '#config_target' => 'N.settings:key', then return parent::buildForm($form, $form_state). Then submitForm() isn't needed: Drupal validates and saves. Write no constructor; a form that needs a service has public static function create(ContainerInterface $container): static { $form = parent::create($container); $form->manager = $container->get('entity_type.manager'); return $form; }. An '#ajax' callback only returns a part of the form as it was built again (return $form['date_field'];); buildForm() reads the new choice with $form_state->getValue().
-- Output is a render array ('#theme', '#type', '#markup'), never a string of HTML that is echoed. It has '#cache' with the tags, contexts and max-age that fit (e.g. 'tags' => ['node_list:event'], 'contexts' => ['user.permissions']), or the page shows old data.
+- Dependency injection: controllers extend Drupal\\Core\\Controller\\ControllerBase and are autowired: name the services as typed arguments of the constructor (EntityTypeManagerInterface $entityTypeManager is there already as $this->entityTypeManager()). Blocks that need services implement Drupal\\Core\\Plugin\\ContainerFactoryPluginInterface with create(), and get the module's own service with $container->get(Events::class). \\Drupal::service() only in functions.
+- Settings form: extends Drupal\\Core\\Form\\ConfigFormBase, use Drupal\\Core\\Form\\RedundantEditableConfigNamesTrait, getFormId() and buildForm(array $form, FormStateInterface $form_state): each element has '#config_target' => 'N.settings:key', then return parent::buildForm($form, $form_state). Then submitForm() isn't needed: Drupal validates and saves. Write no constructor; a form that needs a service has public static function create(ContainerInterface $container): static { $form = parent::create($container); $form->events = $container->get(Events::class); return $form; }. An '#ajax' callback only returns a part of the form as it was built again (return $form['date_field'];); buildForm() reads the new choice with $form_state->getValue().
+- Output is a render array ('#theme', '#type', '#markup'), never a string of HTML that is echoed. It has '#cache' with the tags, contexts and max-age that fit (e.g. 'tags' => ['node_list:event'], 'contexts' => ['user.permissions']; and 'config:N.settings' when the settings change it, also in a block), or the page shows old data.
 - Entity queries: $storage->getQuery()->accessCheck(TRUE)-> … ->execute(); accessCheck() is required. The fields of a content type: Drupal\\Core\\Entity\\EntityFieldManagerInterface (entity_field.manager), getFieldDefinitions('node', $type), then getType() of each ('datetime', 'daterange', 'timestamp', 'created') and getLabel(). A datetime field is stored as text in UTC: compare with gmdate('Y-m-d\\TH:i:s') (a field with only a date: gmdate('Y-m-d')), and show $node->get($field)->date?->getTimestamp() with date.formatter; created and changed are timestamps: $node->get('created')->value. Database: the injected Drupal\\Core\\Database\\Connection with placeholders.
 - JavaScript: ((Drupal, once) => { Drupal.behaviors.camelName = { attach(context) { once('N', '.selector', context).forEach(…) } }; })(Drupal, once); its library has dependencies: core/drupal and core/once (core/drupalSettings when it reads settings). No jQuery, no code from other servers.
 - Twig escapes by itself: don't use |raw. Text: {{ '…'|t }}, $this->t() with StringTranslationTrait, @placeholders for values.
