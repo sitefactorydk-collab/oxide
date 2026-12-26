@@ -67,7 +67,7 @@ export function ChatRow({
 
   if (renaming) {
     return (
-      <li className={cn("px-0.5 py-0.5", nested && "pl-6")}>
+      <li className={cn("px-0.5 py-0.5", nested && "pl-7")}>
         <InlineRename
           value={convo.title}
           className="h-8 w-full"
@@ -85,7 +85,7 @@ export function ChatRow({
     <li
       className={cn(
         "group relative flex h-9 items-center rounded-lg transition-colors",
-        nested && "ml-4",
+        nested && "ml-6",
         active ? "bg-active" : "hover:bg-hover",
         menuOpen && !active && "bg-hover",
       )}

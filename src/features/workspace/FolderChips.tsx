@@ -1,25 +1,37 @@
 import { Folder, Link2, X } from "lucide-react";
 import { Tooltip } from "@/components/ui/Tooltip";
+import { cn } from "@/lib/cn";
 import type { FolderView } from "./folders";
 
 /**
  * The composer's chips for folders shared with the chat. A project's folders (Phase 33) have
- * a link mark and no remove button: they are unlinked on the project page.
+ * a link mark and no remove button: they are unlinked on the project page. `quiet`: without
+ * boxes, for the line below the box on the start pages.
  */
 export function FolderChips({
   folders,
   onRemove,
+  quiet,
 }: {
   folders: FolderView[];
   onRemove: (path: string) => void;
+  quiet?: boolean;
 }) {
   if (folders.length === 0) return null;
   return (
-    <ul aria-label="Shared folders" className="mb-2 flex flex-wrap gap-2">
+    <ul
+      aria-label="Shared folders"
+      className={cn("flex flex-wrap", quiet ? "gap-x-2" : "mb-2 gap-2")}
+    >
       {folders.map((f) => (
         <li
           key={f.path}
-          className="flex h-8 max-w-64 items-center gap-1.5 rounded-lg border border-line bg-sunken pl-2 pr-1 text-sm text-fg"
+          className={cn(
+            "flex h-8 max-w-64 items-center gap-1.5 text-sm",
+            quiet
+              ? "min-w-0 text-fg-muted"
+              : "rounded-lg border border-line bg-sunken pl-2 pr-1 text-fg",
+          )}
         >
           <Folder aria-hidden className="size-4 shrink-0 text-fg-subtle" />
           <Tooltip

@@ -1,4 +1,4 @@
-import type { ProjectKnowledge } from "@/bindings";
+import type { KnowledgeFile, KnowledgeKind, ProjectKnowledge } from "@/bindings";
 
 /** "1.2k", "12k", "950". */
 export function formatTokens(n: number): string {
@@ -25,4 +25,35 @@ export function knowledgeSummary(k: ProjectKnowledge): string {
         k.budgetTokens,
       )} tokens). Chats search the files instead of reading them all.`;
   }
+}
+
+/** "1 file", "12 files". */
+export function count(n: number, one: string, many = `${one}s`): string {
+  return `${n.toLocaleString()} ${n === 1 ? one : many}`;
+}
+
+/** "12 files · 1 linked folder"; empty when there is nothing. */
+export function contextCounts(files: number, folders: number): string {
+  return [files > 0 && count(files, "file"), folders > 0 && count(folders, "linked folder")]
+    .filter(Boolean)
+    .join(" · ");
+}
+
+/** "0.4 kB", "128.2 kB", "1.9 MB" (from the characters of stored text). */
+export function formatSize(chars: number): string {
+  if (chars >= 999_950) return `${(chars / 1_000_000).toFixed(1)} MB`;
+  return `${Math.max(0.1, chars / 1000).toFixed(1)} kB`;
+}
+
+const KIND_LABELS: Record<KnowledgeKind, string> = { text: "Text", pdf: "PDF", note: "Note" };
+
+/** "PDF · 12 pages · ~3.4k tokens". */
+export function fileDetails(f: Pick<KnowledgeFile, "kind" | "pages" | "tokens">): string {
+  return [
+    KIND_LABELS[f.kind],
+    f.pages && count(f.pages, "page"),
+    `~${formatTokens(f.tokens)} tokens`,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }

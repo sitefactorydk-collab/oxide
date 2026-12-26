@@ -1,4 +1,4 @@
-import type { RunStatus, RunTrigger, TaskSchedule } from "@/bindings";
+import type { RunStatus, RunTrigger, ScheduledTask, TaskSchedule } from "@/bindings";
 
 /** How often a task runs, as picked in the task dialog. "custom" is a cron expression. */
 export type Frequency = "once" | "hourly" | "daily" | "weekdays" | "weekly" | "monthly" | "custom";
@@ -164,6 +164,14 @@ export function formatWhen(ts: number, now: Date = new Date()): string {
     ...(sameYear ? {} : { year: "numeric" }),
   });
   return `${date}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+/** What comes next for a task: "Next: Fri 14 Nov, 09:00", "Paused", "Ran once". */
+export function describeNext(task: ScheduledTask): string {
+  if (task.enabled) {
+    return task.nextRunAt ? `Next: ${formatWhen(task.nextRunAt)}` : "Nothing left to run";
+  }
+  return task.schedule.kind === "once" && task.lastRun ? "Ran once" : "Paused";
 }
 
 export const STATUS_LABEL: Record<RunStatus, string> = {

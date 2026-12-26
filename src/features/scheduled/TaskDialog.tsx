@@ -15,6 +15,7 @@ import {
 import { DEFAULT_SETTINGS, useSettings } from "@/features/settings/queries";
 import { pickFolder } from "@/features/workspace/queries";
 import { errorMessage } from "@/lib/api";
+import { cn } from "@/lib/cn";
 import { useDebounced } from "@/lib/useDebounced";
 import { useCreateTask, useSchedulePreview, useUpdateTask } from "./queries";
 import {
@@ -51,22 +52,27 @@ const FREQUENCIES: Array<{ value: Frequency; label: string }> = [
 const field =
   "w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none transition-colors focus:border-accent";
 
-/** Create a task (no `task`) or edit one. */
+/** Create a task (no `task`; `projectId`: the project it starts with) or edit one. */
 export function TaskDialog({
   open,
   onOpenChange,
   task,
+  projectId,
+  stacked,
   onSaved,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
   task?: ScheduledTask;
+  projectId?: string;
+  /** Opens over another dialog: dims that one too. */
+  stacked?: boolean;
   onSaved?: (task: ScheduledTask) => void;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay" />
+        <Dialog.Overlay className={cn("fixed inset-0 bg-overlay", stacked ? "z-50" : "z-40")} />
         <Dialog.Content
           aria-describedby={undefined}
           className="ox-pop fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] w-[min(640px,calc(100vw-48px))] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-app shadow-lg outline-none"
@@ -84,6 +90,7 @@ export function TaskDialog({
           {open && (
             <TaskForm
               task={task}
+              startProject={projectId}
               onDone={(saved) => {
                 onOpenChange(false);
                 if (saved) onSaved?.(saved);
@@ -98,9 +105,11 @@ export function TaskDialog({
 
 function TaskForm({
   task,
+  startProject = null,
   onDone,
 }: {
   task?: ScheduledTask;
+  startProject?: string | null;
   onDone: (saved?: ScheduledTask) => void;
 }) {
   const create = useCreateTask();
@@ -117,7 +126,7 @@ function TaskForm({
     task ? fromSchedule(task.schedule) : defaultScheduleForm(),
   );
   const [model, setModel] = useState(task?.model ?? defaultModel);
-  const [projectId, setProjectId] = useState<string | null>(task?.projectId ?? null);
+  const [projectId, setProjectId] = useState<string | null>(task ? task.projectId : startProject);
   const [folders, setFolders] = useState<string[]>(task?.folders ?? []);
   const [tools, setTools] = useState<ChatTools>(
     task?.tools ?? {

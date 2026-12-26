@@ -250,6 +250,48 @@ export function useAddProjectText(projectId: string) {
   });
 }
 
+/** What goes when several rows of the Context window are removed at once. */
+export interface ContextItems {
+  /** Files by id. */
+  files: string[];
+  /** Linked folders by path (unlinked; nothing on the disk changes). */
+  folders: string[];
+}
+
+/** Removes files and unlinks folders one after another, so one failure doesn't stop the rest. */
+export function useRemoveContextItems(projectId: string) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: async ({ files, folders }: ContextItems) => {
+      const result = { files: 0, folders: 0, errors: [] as string[] };
+      for (const id of files) {
+        try {
+          await unwrap(commands.deleteKnowledgeFile(id));
+          qc.removeQueries({ queryKey: projectKeys.file(id) });
+          result.files += 1;
+        } catch (e) {
+          result.errors.push(errorMessage(e));
+        }
+      }
+      for (const path of folders) {
+        try {
+          await unwrap(commands.removeProjectFolder(projectId, path));
+          result.folders += 1;
+        } catch (e) {
+          result.errors.push(errorMessage(e));
+        }
+      }
+      return result;
+    },
+    onSettled: () => {
+      void qc.invalidateQueries({ queryKey: projectKeys.knowledge(projectId) });
+      void qc.invalidateQueries({ queryKey: projectKeys.folders(projectId) });
+      // Every chat in the project sees the change.
+      void qc.invalidateQueries({ queryKey: workspaceKeys.all });
+    },
+  });
+}
+
 export function useDeleteKnowledgeFile(projectId: string) {
   const qc = useQueryClient();
   return useMutation({

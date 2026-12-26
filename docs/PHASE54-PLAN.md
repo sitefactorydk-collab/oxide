@@ -1,5 +1,7 @@
 # Phase 54: the project page, closer to Claude desktop
 
+**Status (2026-12-26):** 54a is built (`scripts\win\phase54a.cmd`; details in PROGRESS.md) and waits for the user's look at it. 54b hasn't started.
+
 Written 2026-12-26 for a new chat. The user, Mikkel, asked for it with three pictures of Claude desktop's project page, and made the three choices in section 2 the same day. **54a can start without asking for approval again.** After 54a he looks at it in Oxide; 54b starts when he is happy with it.
 
 ## 1. Read first

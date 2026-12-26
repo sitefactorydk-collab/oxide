@@ -6,8 +6,16 @@ import { renderApp } from "@/test/renderApp";
 
 // Phase 33: folders linked to a project reach every chat in it.
 
-async function foldersCard() {
-  return screen.findByRole("region", { name: "Folders" });
+/** Opens the Context window (its table lists the linked folders) from its row on the page. */
+async function openContext() {
+  const row = await screen.findByRole("region", { name: "Context" });
+  fireEvent.click(within(row).getByRole("button", { name: /^Context/ }));
+  return screen.findByRole("dialog", { name: "Context" });
+}
+
+async function linkFolder(inside: HTMLElement) {
+  fireEvent.keyDown(within(inside).getByRole("button", { name: "Add context" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "Link local folder" }));
 }
 
 function chatPanelFolders() {
@@ -18,13 +26,15 @@ function chatPanelFolders() {
 describe("project folders", () => {
   it("are linked, opened and unlinked on the project page", async () => {
     renderApp("/project/p1");
-    let card = await foldersCard();
-    expect(within(card).getByText(/Link a folder on this computer/)).toBeInTheDocument();
+    const card = await openContext();
+    expect(await within(card).findByText(/Drop files here/)).toBeInTheDocument();
 
     setPickedPaths("folder", ["C:\\Sites\\joomla6"]);
-    fireEvent.click(within(card).getByRole("button", { name: "Link a folder" }));
-    const list = await within(card).findByRole("list", { name: "Linked folders" });
-    expect(list).toHaveTextContent("joomla6C:\\Sites\\joomla6");
+    await linkFolder(card);
+    const list = await within(card).findByRole("table", { name: "Context" });
+    const linked = within(list).getByRole("row", { name: /joomla6/ });
+    expect(linked).toHaveTextContent("On this computer");
+    expect(linked).toHaveAttribute("title", "C:\\Sites\\joomla6");
     expect(
       fakeState()
         .projectFolders.get("p1")
@@ -36,13 +46,12 @@ describe("project folders", () => {
 
     // A relative path is refused with the backend's message.
     setPickedPaths("folder", ["relative/path"]);
-    fireEvent.click(within(card).getByRole("button", { name: "Link a folder" }));
+    await linkFolder(card);
     expect(await screen.findByText(/isn't a full path/)).toBeInTheDocument();
 
     fireEvent.click(within(list).getByRole("button", { name: "Unlink joomla6" }));
     await waitFor(() => expect(fakeState().projectFolders.get("p1")).toEqual([]));
-    card = await foldersCard();
-    expect(await within(card).findByText(/Link a folder on this computer/)).toBeInTheDocument();
+    expect(await within(card).findByText(/Drop files here/)).toBeInTheDocument();
   });
 
   it("show as fixed chips in the project's new-chat composer and go with the new chat", async () => {
@@ -105,9 +114,11 @@ describe("project folders", () => {
     // To the project page through the breadcrumb, unlink, and back to the chat.
     const crumbs = screen.getByRole("navigation", { name: "Breadcrumb" });
     fireEvent.click(within(crumbs).getByRole("link", { name: "Oxide" }));
-    const card = await foldersCard();
+    const card = await openContext();
     fireEvent.click(await within(card).findByRole("button", { name: "Unlink joomla6" }));
-    expect(await within(card).findByText(/Link a folder on this computer/)).toBeInTheDocument();
+    expect(await within(card).findByText(/Drop files here/)).toBeInTheDocument();
+    fireEvent.click(within(card).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
     // The chat's link (the sidebar and the project's list both have one).
     const [toChat] = screen.getAllByRole("link", { name: /Tauri custom title bar on Windows/ });
     if (!toChat) throw new Error("no link to the chat");

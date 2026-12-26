@@ -13,13 +13,21 @@ export const field =
 
 const MAX_INSTRUCTIONS = 20000;
 
-/** A centred dialog with a title and a close button. */
+/**
+ * A centred dialog with a title and a close button. `size="window"` is the roomier kind the
+ * project page's rows open (640 px wide); `tall` keeps it at its full height whatever is in it.
+ */
 export function Modal({
   open,
   onOpenChange,
   title,
   description,
   wide,
+  size = wide ? "wide" : "normal",
+  tall,
+  stacked,
+  actions,
+  onEscapeKeyDown,
   children,
 }: {
   open: boolean;
@@ -27,13 +35,22 @@ export function Modal({
   title: string;
   description?: string;
   wide?: boolean;
+  size?: "normal" | "wide" | "window";
+  tall?: boolean;
+  /** Opens over another dialog: dims that one too. */
+  stacked?: boolean;
+  /** Buttons between the title and the ✕. */
+  actions?: ReactNode;
+  /** `preventDefault()` keeps the dialog open. */
+  onEscapeKeyDown?: (e: KeyboardEvent) => void;
   children: ReactNode;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
       <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-40 bg-overlay" />
+        <Dialog.Overlay className={cn("fixed inset-0 bg-overlay", stacked ? "z-50" : "z-40")} />
         <Dialog.Content
+          onEscapeKeyDown={onEscapeKeyDown}
           // Without a description, tell Radix there's none (it warns otherwise).
           {...(description ? {} : { "aria-describedby": undefined })}
           // Radix focuses the first button (the ✕) when nothing inside takes focus, which
@@ -47,8 +64,13 @@ export function Modal({
             else if (!dialog.contains(document.activeElement)) dialog.focus();
           }}
           className={cn(
-            "ox-pop fixed left-1/2 top-1/2 z-50 flex max-h-[calc(100vh-48px)] -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-app p-6 shadow-lg outline-none",
-            wide ? "w-[min(760px,calc(100vw-48px))]" : "w-[min(520px,calc(100vw-48px))]",
+            "ox-pop fixed left-1/2 top-1/2 z-50 flex -translate-x-1/2 -translate-y-1/2 flex-col rounded-2xl border border-line bg-app p-6 shadow-lg outline-none",
+            size === "window"
+              ? "max-h-[min(730px,calc(100vh-48px))] w-[min(640px,calc(100vw-48px))]"
+              : "max-h-[calc(100vh-48px)]",
+            size === "wide" && "w-[min(760px,calc(100vw-48px))]",
+            size === "normal" && "w-[min(520px,calc(100vw-48px))]",
+            tall && "h-[min(730px,calc(100vh-48px))]",
           )}
         >
           <div className="mb-4 flex items-start justify-between gap-4">
@@ -62,11 +84,14 @@ export function Modal({
                 </Dialog.Description>
               )}
             </div>
-            <Dialog.Close asChild>
-              <IconButton tooltip={false} size="sm" label="Close">
-                <X className="size-4" />
-              </IconButton>
-            </Dialog.Close>
+            <div className="flex shrink-0 items-center gap-1">
+              {actions}
+              <Dialog.Close asChild>
+                <IconButton tooltip={false} size="sm" label="Close">
+                  <X className="size-4" />
+                </IconButton>
+              </Dialog.Close>
+            </div>
           </div>
           {open && children}
         </Dialog.Content>
@@ -245,13 +270,15 @@ export function AddTextDialog({
   projectId,
   open,
   onOpenChange,
+  stacked,
 }: {
   projectId: string;
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  stacked?: boolean;
 }) {
   return (
-    <Modal open={open} onOpenChange={onOpenChange} wide title="Add text content">
+    <Modal open={open} onOpenChange={onOpenChange} wide stacked={stacked} title="Add text content">
       <AddTextForm projectId={projectId} onDone={() => onOpenChange(false)} />
     </Modal>
   );
@@ -315,6 +342,7 @@ export function KnowledgeFileDialog({
         if (!o) onClose();
       }}
       wide
+      stacked
       title={title}
       description={
         data
@@ -343,6 +371,7 @@ export function ConfirmDialog({
   body,
   confirmLabel,
   onConfirm,
+  stacked,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -350,9 +379,10 @@ export function ConfirmDialog({
   body: string;
   confirmLabel: string;
   onConfirm: () => void;
+  stacked?: boolean;
 }) {
   return (
-    <Modal open={open} onOpenChange={onOpenChange} title={title}>
+    <Modal open={open} onOpenChange={onOpenChange} title={title} stacked={stacked}>
       <form
         className="flex flex-col gap-5"
         onSubmit={(e) => {

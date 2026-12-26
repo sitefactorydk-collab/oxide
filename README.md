@@ -113,8 +113,9 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 
 **Projects and memory**
 - A Pinned section in the sidebar for projects and chats: a pinned project opens in place to its latest chats, rows move by drag or with Reorder and the arrow keys. Recents has a filter (status, last activity, grouping, order), and View all opens the Recents page with Active and Archived tabs, search and multi-select.
-- Projects with their own instructions, knowledge files and chats. Large knowledge is searched (SQLite FTS5) instead of sent in full.
-- Folders linked to a project: every chat in it, old and new, can work with their files, without sharing them chat by chat. Unlink one on the project page and it's gone from all of them.
+- Projects with their own instructions, context, scheduled tasks and permissions, each a row on the project's page that says what is set and opens a window.
+- Context: files, text and linked folders in one window, with search, multi-select, drag and drop, and how much of the budget the files use. When the files are too large for the budget, chats search them (SQLite FTS5) instead of getting them in full.
+- Folders linked to a project: every chat in it, old and new, can work with their files, without sharing them chat by chat. Unlink one under Context and it's gone from all of them; nothing on the disk changes.
 - Optional memory across chats, which you can view and edit.
 
 **Artifacts**

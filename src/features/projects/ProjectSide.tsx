@@ -1,0 +1,170 @@
+import { Clock, Files, ScrollText, ShieldCheck } from "lucide-react";
+import { useState } from "react";
+import type { Project } from "@/bindings";
+import {
+  CAPABILITY_LABELS,
+  LEVEL_LABELS,
+  useCapabilityRows,
+} from "@/features/permissions/capabilities";
+import { useScheduledTasks } from "@/features/scheduled/queries";
+import { describeNext } from "@/features/scheduled/schedule";
+import { TaskDialog } from "@/features/scheduled/TaskDialog";
+import { useLevelGrants } from "@/features/tools/queries";
+import { errorMessage } from "@/lib/api";
+import { toast } from "@/lib/toast";
+import { ContextAddMenu } from "./ContextAddMenu";
+import { ContextWindow } from "./ContextWindow";
+import { contextCounts, count } from "./knowledge";
+import { PermissionsWindow } from "./PermissionsWindow";
+import { InstructionsDialog } from "./ProjectDialogs";
+import { useProjectFolders, useProjectKnowledge } from "./queries";
+import { ScheduledWindow } from "./ScheduledWindow";
+import { RowAction, SideRow } from "./SideRow";
+import { useContextAdd } from "./useContextAdd";
+
+/** What a project has besides its chats: four quiet rows, each with a window behind it. */
+export function ProjectSide({ project }: { project: Project }) {
+  return (
+    <>
+      <InstructionsRow project={project} />
+      <ContextRow projectId={project.id} />
+      <ScheduledRow project={project} />
+      <PermissionsRow projectId={project.id} />
+    </>
+  );
+}
+
+function InstructionsRow({ project }: { project: Project }) {
+  const [open, setOpen] = useState(false);
+  const note = project.instructions.trim().split("\n", 1)[0];
+  return (
+    <>
+      <SideRow
+        icon={ScrollText}
+        name="Instructions"
+        note={note}
+        onOpen={() => setOpen(true)}
+        action={
+          <RowAction
+            label={note ? "Edit instructions" : "Add instructions"}
+            onClick={() => setOpen(true)}
+          >
+            {note ? "Edit" : "Add"}
+          </RowAction>
+        }
+      />
+      <InstructionsDialog project={project} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}
+
+function ContextRow({ projectId }: { projectId: string }) {
+  const knowledge = useProjectKnowledge(projectId);
+  const folders = useProjectFolders(projectId);
+  const [open, setOpen] = useState(false);
+  const add = useContextAdd(projectId, open);
+  const error = knowledge.error ?? folders.error;
+  const loaded = knowledge.data && !folders.isPending;
+  return (
+    <>
+      <SideRow
+        icon={Files}
+        name="Context"
+        note={
+          add.adding
+            ? "Adding files…"
+            : loaded
+              ? contextCounts(knowledge.data.files.length, folders.data.length)
+              : undefined
+        }
+        error={error && errorMessage(error)}
+        onOpen={() => setOpen(true)}
+        action={
+          <ContextAddMenu add={add}>
+            <RowAction label="Add context">Add</RowAction>
+          </ContextAddMenu>
+        }
+      />
+      <ContextWindow projectId={projectId} add={add} open={open} onOpenChange={setOpen} />
+      {add.parts}
+    </>
+  );
+}
+
+function ScheduledRow({ project }: { project: Project }) {
+  const { data, error, isPending } = useScheduledTasks();
+  const [open, setOpen] = useState(false);
+  const [creating, setCreating] = useState(false);
+  const tasks = data.filter((t) => t.projectId === project.id);
+  const [only] = tasks;
+  const note =
+    tasks.length > 1 ? count(tasks.length, "task") : only ? describeNext(only) : undefined;
+  return (
+    <>
+      <SideRow
+        icon={Clock}
+        name="Scheduled"
+        note={note}
+        error={error && errorMessage(error)}
+        // Nothing to list yet: straight to a new task.
+        onOpen={() => (tasks.length === 0 && !isPending && !error ? setCreating : setOpen)(true)}
+        action={
+          <RowAction label="Add scheduled task" onClick={() => setCreating(true)}>
+            Add
+          </RowAction>
+        }
+      />
+      <ScheduledWindow
+        tasks={tasks}
+        error={error}
+        open={open}
+        onOpenChange={setOpen}
+        onAdd={() => setCreating(true)}
+      />
+      <TaskDialog
+        open={creating}
+        onOpenChange={setCreating}
+        projectId={project.id}
+        stacked={open}
+        onSaved={(t) => toast(`Created “${t.name}”`)}
+      />
+    </>
+  );
+}
+
+function PermissionsRow({ projectId }: { projectId: string }) {
+  const rows = useCapabilityRows(undefined, projectId);
+  const grants = useLevelGrants("project", projectId);
+  const [open, setOpen] = useState(false);
+  const error = rows.error ?? grants.error;
+  const set = (rows.data ?? []).flatMap((r) =>
+    r.projectLevel === null
+      ? []
+      : [`${CAPABILITY_LABELS[r.capability]}: ${LEVEL_LABELS[r.projectLevel]}`],
+  );
+  const allowed = (grants.data ?? []).filter((g) => g.state === "allowed").length;
+  const asks = (grants.data ?? []).length - allowed;
+  const parts = [
+    // More than two don't fit beside the name.
+    ...(set.length > 2 ? [`${set.length} changed`] : set),
+    ...(allowed > 0 ? [`${allowed} allowed`] : []),
+    ...(asks > 0 ? [`${asks} asking`] : []),
+  ];
+  return (
+    <>
+      <SideRow
+        icon={ShieldCheck}
+        name="Permissions"
+        note={rows.data && grants.data ? parts.join(" · ") || "Default" : undefined}
+        error={error && errorMessage(error)}
+        onOpen={() => setOpen(true)}
+        action={
+          <RowAction label="Edit permissions" onClick={() => setOpen(true)}>
+            Edit
+          </RowAction>
+        }
+      />
+      <PermissionsWindow projectId={projectId} open={open} onOpenChange={setOpen} />
+    </>
+  );
+}

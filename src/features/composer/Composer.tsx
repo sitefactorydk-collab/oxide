@@ -38,7 +38,8 @@ const MAX_HEIGHT = 320;
 
 /**
  * The message composer.
- * - `home`: large box with the toolbar inside (new-chat screen).
+ * - `home`: large box; the folders, the permission mode and the model stand below it (New chat
+ *   and a project's page).
  * - `reply`: compact box with the toolbar underneath (conversation view).
  *
  * Files can be added with the "+" menu (native picker), by dropping them anywhere on the
@@ -233,7 +234,7 @@ export function Composer({
       ref={textareaRef}
       aria-label={t("composer.message")}
       aria-describedby="composer-hint"
-      rows={variant === "home" ? 2 : 1}
+      rows={1}
       value={value}
       autoFocus={autoFocus}
       placeholder={
@@ -247,7 +248,7 @@ export function Composer({
       onPaste={onPaste}
       className={cn(
         "block w-full resize-none bg-transparent text-prose leading-6 text-fg outline-none",
-        variant === "home" ? "min-h-12 px-1" : "min-h-6 py-1",
+        variant === "home" ? "min-h-10 px-1" : "min-h-6 py-1",
       )}
     />
   );
@@ -309,6 +310,15 @@ export function Composer({
     </>
   );
 
+  const modeMenu = (
+    <PermissionModeMenu
+      conversationId={conversationId}
+      projectId={projectId}
+      modelSeesImages={model?.capabilities.images ?? true}
+    />
+  );
+  const modelPicker = <ModelPicker value={modelId} onChange={onModelChange} />;
+
   return (
     <div className="w-full">
       <span id="composer-hint" className="sr-only">
@@ -317,10 +327,10 @@ export function Composer({
       <div
         className={cn(
           "rounded-2xl border border-line bg-raised shadow-composer transition-colors focus-within:border-line-strong",
-          variant === "home" ? "px-3 pb-2.5 pt-3.5" : "px-3 py-2",
+          variant === "home" ? "px-3 pb-[5px] pt-[11px]" : "px-3 py-2",
         )}
       >
-        <FolderChips folders={folders.folders} onRemove={folders.remove} />
+        {variant === "reply" && <FolderChips folders={folders.folders} onRemove={folders.remove} />}
         {files.items.length > 0 && (
           <AttachmentChips
             items={files.items}
@@ -332,15 +342,9 @@ export function Composer({
         {variant === "home" ? (
           <>
             {textarea}
-            <div className="mt-2 flex items-center gap-1">
+            <div className="-ml-1.5 mt-1.5 flex items-center gap-1">
               {tools}
               <div className="flex-1" />
-              <PermissionModeMenu
-                conversationId={conversationId}
-                projectId={projectId}
-                modelSeesImages={model?.capabilities.images ?? true}
-              />
-              <ModelPicker value={modelId} onChange={onModelChange} />
               {mic}
               {sendButton}
             </div>
@@ -353,6 +357,18 @@ export function Composer({
           </div>
         )}
       </div>
+
+      {variant === "home" && (
+        <div className="mt-1 flex items-start gap-3 px-3">
+          <div className="min-w-0 flex-1">
+            <FolderChips quiet folders={folders.folders} onRemove={folders.remove} />
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            {modelPicker}
+            {modeMenu}
+          </div>
+        </div>
+      )}
 
       {variant === "reply" && (
         <div className="mt-1.5 flex items-center gap-1 px-1">
@@ -368,12 +384,8 @@ export function Composer({
               streaming={streaming}
             />
           )}
-          <PermissionModeMenu
-            conversationId={conversationId}
-            projectId={projectId}
-            modelSeesImages={model?.capabilities.images ?? true}
-          />
-          <ModelPicker value={modelId} onChange={onModelChange} />
+          {modeMenu}
+          {modelPicker}
         </div>
       )}
 

@@ -61,6 +61,8 @@
 @theme {
   --container-thread: 48rem;
   --container-page: 60rem;
+  /* A project's page: 720 + 64 + 320 px, and its padding. */
+  --container-project: 72rem;
   --spacing-titlebar: 44px;
 }
 

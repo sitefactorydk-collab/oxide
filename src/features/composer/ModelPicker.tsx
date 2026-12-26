@@ -55,7 +55,11 @@ export function ModelPicker({
           <ChevronDown className="size-3.5 shrink-0" />
         </button>
       </MenuTrigger>
-      <MenuContent align="end" className="max-h-[min(70vh,560px)] w-72 overflow-y-auto">
+      <MenuContent
+        align="end"
+        collisionPadding={8}
+        className="max-h-[min(var(--radix-dropdown-menu-content-available-height),560px)] w-72 overflow-y-auto"
+      >
         <MenuRadioGroup value={value} onValueChange={onChange}>
           {lists.map((list, i) => {
             const models = list.models.filter((m) => showUnsupported || isUsable(m));

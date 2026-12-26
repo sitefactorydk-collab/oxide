@@ -9,7 +9,7 @@ import { useSettings } from "@/features/settings/queries";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
 import { useRunTask, useScheduledTasks, useSetTaskEnabled } from "./queries";
 import { RunStatusBadge } from "./RunStatusBadge";
-import { describeSchedule, formatWhen } from "./schedule";
+import { describeNext, describeSchedule } from "./schedule";
 import { TaskDialog } from "./TaskDialog";
 
 /** Scheduled tasks: saved prompts that run on their own, each run in a new chat. */
@@ -87,19 +87,12 @@ function RunsWhileOpenNote() {
 function TaskRow({ task }: { task: ScheduledTask }) {
   const setEnabled = useSetTaskEnabled();
   const run = useRunTask();
-  const when = task.enabled
-    ? task.nextRunAt
-      ? `Next: ${formatWhen(task.nextRunAt)}`
-      : "Nothing left to run"
-    : task.schedule.kind === "once" && task.lastRun
-      ? "Ran once"
-      : "Paused";
   return (
     <li className="flex items-center gap-3 px-4 py-3">
       <Link to={`/scheduled/${task.id}`} className="flex min-w-0 flex-1 flex-col gap-0.5">
         <span className="truncate text-md font-medium text-fg">{task.name}</span>
         <span className="truncate text-sm text-fg-muted">
-          {describeSchedule(task.schedule)} · {when}
+          {describeSchedule(task.schedule)} · {describeNext(task)}
         </span>
       </Link>
       {task.lastRun?.status === "waitingApproval" && task.lastRun.conversationId && (

@@ -83,7 +83,12 @@ export function PermissionModeMenu({
           </button>
         </MenuTrigger>
       </Tooltip>
-      <MenuContent align="end" side="top" className="w-80">
+      <MenuContent
+        align="end"
+        side="top"
+        collisionPadding={8}
+        className="max-h-(--radix-dropdown-menu-content-available-height) w-80 overflow-y-auto"
+      >
         <MenuLabel>How much Oxide asks</MenuLabel>
         <MenuRadioGroup value={mode} onValueChange={(v) => setMode(v as PermissionMode)}>
           {(["manual", "auto"] as const).map((m) => (

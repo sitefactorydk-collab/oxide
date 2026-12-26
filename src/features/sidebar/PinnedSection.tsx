@@ -300,14 +300,17 @@ function ProjectRow({
         </MenuRoot>
       </div>
       {expanded && (
-        <ul aria-label={`Chats in ${project.name}`} className="mt-px flex flex-col gap-px">
+        <ul
+          aria-label={`Chats in ${project.name}`} // The line hangs from the middle of the project's icon, from the first chat to View all.
+          className="relative mt-px flex flex-col gap-px before:absolute before:inset-y-0.5 before:left-[18px] before:w-px before:bg-line-strong before:content-['']"
+        >
           {chats.slice(0, PROJECT_CHATS_SHOWN).map((c) => (
             <ChatRow key={c.id} convo={c} active={c.id === activeChatId} nested />
           ))}
           {chats.length === 0 ? (
-            <li className="ml-4 px-2.5 py-1.5 text-sm text-fg-subtle">No chats yet</li>
+            <li className="ml-6 px-2.5 py-1.5 text-sm text-fg-subtle">No chats yet</li>
           ) : (
-            <li className="ml-4">
+            <li className="ml-6">
               <Link
                 to={`/project/${project.id}`}
                 className="flex h-8 items-center rounded-lg px-2.5 text-sm text-fg-subtle hover:bg-hover hover:text-fg"

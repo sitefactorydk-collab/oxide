@@ -9,10 +9,14 @@ export interface FileDropHandlers {
   onFiles: (files: File[]) => void;
 }
 
+/** Windows open over the page that take every drop while they're there. */
+let takers = 0;
+
 /**
  * Window-wide file drag-and-drop. Returns whether files are being dragged over the window.
+ * With `takeAll` (a window over the page), drops come here and not to the composer behind it.
  */
-export function useFileDrop(handlers: FileDropHandlers): boolean {
+export function useFileDrop(handlers: FileDropHandlers, takeAll = false): boolean {
   const [dragging, setDragging] = useState(false);
   const cb = useRef(handlers);
   useEffect(() => {
@@ -20,16 +24,26 @@ export function useFileDrop(handlers: FileDropHandlers): boolean {
   }, [handlers]);
 
   useEffect(() => {
+    if (!takeAll) return;
+    takers += 1;
+    return () => {
+      takers -= 1;
+    };
+  }, [takeAll]);
+
+  useEffect(() => {
+    const mine = () => takeAll || takers === 0;
     if (inTauri) {
       let alive = true;
       let unlisten: (() => void) | undefined;
       onNativeFileDrop((e) => {
         // Drags over a Utility App's frame are the app's (AppFrame forwards them).
-        if (e.type === "enter" || e.type === "over") setDragging(!overOwnDropZone(e.position));
+        if (e.type === "enter" || e.type === "over")
+          setDragging(mine() && !overOwnDropZone(e.position));
         else if (e.type === "leave") setDragging(false);
         else {
           setDragging(false);
-          if (e.paths.length && !overOwnDropZone(e.position)) cb.current.onPaths(e.paths);
+          if (e.paths.length && mine() && !overOwnDropZone(e.position)) cb.current.onPaths(e.paths);
         }
       })
         .then((u) => {
@@ -49,7 +63,7 @@ export function useFileDrop(handlers: FileDropHandlers): boolean {
       if (!hasFiles(e)) return;
       e.preventDefault();
       depth += 1;
-      setDragging(true);
+      setDragging(mine());
     };
     const onOver = (e: DragEvent) => {
       if (hasFiles(e)) e.preventDefault();
@@ -65,7 +79,7 @@ export function useFileDrop(handlers: FileDropHandlers): boolean {
       depth = 0;
       setDragging(false);
       const files = Array.from(e.dataTransfer?.files ?? []);
-      if (files.length) cb.current.onFiles(files);
+      if (files.length && mine()) cb.current.onFiles(files);
     };
     window.addEventListener("dragenter", onEnter);
     window.addEventListener("dragover", onOver);
@@ -77,7 +91,7 @@ export function useFileDrop(handlers: FileDropHandlers): boolean {
       window.removeEventListener("dragleave", onLeave);
       window.removeEventListener("drop", onDrop);
     };
-  }, []);
+  }, [takeAll]);
 
   return dragging;
 }

@@ -7,8 +7,12 @@ import { budgetPercent, formatTokens, knowledgeSummary } from "./knowledge";
 const sidebar = () => screen.getByRole("complementary", { name: "Sidebar" });
 const openMenu = (button: HTMLElement) => fireEvent.keyDown(button, { key: "Enter" });
 
-async function knowledgeCard() {
-  return screen.findByRole("region", { name: "Knowledge" });
+const row = (name: string) => screen.findByRole("region", { name });
+
+/** Opens the Context window from its row on the page. */
+async function openContext() {
+  fireEvent.click(within(await row("Context")).getByRole("button", { name: /^Context/ }));
+  return screen.findByRole("dialog", { name: "Context" });
 }
 
 describe("project page", () => {
@@ -30,10 +34,10 @@ describe("project page", () => {
 
   it("adds text and files to the knowledge, shows and removes them", async () => {
     renderApp("/project/p1");
-    let card = await knowledgeCard();
+    const card = await openContext();
     expect(await within(card).findByText(/No files yet/)).toBeInTheDocument();
 
-    openMenu(within(card).getByRole("button", { name: "Add knowledge" }));
+    openMenu(within(card).getByRole("button", { name: "Add context" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Add text content" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "Title" }), {
       target: { value: "Meeting notes" },
@@ -42,13 +46,12 @@ describe("project page", () => {
       target: { value: "We ship on Friday." },
     });
     fireEvent.click(screen.getByRole("button", { name: "Add content" }));
-    card = await knowledgeCard();
     expect(await within(card).findByRole("button", { name: /^Meeting notes/ })).toBeInTheDocument();
     expect(within(card).getByText(/of the knowledge budget/)).toBeInTheDocument();
     expect(within(card).getByRole("meter", { name: "Knowledge budget used" })).toBeInTheDocument();
 
     // Upload (browser file input) a text file and an image: the image is refused.
-    const input = screen.getByLabelText("Upload knowledge files");
+    const input = screen.getByLabelText("Upload files to Context");
     fireEvent.change(input, {
       target: {
         files: [
@@ -66,7 +69,7 @@ describe("project page", () => {
     const viewer = await screen.findByRole("dialog", { name: "notes.md" });
     expect(within(viewer).getByText("hello world")).toBeInTheDocument();
     fireEvent.click(within(viewer).getByRole("button", { name: "Close" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    await waitFor(() => expect(viewer).not.toBeInTheDocument());
 
     fireEvent.click(within(card).getByRole("button", { name: "Remove notes.md" }));
     await waitFor(() =>
@@ -78,8 +81,8 @@ describe("project page", () => {
   it("says when the knowledge is too large and will be searched", async () => {
     renderApp("/project/p2");
     fakeState().settings.projects.knowledgeBudget = 5;
-    const card = await knowledgeCard();
-    openMenu(within(card).getByRole("button", { name: "Add knowledge" }));
+    let card = await openContext();
+    openMenu(within(card).getByRole("button", { name: "Add context" }));
     fireEvent.click(await screen.findByRole("menuitem", { name: "Add text content" }));
     fireEvent.change(await screen.findByRole("textbox", { name: "Content" }), {
       target: { value: "Broad beans go in early. ".repeat(4) },
@@ -88,13 +91,19 @@ describe("project page", () => {
     expect(await within(card).findByText(/Chats search the files/)).toBeInTheDocument();
     expect(within(card).getByRole("button", { name: /^Untitled/ })).toBeInTheDocument();
 
-    // Raising the budget in Settings updates the card.
+    // Raising the budget in Settings shows on the page at once.
+    fireEvent.click(within(card).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(card).not.toBeInTheDocument());
     fireEvent.keyDown(window, { key: ",", ctrlKey: true });
     fireEvent.click(await screen.findByRole("button", { name: "Memory" }));
     const field = await screen.findByRole("spinbutton", { name: /Knowledge budget/ });
     // (The page still shows 40,000: the 5 above was set behind its back.)
     fireEvent.change(field, { target: { value: "30000" } });
     fireEvent.blur(field);
+    await waitFor(() => expect(fakeState().settings.projects.knowledgeBudget).toBe(30000));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: "Escape" });
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    card = await openContext();
     expect(await within(card).findByText(/of the knowledge budget/)).toBeInTheDocument();
     expect(fakeState().settings.projects.knowledgeBudget).toBe(30000);
   });
