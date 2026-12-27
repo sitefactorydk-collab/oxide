@@ -23,6 +23,9 @@ export const githubKeys = {
     [...githubKeys.all, "branches", account, owner, repo] as const,
 };
 
+/** What a game of Creative Studio is called where an app's id is expected. */
+export const githubIdOfGame = (gameId: string) => `game:${gameId}`;
+
 export function useGitHubAccounts() {
   return useQuery({
     queryKey: githubKeys.accounts(),
@@ -146,7 +149,8 @@ export function usePush(appId: string) {
   });
 }
 
-export function usePull(appId: string) {
+/** `onPulled`: files here may have changed, also when only some of them could be written. */
+export function usePull(appId: string, onPulled?: () => void) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(commands.githubPull(appId)),
@@ -157,6 +161,7 @@ export function usePull(appId: string) {
       void qc.invalidateQueries({ queryKey: appKeys.bundle(appId) });
       void qc.invalidateQueries({ queryKey: appKeys.list() });
     },
+    onSettled: () => onPulled?.(),
   });
 }
 

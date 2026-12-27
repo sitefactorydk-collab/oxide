@@ -6075,9 +6075,13 @@ message: string;
  */
 problem: string | null; 
 /**
- * The files come from the builder's draft (else from the saved app).
+ * The files come from the builder's draft (else from the saved app). Always for a game.
  */
-fromDraft: boolean }
+fromDraft: boolean; 
+/**
+ * Files of a game that don't go to GitHub, with why (`big.glb (larger than 25 MB)`).
+ */
+leftOut: string[] }
 /**
  * How the app and its repository compare.
  */

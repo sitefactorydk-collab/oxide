@@ -155,6 +155,19 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Games on GitHub (user's request) — 2026-12-27
+Status: written; library crates, frontend and Vitest green on Linux. Windows run: `scripts\win\games-github.cmd` (bindings, every check, commit, then the app). `src-tauri` has two small changes that only Windows has compiled so far.
+
+Done:
+- **A GitHub button beside Checkpoints** on a game's page, with the App Builder's panel (`GitHubPanel`, `kind="game"`) and the dot for changes to push (`GitHubButton`, now shared). The panel lies over the game in windows under 1700 px and beside it in wider ones. It follows file changes by itself (`useGameReload`).
+- **The same links and commands:** a game is `game:<id>` where an app's id is expected (`github_id_of_game`, `app_github`); no new command, permission or migration. The link goes when the game leaves the shelf; the repository stays.
+- **What is pushed** (`apps/github/games.rs`): the folder without hidden files, what the root `.gitignore` names (new crate `ignore`), `node_modules`, `_to_delete` and files over 25 MB, which the panel lists (`GitHubStatus.leftOut`). A file on GitHub that can't be pushed any more stays there. Hashes are remembered by size and time. When GitHub asks to wait during a push of many files, Oxide waits.
+- **Pull** works per file: what only GitHub changed is taken, what only the user changed stays, GitHub's wins where both did. Checkpoints before and after (`Games::bring_in`), then the game reloads. The first pull after linking an existing repository takes all its files. A branch without the game's page is refused. When a file can't be written, the link stays where it was and the pull can be repeated.
+
+Not built: importing a game from GitHub on the Games shelf.
+
+Manual check: open a game → GitHub → create a private repository → Push; look at it on github.com; let the AI change something → the dot comes back → Push; edit a file on github.com → Refresh → Pull → the game reloads, and Checkpoints → "Before pulling from GitHub" undoes it.
+
 ## Phase 54b, part 3 — Save to project context — 2026-12-26
 The user's idea: what a chat found out becomes a Markdown note in its project's Context, so later chats can use it.
 

@@ -10,6 +10,7 @@ import type {
   Result,
   commands as RealCommands,
 } from "@/bindings";
+import { fakeCheckpoint, fakeGames } from "./fakeGames";
 import { fakeAppCommands, fakeApps, fakeBundle, fakeManifest, replaceDraftFiles } from "./fakeApps";
 
 /**
@@ -107,6 +108,10 @@ export function editOnGitHub(full: string, changes: Record<string, string | null
   return sha;
 }
 
+/** The game behind an id like `game:game-1`. */
+const gameOf = (id: string) =>
+  id.startsWith("game:") ? fakeGames().games.find((x) => x.id === id.slice(5)) : undefined;
+
 const hidden = (p: string) => p.split("/").some((s) => s.startsWith("."));
 
 function readme(name: string, full: string): string {
@@ -115,6 +120,14 @@ function readme(name: string, full: string): string {
 
 /** The app's files as a push sends them. */
 function localTree(appId: string, link: GitHubLink | null): Record<string, string> | null {
+  const game = gameOf(appId);
+  if (game) {
+    const files = [...fakeGames().files].filter(([p]) => !hidden(p) && !p.startsWith("big/"));
+    return {
+      "README.md": `# ${game.title}\n`,
+      ...Object.fromEntries(files.map(([p, c]) => [p, c ?? "(binary)"])),
+    };
+  }
   const a = fakeApps();
   const b = a.drafts.get(appId) ?? a.apps.get(appId);
   if (!b) return null;
@@ -145,6 +158,8 @@ function changes(
 function message(appId: string, link: GitHubLink): string {
   const a = fakeApps();
   const name = (a.drafts.get(appId) ?? a.apps.get(appId))?.app.manifest.name ?? appId;
+  const game = gameOf(appId);
+  if (game) return link.syncedAt === null ? `Add ${game.title}` : `Update ${game.title}`;
   const labels = (a.checkpoints.get(appId) ?? [])
     .filter((c) => c.kind === "model" && (link.syncedAt === null || c.createdAt >= link.syncedAt))
     .reverse()
@@ -156,7 +171,12 @@ function message(appId: string, link: GitHubLink): string {
 
 function status(appId: string, refresh: boolean): GitHubStatus {
   const a = fakeApps();
-  const fromDraft = a.drafts.has(appId);
+  const fromDraft = a.drafts.has(appId) || gameOf(appId) !== undefined;
+  const leftOut = gameOf(appId)
+    ? [...fakeGames().files.keys()]
+        .filter((p) => p.startsWith("big/"))
+        .map((p) => `${p} (larger than 25 MB)`)
+    : [];
   const entry = g.links.get(appId);
   if (!entry) {
     return {
@@ -168,6 +188,7 @@ function status(appId: string, refresh: boolean): GitHubStatus {
       message: "",
       problem: null,
       fromDraft,
+      leftOut: [],
     };
   }
   const { link, files } = entry;
@@ -182,6 +203,7 @@ function status(appId: string, refresh: boolean): GitHubStatus {
     message: message(appId, link),
     problem: null,
     fromDraft,
+    leftOut,
   };
   if (!refresh) return base;
   if (link.account && !g.accounts.some((x) => x.login === link.account)) {
@@ -338,7 +360,8 @@ export function fakeGitHubCommands(): Pick<
       } catch {
         id = null;
       }
-      return ok({ files: own.length, appId: id, canPull: id === appId, empty: own.length === 0 });
+      const canPull = gameOf(appId) ? own.includes("index.html") : id === appId;
+      return ok({ files: own.length, appId: id, canPull, empty: own.length === 0 });
     },
     githubLinkNew: (appId, req) => {
       const full = `${req.owner}/${req.name}`;
@@ -411,6 +434,26 @@ export function fakeGitHubCommands(): Pick<
       if (!e) return fail("The app isn't linked to GitHub.");
       const repo = g.repos.get(`${e.link.owner}/${e.link.repo}`);
       if (!repo) return fail("Oxide can't find the repository.");
+      if (gameOf(appId)) {
+        const files = fakeGames().files;
+        const own = Object.entries(repo.files).filter(([p]) => !hidden(p));
+        for (const [p, c] of own) if (p !== "README.md") files.set(p, c);
+        const checkpoint = fakeCheckpoint(
+          "pulled",
+          `Pulled from GitHub (${repo.head.slice(0, 7)})`,
+        );
+        fakeGames().checkpoints.unshift(checkpoint);
+        e.files = Object.fromEntries(own);
+        e.link.headSha = repo.head;
+        e.link.syncedAt = Date.now();
+        return ok({
+          sha: repo.head,
+          files: own.length,
+          skipped: [],
+          checkpoint: checkpoint.id,
+          status: status(appId, true),
+        });
+      }
       const a = fakeApps();
       const current = a.drafts.get(appId) ?? a.apps.get(appId);
       if (!current) return fail("app not found");

@@ -1,6 +1,7 @@
 //! Utility Apps on GitHub (Phase 29): sign-in (device flow or a token), linking an app to a
 //! repository, the sync status, diffs, push, pull and import. Only the main window calls
-//! these; apps and the builder's Preview never reach GitHub.
+//! these; apps and the builder's Preview never reach GitHub. Where an `app_id` is asked for,
+//! `game:<id>` is a game of Creative Studio.
 
 use oxide_core::{
     AppImportPreview, GitHubAccount, GitHubBranch, GitHubBranchInfo, GitHubDeviceCode,

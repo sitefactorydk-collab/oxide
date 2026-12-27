@@ -6,8 +6,8 @@
 //!
 //! A game is an ordinary folder of the user's with a page that starts it. Oxide keeps where
 //! it is and the project it belongs to (`oxide-store`'s `games`), and serves it while it is
-//! played ([`crate::preview::Previews::mount_game`]). Only the Code view, a restore and a new game write in a
-//! game's folder.
+//! played ([`crate::preview::Previews::mount_game`]). Only the Code view, a restore, a pull from
+//! GitHub and a new game write in a game's folder.
 
 pub mod assets;
 pub mod blender;
@@ -131,7 +131,7 @@ impl Games {
         .await
     }
 
-    async fn get(&self, id: &str) -> Result<Game, AgentError> {
+    pub(crate) async fn get(&self, id: &str) -> Result<Game, AgentError> {
         let mut game = self.0.store.get_game(id).await?;
         blocking(move || {
             game.problem = problem_of(&game);
@@ -267,6 +267,11 @@ impl Games {
         self.sessions().remove(id);
         self.seen_assets().remove(id);
         self.0.previews.unmount_game(id);
+        // Its repository stays on GitHub.
+        let github = oxide_core::github_id_of_game(id);
+        if let Err(e) = self.0.store.delete_app_github(&github).await {
+            tracing::warn!("couldn't forget a game's link to GitHub: {e}");
+        }
         if let Some(dir) = self.dir_of(id)
             && let Err(e) = tokio::fs::remove_dir_all(&dir).await
             && e.kind() != std::io::ErrorKind::NotFound

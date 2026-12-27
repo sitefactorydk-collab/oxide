@@ -687,10 +687,12 @@ impl Reports {
             GitHubError::Http {
                 status: 422,
                 message,
+                ..
             } => invalid(format!("GitHub didn't accept the report: {message}")),
             GitHubError::Http {
                 status: 403,
                 message,
+                ..
             } if !message.contains("limit") => invalid(format!(
                 "{message} If you signed in with a token, it needs permission to create \
                      issues (the public_repo scope, or Issues: write)."

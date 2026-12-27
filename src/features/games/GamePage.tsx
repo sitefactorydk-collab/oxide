@@ -22,6 +22,9 @@ import { commands, type Game, type GameSession } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
 import { CodePane } from "@/features/builder/CodePane";
 import { ViewTabs } from "@/features/builder/ViewTabs";
+import { GitHubButton } from "@/features/github/GitHubButton";
+import { GitHubPanel } from "@/features/github/GitHubPanel";
+import { githubIdOfGame } from "@/features/github/queries";
 import { errorMessage, unwrap } from "@/lib/api";
 import { useInserts } from "@/features/composer/inserts";
 import { cn } from "@/lib/cn";
@@ -132,6 +135,8 @@ function Studio({ game }: { game: Game }) {
   const output = useGameOutput();
   const [tab, setTab] = useState<Tab>("play");
   const [looking, setLooking] = useState(false);
+  const [github, setGitHub] = useState(false);
+  const githubId = githubIdOfGame(game.id);
   const [params, setParams] = useSearchParams();
   const { chats, chat, isPending } = useGameChats(game, params.get("chat"));
   const pick = (chatId: string) => setParams({ chat: chatId }, { replace: true });
@@ -177,9 +182,10 @@ function Studio({ game }: { game: Game }) {
             <span title={game.folder}>{game.folder}</span>
           </p>
         </div>
+        <GitHubButton appId={githubId} open={github} onToggle={() => setGitHub((g) => !g)} />
         <GameCheckpoints gameId={game.id} onRestored={play.changed} />
       </header>
-      <div className="flex min-h-0 flex-1">
+      <div className="relative flex min-h-0 flex-1">
         {chatOpen && (
           <section
             aria-label="Game chat"
@@ -299,6 +305,16 @@ function Studio({ game }: { game: Game }) {
             )}
           </div>
         </section>
+        {github && (
+          <GitHubPanel
+            appId={githubId}
+            appName={game.title}
+            description=""
+            kind="game"
+            onPulled={() => void play.changed()}
+            onClose={() => setGitHub(false)}
+          />
+        )}
       </div>
     </div>
   );

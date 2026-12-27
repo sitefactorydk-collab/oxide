@@ -17,6 +17,9 @@ use tokio::net::{TcpListener, TcpStream};
 use super::*;
 use crate::apps::builder::{BuilderSink, NoBuilderSink};
 
+#[path = "github_games_tests.rs"]
+mod games_tests;
+
 const MODEL: &str = "lmstudio/fake-model";
 
 // ---- the fake GitHub ----
@@ -49,6 +52,8 @@ struct State {
     log: Vec<String>,
     /// The next ref update is refused (someone pushed in between).
     race: bool,
+    /// So many more blobs are refused with "wait 0 s".
+    busy: u32,
 }
 
 impl State {
@@ -474,6 +479,12 @@ fn repo_route(
             None => err("404 Not Found", "Not Found"),
         },
         ("POST", ["git", "blobs"]) if empty => git_empty(),
+        ("POST", ["git", "blobs"]) if s.busy > 0 => {
+            s.busy -= 1;
+            let mut a = err("403 Forbidden", "You have exceeded a secondary rate limit.");
+            a.1.push(("Retry-After".into(), "0".into()));
+            a
+        }
         ("POST", ["git", "blobs"]) => {
             let bytes = base64::engine::general_purpose::STANDARD
                 .decode(body["content"].as_str().unwrap_or(""))

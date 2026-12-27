@@ -12,8 +12,13 @@
 //! the saved app when there is no draft), plus a `README.md` Oxide writes from the manifest
 //! when the app has none of its own. Hidden files (`.github/`, `.gitignore`) are GitHub's:
 //! never pushed, deleted or pulled. Tokens live in the keychain (`github:<login>`).
+//!
+//! Games of Creative Studio go to GitHub the same way, under the id `game:<id>`; what differs
+//! (their files are a folder of the user's, and can be many and large) is in [`games`].
 
-use std::collections::{BTreeMap, HashMap};
+mod games;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -25,8 +30,8 @@ use oxide_core::{
     GitHubBranchInfo, GitHubDeviceCode, GitHubFileDiff, GitHubFiles, GitHubKeyHit, GitHubLink,
     GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest, GitHubPushed,
     GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, MAX_APP_BYTES, MAX_APP_FILE_BYTES,
-    MAX_APP_FILES, git_blob_sha, github_app_path, github_commit_message, github_readme,
-    github_secret_name, parse_github_repo,
+    MAX_APP_FILES, git_blob_sha, github_app_path, github_commit_message, github_game,
+    github_readme, github_secret_name, parse_github_repo,
 };
 use oxide_store::{Secret, SecretStore, Store, StoreError};
 use reqwest::{Method, StatusCode, header::HeaderMap};
@@ -35,6 +40,7 @@ use serde_json::{Value, json};
 use super::builder::AppBuilder;
 use super::{UtilityApps, manifest_of};
 use crate::AgentError;
+use crate::games::Games;
 
 /// Oxide's GitHub OAuth App (device flow; a client ID is public). A build can set its own
 /// with `OXIDE_GITHUB_CLIENT_ID`.
@@ -51,6 +57,9 @@ pub const GITHUB_WEB: &str = "https://github.com";
 const IMPORT_TTL: Duration = Duration::from_secs(30 * 60);
 /// Most bytes a repository's zip may have.
 const MAX_ZIPBALL: u64 = 60 * 1024 * 1024;
+/// The longest and the most waits GitHub can ask for during a push.
+const MAX_WAIT_SECS: u64 = 120;
+const MAX_WAITS: u32 = 10;
 /// The mode of a normal file in a git tree.
 const FILE_MODE: &str = "100644";
 
@@ -65,7 +74,12 @@ pub enum GitHubError {
     NotFastForward,
     /// GitHub answered with an error.
     #[error("{message}")]
-    Http { status: u16, message: String },
+    Http {
+        status: u16,
+        message: String,
+        /// Seconds GitHub asks to wait before the next request.
+        retry_after: Option<u64>,
+    },
     /// GitHub couldn't be reached.
     #[error("Can't reach GitHub: {0}")]
     Offline(String),
@@ -75,6 +89,8 @@ pub enum GitHubError {
     Agent(#[from] AgentError),
     #[error(transparent)]
     Store(#[from] StoreError),
+    #[error("Oxide couldn't keep the files from GitHub: {0}")]
+    Io(#[from] std::io::Error),
 }
 
 impl GitHubError {
@@ -157,10 +173,57 @@ struct RemoteTree {
     skipped: Vec<String>,
 }
 
-/// GitHub for Utility Apps.
+/// Where a local file's content is.
+enum Content {
+    Bytes(Vec<u8>),
+    File(std::path::PathBuf),
+}
+
+struct LocalFile {
+    sha: String,
+    content: Content,
+}
+
+impl LocalFile {
+    fn new(bytes: Vec<u8>) -> Self {
+        Self {
+            sha: git_blob_sha(&bytes),
+            content: Content::Bytes(bytes),
+        }
+    }
+
+    /// Its content now (a game's file may have changed since it was listed).
+    async fn read(&self, path: &str) -> Result<Vec<u8>> {
+        match &self.content {
+            Content::Bytes(b) => Ok(b.clone()),
+            Content::File(p) => tokio::fs::read(p)
+                .await
+                .map_err(|e| invalid(format!("{path} couldn't be read: {e}"))),
+        }
+    }
+}
+
+type LocalFiles = BTreeMap<String, LocalFile>;
+
+/// What an app or a game has here, as a push sends it.
+struct LocalTree {
+    files: LocalFiles,
+    /// Files that are here but don't go to GitHub, so they don't count as deleted.
+    kept: BTreeSet<String>,
+    /// Those the user should know about, with why.
+    left_out: Vec<String>,
+    from_draft: bool,
+    /// The app's or the game's name.
+    name: String,
+    /// The README Oxide writes for it.
+    readme: String,
+}
+
+/// GitHub for Utility Apps and games.
 #[derive(Clone)]
 pub struct GitHub {
     inner: Arc<Inner>,
+    games: Option<Games>,
 }
 
 struct Inner {
@@ -172,6 +235,8 @@ struct Inner {
     client_id: String,
     flows: Mutex<HashMap<String, DeviceFlow>>,
     imports: Mutex<HashMap<String, PendingLink>>,
+    /// Hashes of the games' files, so only what changed is read again.
+    hashes: Mutex<HashMap<String, games::Hashes>>,
 }
 
 impl GitHub {
@@ -203,8 +268,16 @@ impl GitHub {
                 client_id: client_id.to_owned(),
                 flows: Mutex::new(HashMap::new()),
                 imports: Mutex::new(HashMap::new()),
+                hashes: Mutex::new(HashMap::new()),
             }),
+            games: None,
         }
+    }
+
+    /// Creative Studio's games can go to GitHub too.
+    pub fn with_games(mut self, games: Games) -> Self {
+        self.games = Some(games);
+        self
     }
 
     fn apps(&self) -> &UtilityApps {
@@ -353,7 +426,7 @@ impl GitHub {
     async fn need_token(&self, login: &str) -> Result<Secret> {
         if login.is_empty() {
             return Err(GitHubError::SignIn(
-                "Choose a signed-in GitHub account for this app first.".into(),
+                "Choose a signed-in GitHub account first.".into(),
             ));
         }
         self.token(login)
@@ -719,6 +792,7 @@ impl GitHub {
         .map_err(|e| match e.status() {
             Some(404) => GitHubError::Http {
                 status: 404,
+                retry_after: None,
                 message: format!(
                     "Oxide can't find {owner}/{repo} on GitHub. Check the name, or sign in with \
                      an account that can see it."
@@ -765,9 +839,11 @@ impl GitHub {
         }
     }
 
-    /// A commit's tree: the app's files and the rest (skipped, with why).
+    /// A commit's tree: the app's files and the rest (skipped, with why). `app_id` says
+    /// whether an app's or a game's rules hold.
     async fn remote_tree(
         &self,
+        app_id: &str,
         token: Option<&Secret>,
         owner: &str,
         repo: &str,
@@ -799,10 +875,9 @@ impl GitHub {
             )
             .await?;
         if t.get("truncated").and_then(Value::as_bool) == Some(true) {
-            return Err(invalid(
-                "The repository has too many files to be a Utility App.",
-            ));
+            return Err(invalid("The repository has too many files for Oxide."));
         }
+        let rules = Rules::of(app_id);
         let mut files = Vec::new();
         let mut skipped = Vec::new();
         let mut total = 0u64;
@@ -821,22 +896,32 @@ impl GitHub {
                 skipped.push(format!("{path} (a submodule)"));
                 continue;
             }
-            if !github_app_path(path) {
-                skipped.push(format!("{path} (not an app file)"));
+            if e.get("mode").and_then(Value::as_str) == Some("120000") {
+                skipped.push(format!("{path} (a link to another file)"));
+                continue;
+            }
+            if !(rules.path)(path) {
+                skipped.push(format!("{path} (not {} file)", rules.what));
                 continue;
             }
             let size = e.get("size").and_then(Value::as_u64).unwrap_or(0);
-            if size > MAX_APP_FILE_BYTES {
-                skipped.push(format!("{path} (larger than 2 MB)"));
+            if size > rules.max_file {
+                skipped.push(format!("{path} (larger than {} MB)", rules.max_file >> 20));
                 continue;
             }
-            if files.len() >= MAX_APP_FILES {
-                skipped.push(format!("{path} (the app has 200 files already)"));
+            if files.len() >= rules.max_files {
+                skipped.push(format!(
+                    "{path} (there are {} files already)",
+                    rules.max_files
+                ));
                 continue;
             }
             total += size;
-            if total > MAX_APP_BYTES {
-                return Err(invalid("The branch's files are larger than 20 MB."));
+            if total > rules.max_total {
+                return Err(invalid(format!(
+                    "The branch's files are larger than {} MB.",
+                    rules.max_total >> 20
+                )));
             }
             files.push(TreeFile {
                 path: path.to_owned(),
@@ -881,8 +966,12 @@ impl GitHub {
     async fn local_tree(
         &self,
         app_id: &str,
-        link: Option<&GitHubLink>,
-    ) -> Result<(BTreeMap<String, Vec<u8>>, bool, AppManifest)> {
+        link: &GitHubLink,
+        synced: &GitHubFiles,
+    ) -> Result<LocalTree> {
+        if let Some(id) = github_game(app_id) {
+            return self.game_tree(id, synced).await;
+        }
         let apps = self.apps();
         let from_draft = apps.has_draft(app_id);
         let files = if from_draft {
@@ -892,29 +981,39 @@ impl GitHub {
         };
         let manifest = manifest_of(&files)
             .map_err(|e| invalid(format!("The app can't go to GitHub: {e}.")))?;
-        let mut tree: BTreeMap<String, Vec<u8>> = files
+        let mut tree: LocalFiles = files
             .into_iter()
             .filter(|(p, _)| github_app_path(p))
+            .map(|(p, b)| (p, LocalFile::new(b)))
             .collect();
+        let readme = github_readme(&manifest, &link.owner, &link.repo);
         if !tree.contains_key(GITHUB_README) {
-            let (owner, repo) = link
-                .map(|l| (l.owner.as_str(), l.repo.as_str()))
-                .unwrap_or(("owner", app_id));
             tree.insert(
                 GITHUB_README.to_owned(),
-                github_readme(&manifest, owner, repo).into_bytes(),
+                LocalFile::new(readme.clone().into_bytes()),
             );
         }
-        Ok((tree, from_draft, manifest))
+        Ok(LocalTree {
+            files: tree,
+            kept: BTreeSet::new(),
+            left_out: Vec::new(),
+            from_draft,
+            name: manifest.name,
+            readme,
+        })
     }
 
     /// What changed in the app since the last sync.
-    fn changes(tree: &BTreeMap<String, Vec<u8>>, synced: &GitHubFiles) -> Vec<CheckpointChange> {
+    fn changes(tree: &LocalTree, synced: &GitHubFiles) -> Vec<CheckpointChange> {
         let mut out = Vec::new();
-        for (path, bytes) in tree {
-            let lines = || match std::str::from_utf8(bytes) {
-                Ok(t) => u32::try_from(t.lines().count()).unwrap_or(u32::MAX),
-                Err(_) => 1,
+        for (path, file) in &tree.files {
+            let lines = || match &file.content {
+                Content::Bytes(b) => match std::str::from_utf8(b) {
+                    Ok(t) => u32::try_from(t.lines().count()).unwrap_or(u32::MAX),
+                    Err(_) => 1,
+                },
+                // Not read just to count them.
+                Content::File(_) => 0,
             };
             match synced.get(path) {
                 None => out.push(CheckpointChange {
@@ -923,7 +1022,7 @@ impl GitHub {
                     added: lines(),
                     removed: 0,
                 }),
-                Some(h) if *h != git_blob_sha(bytes) => out.push(CheckpointChange {
+                Some(h) if *h != file.sha => out.push(CheckpointChange {
                     path: path.clone(),
                     kind: FileChangeKind::Changed,
                     added: 0,
@@ -933,7 +1032,7 @@ impl GitHub {
             }
         }
         for path in synced.keys() {
-            if !tree.contains_key(path) {
+            if !tree.files.contains_key(path) && !tree.kept.contains(path) {
                 out.push(CheckpointChange {
                     path: path.clone(),
                     kind: FileChangeKind::Deleted,
@@ -955,7 +1054,9 @@ impl GitHub {
         name: &str,
     ) -> String {
         let mut labels: Vec<String> = Vec::new();
-        if from_draft && let Ok(list) = self.store().app_checkpoints(app_id).await {
+        if let Some(id) = github_game(app_id) {
+            labels = self.game_labels(id, link.synced_at).await;
+        } else if from_draft && let Ok(list) = self.store().app_checkpoints(app_id).await {
             labels = list
                 .into_iter()
                 .rev()
@@ -981,13 +1082,14 @@ impl GitHub {
                 remote_sha: None,
                 message: String::new(),
                 problem: None,
-                from_draft: self.apps().has_draft(app_id),
+                from_draft: github_game(app_id).is_some() || self.apps().has_draft(app_id),
+                left_out: Vec::new(),
             });
         };
-        let (tree, from_draft, manifest) = self.local_tree(app_id, Some(&link)).await?;
+        let tree = self.local_tree(app_id, &link, &synced).await?;
         let changes = Self::changes(&tree, &synced);
         let message = self
-            .suggested_message(app_id, &link, from_draft, &manifest.name)
+            .suggested_message(app_id, &link, tree.from_draft, &tree.name)
             .await;
         let mut status = GitHubStatus {
             html_url: Some(link.html_url()),
@@ -997,7 +1099,8 @@ impl GitHub {
             remote_sha: None,
             message,
             problem: None,
-            from_draft,
+            from_draft: tree.from_draft,
+            left_out: tree.left_out,
         };
         if !refresh {
             return Ok(status);
@@ -1037,7 +1140,7 @@ impl GitHub {
             .store()
             .app_github(app_id)
             .await?
-            .ok_or_else(|| invalid("The app isn't linked to GitHub."))?;
+            .ok_or_else(|| not_linked(app_id))?;
         if !account.is_empty() && self.token(account).await?.is_none() {
             return Err(GitHubError::SignIn(format!(
                 "Sign in to GitHub as {account} first."
@@ -1055,7 +1158,11 @@ impl GitHub {
 
     // ---- linking ----
 
-    fn check_app(&self, app_id: &str) -> Result<()> {
+    async fn check_app(&self, app_id: &str) -> Result<()> {
+        if let Some(id) = github_game(app_id) {
+            self.games()?.folder(id).await?;
+            return Ok(());
+        }
         if super::builtin::find(app_id).is_some() {
             return Err(invalid(
                 "Built-in apps can't go to GitHub. Clone the app first, then link the copy.",
@@ -1071,7 +1178,7 @@ impl GitHub {
     /// Makes a repository for the app (with a README, so it has a branch to commit on) and
     /// links the app to it. The first push replaces that README.
     pub async fn link_new(&self, app_id: &str, req: &GitHubNewRepo) -> Result<GitHubStatus> {
-        self.check_app(app_id)?;
+        self.check_app(app_id).await?;
         if let Some(problem) = self.check_name(&req.account, &req.owner, &req.name).await? {
             return Err(invalid(problem));
         }
@@ -1167,7 +1274,19 @@ impl GitHub {
                 empty: true,
             });
         };
-        let tree = self.remote_tree(token.as_ref(), owner, repo, &head).await?;
+        let tree = self
+            .remote_tree(app_id, token.as_ref(), owner, repo, &head)
+            .await?;
+        if let Some(id) = github_game(app_id) {
+            // A game comes back when the page that starts it is there.
+            let entry = self.games()?.get(id).await?.entry;
+            return Ok(GitHubBranchInfo {
+                files: u32::try_from(tree.files.len()).unwrap_or(u32::MAX),
+                can_pull: tree.files.iter().any(|f| f.path == entry),
+                app_id: None,
+                empty: false,
+            });
+        }
         let mut found = None;
         if let Some(m) = tree.files.iter().find(|f| f.path == APP_MANIFEST)
             && let Ok(bytes) = self.blob(token.as_ref(), owner, repo, &m.sha).await
@@ -1195,7 +1314,7 @@ impl GitHub {
         repo: &str,
         branch: &str,
     ) -> Result<GitHubStatus> {
-        self.check_app(app_id)?;
+        self.check_app(app_id).await?;
         let token = self.need_token(account).await?;
         let branch = branch.trim();
         if branch.is_empty() {
@@ -1219,7 +1338,7 @@ impl GitHub {
     ) -> Result<GitHubStatus> {
         let mut files = GitHubFiles::new();
         if let Some(h) = &head {
-            for f in self.remote_tree(token, owner, repo, h).await?.files {
+            for f in self.remote_tree(app_id, token, owner, repo, h).await?.files {
                 files.insert(f.path, f.sha);
             }
         }
@@ -1247,11 +1366,21 @@ impl GitHub {
             .store()
             .app_github(app_id)
             .await?
-            .ok_or_else(|| invalid("The app isn't linked to GitHub."))?;
+            .ok_or_else(|| not_linked(app_id))?;
         let token = self.need_token(&link.account).await?;
-        let (tree, _, manifest) = self.local_tree(app_id, Some(&link)).await?;
+        let tree = self.local_tree(app_id, &link, &synced).await?;
         if !req.anyway {
-            let keys = key_hits(&tree);
+            let keys = if github_game(app_id).is_some() {
+                games::key_hits_in(&tree, &synced).await?
+            } else {
+                let mut hits = Vec::new();
+                for (path, f) in &tree.files {
+                    if let Content::Bytes(b) = &f.content {
+                        key_hits(path, b, &mut hits);
+                    }
+                }
+                hits
+            };
             if !keys.is_empty() {
                 return Ok(GitHubPushOutcome {
                     pushed: None,
@@ -1261,7 +1390,7 @@ impl GitHub {
             }
         }
         let message = if req.message.trim().is_empty() {
-            format!("Update {}", manifest.name)
+            format!("Update {}", tree.name)
         } else {
             req.message.trim().to_owned()
         };
@@ -1274,52 +1403,50 @@ impl GitHub {
         let (base, base_files, branch_exists) = match remote {
             Some(remote) if Some(&remote) == link.head_sha.as_ref() => (Some(remote), synced, true),
             Some(remote) if req.on_top || link.head_sha.is_none() => {
-                let files = self.tree_hashes(&token, &o, &r, &remote).await?;
+                let files = self.tree_hashes(app_id, &token, &o, &r, &remote).await?;
                 (Some(remote), files, true)
             }
             Some(_) => return Err(GitHubError::NotFastForward),
             None => {
-                let (base, files, exists) = self.start_branch(&token, &link, &manifest).await?;
+                let (base, files, exists) = self.start_branch(&token, &link, &tree.readme).await?;
                 (Some(base), files, exists)
             }
         };
         let base = base.ok_or_else(|| invalid("GitHub has no commit to build on."))?;
-        let local: GitHubFiles = tree
+        let mut local: GitHubFiles = tree
+            .files
             .iter()
-            .map(|(p, b)| (p.clone(), git_blob_sha(b)))
+            .map(|(p, f)| (p.clone(), f.sha.clone()))
             .collect();
+        // What isn't pushed from here stays as GitHub has it.
+        for path in &tree.kept {
+            if let Some(sha) = base_files.get(path) {
+                local.insert(path.clone(), sha.clone());
+            }
+        }
         let known: std::collections::HashSet<&String> = base_files.values().collect();
         let mut entries = Vec::new();
         let mut sent = 0u32;
-        for (path, bytes) in &tree {
-            let hash = &local[path];
+        for (path, file) in &tree.files {
+            let hash = &file.sha;
             if base_files.get(path) == Some(hash) {
                 continue;
             }
             let sha = if known.contains(hash) {
                 hash.clone()
             } else {
-                let v = self
-                    .call(
-                        Some(&token),
-                        Method::POST,
-                        &format!("/repos/{}/{}/git/blobs", enc(&o), enc(&r)),
-                        Some(json!({
-                            "content": base64::engine::general_purpose::STANDARD.encode(bytes),
-                            "encoding": "base64",
-                        })),
-                    )
-                    .await?;
-                v.get("sha")
-                    .and_then(Value::as_str)
-                    .unwrap_or(hash)
-                    .to_owned()
+                let bytes = file.read(path).await?;
+                self.send_blob(&token, &o, &r, path, &bytes).await?
             };
+            if sha != *hash {
+                // It changed since the files were listed: what was sent is what was pushed.
+                local.insert(path.clone(), sha.clone());
+            }
             entries.push(json!({"path": path, "mode": FILE_MODE, "type": "blob", "sha": sha}));
             sent += 1;
         }
         for path in base_files.keys() {
-            if !tree.contains_key(path) {
+            if !tree.files.contains_key(path) && !tree.kept.contains(path) {
                 entries.push(json!({"path": path, "mode": FILE_MODE, "type": "blob", "sha": null}));
                 sent += 1;
             }
@@ -1394,6 +1521,54 @@ impl GitHub {
         })
     }
 
+    /// Sends a file's content; returns its hash. Many files at once can be more than GitHub
+    /// takes in a minute: then this waits as long as GitHub asks.
+    async fn send_blob(
+        &self,
+        token: &Secret,
+        o: &str,
+        r: &str,
+        path: &str,
+        bytes: &[u8],
+    ) -> Result<String> {
+        let url = format!("/repos/{}/{}/git/blobs", enc(o), enc(r));
+        let mut waits = 0;
+        loop {
+            let body = json!({
+                "content": base64::engine::general_purpose::STANDARD.encode(bytes),
+                "encoding": "base64",
+            });
+            match self.call(Some(token), Method::POST, &url, Some(body)).await {
+                Ok(v) => {
+                    return Ok(match v.get("sha").and_then(Value::as_str) {
+                        Some(s) => s.to_owned(),
+                        None => git_blob_sha(bytes),
+                    });
+                }
+                Err(GitHubError::Http {
+                    retry_after: Some(secs),
+                    ..
+                }) if secs <= MAX_WAIT_SECS && waits < MAX_WAITS => {
+                    waits += 1;
+                    tracing::info!("GitHub asks to wait {secs} s before the next file");
+                    tokio::time::sleep(Duration::from_secs(secs)).await;
+                }
+                Err(GitHubError::Http {
+                    status: status @ (413 | 422),
+                    message,
+                    retry_after,
+                }) => {
+                    return Err(GitHubError::Http {
+                        status,
+                        message: format!("GitHub didn't take {path}: {message}"),
+                        retry_after,
+                    });
+                }
+                Err(e) => return Err(e),
+            }
+        }
+    }
+
     /// A commit of `entries` (tree changes) on `base`.
     async fn commit(
         &self,
@@ -1449,13 +1624,14 @@ impl GitHub {
     /// The app's files in a commit, by blob hash.
     async fn tree_hashes(
         &self,
+        app_id: &str,
         token: &Secret,
         owner: &str,
         repo: &str,
         commit: &str,
     ) -> Result<GitHubFiles> {
         Ok(self
-            .remote_tree(Some(token), owner, repo, commit)
+            .remote_tree(app_id, Some(token), owner, repo, commit)
             .await?
             .files
             .into_iter()
@@ -1470,7 +1646,7 @@ impl GitHub {
         &self,
         token: &Secret,
         link: &GitHubLink,
-        manifest: &AppManifest,
+        readme: &str,
     ) -> Result<(String, GitHubFiles, bool)> {
         let (o, r) = (&link.owner, &link.repo);
         let info = self.repo_info(Some(token), o, r).await?;
@@ -1482,11 +1658,10 @@ impl GitHub {
         if default != link.branch
             && let Some(head) = self.branch_head(Some(token), o, r, &default).await?
         {
-            let files = self.tree_hashes(token, o, r, &head).await?;
+            let files = self.tree_hashes(&link.app_id, token, o, r, &head).await?;
             return Ok((head, files, false));
         }
         // An empty repository: GitHub's git database needs one commit first.
-        let readme = github_readme(manifest, o, r);
         let v = self
             .call(
                 Some(token),
@@ -1516,11 +1691,11 @@ impl GitHub {
     /// checkpoint (Restore undoes it), else into the saved app. Files that aren't the app's
     /// are skipped and listed; a branch holding another app is refused.
     pub async fn pull(&self, app_id: &str) -> Result<GitHubPulled> {
-        let (mut link, _) = self
+        let (mut link, synced_before) = self
             .store()
             .app_github(app_id)
             .await?
-            .ok_or_else(|| invalid("The app isn't linked to GitHub."))?;
+            .ok_or_else(|| not_linked(app_id))?;
         let token = self.token(&link.account).await?;
         let (o, r) = (link.owner.clone(), link.repo.clone());
         let head = self
@@ -1533,7 +1708,14 @@ impl GitHub {
                     link.branch
                 ))
             })?;
-        let remote = self.remote_tree(token.as_ref(), &o, &r, &head).await?;
+        let remote = self
+            .remote_tree(app_id, token.as_ref(), &o, &r, &head)
+            .await?;
+        if let Some(id) = github_game(app_id) {
+            return self
+                .pull_game(id, link, synced_before, token.as_ref(), head, remote)
+                .await;
+        }
         let apps = self.apps();
         let from_draft = apps.has_draft(app_id);
         let current = if from_draft {
@@ -1626,8 +1808,24 @@ impl GitHub {
             .store()
             .app_github(app_id)
             .await?
-            .ok_or_else(|| invalid("The app isn't linked to GitHub."))?;
-        let (tree, _, _) = self.local_tree(app_id, Some(&link)).await?;
+            .ok_or_else(|| not_linked(app_id))?;
+        let tree = self.local_tree(app_id, &link, &synced).await?;
+        let after = match tree.files.get(path) {
+            Some(f) => Some(f.read(path).await?),
+            None => None,
+        };
+        if after
+            .as_deref()
+            .is_some_and(|b| std::str::from_utf8(b).is_err())
+        {
+            // Nothing to compare, so the old version isn't asked for.
+            return Ok(GitHubFileDiff {
+                path: path.to_owned(),
+                before: None,
+                after: None,
+                binary: true,
+            });
+        }
         let before = match synced.get(path) {
             Some(sha) => {
                 let token = self.token(&link.account).await?;
@@ -1638,7 +1836,6 @@ impl GitHub {
             }
             None => None,
         };
-        let after = tree.get(path).cloned();
         let text = |b: Option<Vec<u8>>| -> (Option<String>, bool) {
             match b {
                 None => (None, false),
@@ -1766,6 +1963,38 @@ impl GitHub {
     }
 }
 
+/// Which files of a repository are an app's or a game's.
+struct Rules {
+    path: fn(&str) -> bool,
+    what: &'static str,
+    max_file: u64,
+    max_files: usize,
+    max_total: u64,
+}
+
+impl Rules {
+    fn of(app_id: &str) -> Self {
+        if github_game(app_id).is_some() {
+            return games::RULES;
+        }
+        Self {
+            path: github_app_path,
+            what: "an app",
+            max_file: MAX_APP_FILE_BYTES,
+            max_files: MAX_APP_FILES,
+            max_total: MAX_APP_BYTES,
+        }
+    }
+}
+
+fn not_linked(app_id: &str) -> GitHubError {
+    invalid(if github_game(app_id).is_some() {
+        "The game isn't linked to GitHub."
+    } else {
+        "The app isn't linked to GitHub."
+    })
+}
+
 /// How the app and the branch compare.
 fn sync_state(link: &GitHubLink, remote: Option<&str>, local_changed: bool) -> GitHubSyncState {
     let remote_changed = remote.is_some() && remote != link.head_sha.as_deref();
@@ -1814,24 +2043,20 @@ fn repo_of(v: &Value) -> Option<GitHubRepo> {
     })
 }
 
-/// Lines of the app's text files that look like they hold a key or a token.
-pub fn key_hits(tree: &BTreeMap<String, Vec<u8>>) -> Vec<GitHubKeyHit> {
-    let mut out = Vec::new();
-    for (path, bytes) in tree {
-        let Ok(text) = std::str::from_utf8(bytes) else {
-            continue;
-        };
-        for (i, line) in text.lines().enumerate() {
-            if let Some(prefix) = oxide_core::redact::find_key_prefix(line) {
-                out.push(GitHubKeyHit {
-                    path: path.clone(),
-                    line: u32::try_from(i + 1).unwrap_or(u32::MAX),
-                    prefix: prefix.to_owned(),
-                });
-            }
+/// Lines of a text file that look like they hold a key or a token.
+fn key_hits(path: &str, bytes: &[u8], out: &mut Vec<GitHubKeyHit>) {
+    let Ok(text) = std::str::from_utf8(bytes) else {
+        return;
+    };
+    for (i, line) in text.lines().enumerate() {
+        if let Some(prefix) = oxide_core::redact::find_key_prefix(line) {
+            out.push(GitHubKeyHit {
+                path: path.to_owned(),
+                line: u32::try_from(i + 1).unwrap_or(u32::MAX),
+                prefix: prefix.to_owned(),
+            });
         }
     }
-    out
 }
 
 /// A plain-words message for an error answer.
@@ -1849,6 +2074,17 @@ fn http_error(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> GitHubErr
             .map(str::to_owned)
     };
     let code = status.as_u16();
+    let retry_after = matches!(code, 403 | 429)
+        .then(|| {
+            header("retry-after")
+                .and_then(|s| s.trim().parse().ok())
+                .or_else(|| {
+                    said.to_lowercase()
+                        .contains("secondary rate limit")
+                        .then_some(60)
+                })
+        })
+        .flatten();
     let message = match code {
         401 => "Sign in to GitHub again: the token stopped working.".to_owned(),
         403 | 429 => {
@@ -1912,6 +2148,7 @@ fn http_error(status: StatusCode, headers: &HeaderMap, body: &[u8]) -> GitHubErr
     GitHubError::Http {
         status: code,
         message,
+        retry_after,
     }
 }
 

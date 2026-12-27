@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { events } from "@/bindings";
+import { githubIdOfGame, githubKeys } from "@/features/github/queries";
 import { gameKeys } from "./queries";
 
 export interface GameReload {
@@ -50,6 +51,8 @@ export function useGameReload(id: string): GameReload {
     () =>
       Promise.all([
         qc.invalidateQueries({ queryKey: gameKeys.files(id) }),
+        // What there is to push to GitHub.
+        qc.invalidateQueries({ queryKey: githubKeys.app(githubIdOfGame(id)) }),
         // A page that came back, or went away.
         qc.invalidateQueries({ queryKey: gameKeys.list() }),
       ]),

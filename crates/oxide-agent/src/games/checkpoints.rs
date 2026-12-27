@@ -290,14 +290,14 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     Ok(full)
 }
 
-/// Writes a kept content over a file, whole or not at all.
-fn bring_back(root: &Path, store: &Path, path: &str, hash: &str) -> Result<(), String> {
+/// Writes the content of `from` over a file, whole or not at all.
+fn put(root: &Path, from: &Path, path: &str) -> Result<(), String> {
     let to = inside(root, path)?;
     let dir = to.parent().ok_or("no folder")?;
     let failed = |e: std::io::Error| format!("{path}: {e}");
     std::fs::create_dir_all(dir).map_err(failed)?;
     let tmp = dir.join(format!(".oxide-{}.tmp", uuid::Uuid::now_v7()));
-    let done = std::fs::copy(blob(store, hash), &tmp).and_then(|_| {
+    let done = std::fs::copy(from, &tmp).and_then(|_| {
         // A copy keeps no old time, so pages and checkpoints see that the file changed.
         std::fs::File::options()
             .write(true)
@@ -525,6 +525,57 @@ impl Games {
         Ok((c, Manifest::parse(&m)?))
     }
 
+    /// Where files wait before [`Games::bring_in`].
+    pub(crate) fn incoming(&self, id: &str) -> Result<PathBuf, AgentError> {
+        Ok(self
+            .dir_of(id)
+            .ok_or(AgentError::NotFound("game"))?
+            .join("incoming"))
+    }
+
+    /// Writes files from elsewhere into the game's folder (a path there, and where its content
+    /// is) and removes others, between two checkpoints. When the first can't be made, nothing
+    /// changes. Returns the second one's id, and what couldn't be done, one line per file.
+    pub(crate) async fn bring_in(
+        &self,
+        id: &str,
+        (before, after): (&str, &str),
+        files: Vec<(String, PathBuf)>,
+        remove: Vec<String>,
+    ) -> Result<(Option<String>, Vec<String>), AgentError> {
+        let _turn = self.checkpoint_turn(id).await;
+        let folder = PathBuf::from(self.folder(id).await?);
+        let (_, now) = self.checkpoint_now(id, before).await?;
+        let failed = blocking(move || {
+            let mut failed = Vec::new();
+            // Removing comes first: on Windows `Hero.js` and `hero.js` are one file.
+            for path in remove.iter().filter(|p| now.files.contains_key(*p)) {
+                let gone = inside(&folder, path)
+                    .and_then(|p| std::fs::remove_file(p).map_err(|e| format!("{path}: {e}")));
+                failed.extend(gone.err());
+            }
+            for (path, from) in &files {
+                if now.left_out.contains(path) {
+                    failed.push(format!(
+                        "{path}: left as it is, because its present content isn't in a checkpoint"
+                    ));
+                } else {
+                    failed.extend(put(&folder, from, path).err());
+                }
+            }
+            Ok(failed)
+        })
+        .await?;
+        let made = match self.checkpoint_now(id, after).await {
+            Ok((made, _)) => made.map(|c| c.id),
+            Err(e) => {
+                tracing::warn!("couldn't make a checkpoint after bringing files in: {e}");
+                None
+            }
+        };
+        Ok((made, failed))
+    }
+
     /// What restoring a checkpoint would change. Changes nothing.
     pub async fn restore_plan(
         &self,
@@ -632,7 +683,7 @@ impl Games {
             }
             for (path, hash) in todo {
                 let done = match hash {
-                    Some(h) => bring_back(&folder, &store, &path, &h),
+                    Some(h) => put(&folder, &blob(&store, &h), &path),
                     None => inside(&folder, &path)
                         .and_then(|p| std::fs::remove_file(p).map_err(|e| format!("{path}: {e}"))),
                 };

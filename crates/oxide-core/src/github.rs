@@ -20,6 +20,23 @@ pub const GITHUB_SCOPES: &str = "repo read:org";
 /// The README Oxide writes when an app has none of its own.
 pub const GITHUB_README: &str = "README.md";
 
+/// The largest file of a game that goes to GitHub. Its API takes files in one request, and
+/// GitHub asks to keep larger ones out of repositories.
+pub const MAX_GITHUB_GAME_FILE: u64 = 25 * 1024 * 1024;
+/// Games of Creative Studio use the same links as Utility Apps, as `game:<id>` (an app's id
+/// can't have a colon).
+const GAME_PREFIX: &str = "game:";
+
+/// What a game is called where an app's id is expected (`app_github`, the commands).
+pub fn github_id_of_game(game_id: &str) -> String {
+    format!("{GAME_PREFIX}{game_id}")
+}
+
+/// The game's id in such a name; `None`: a Utility App.
+pub fn github_game(id: &str) -> Option<&str> {
+    id.strip_prefix(GAME_PREFIX)
+}
+
 /// The keychain entry of a GitHub account's token.
 pub fn github_secret_name(login: &str) -> String {
     format!("github:{login}")
@@ -212,8 +229,10 @@ pub struct GitHubStatus {
     pub message: String,
     /// Why GitHub couldn't be reached, in plain words.
     pub problem: Option<String>,
-    /// The files come from the builder's draft (else from the saved app).
+    /// The files come from the builder's draft (else from the saved app). Always for a game.
     pub from_draft: bool,
+    /// Files of a game that don't go to GitHub, with why (`big.glb (larger than 25 MB)`).
+    pub left_out: Vec<String>,
 }
 
 /// One file's last pushed version against the app's.
@@ -325,6 +344,45 @@ pub fn github_readme(m: &crate::AppManifest, owner: &str, repo: &str) -> String 
 /// hidden part (`.github/`, `.gitignore` stay GitHub's).
 pub fn github_app_path(path: &str) -> bool {
     crate::valid_app_path(path) && !path.split('/').any(|s| s.starts_with('.'))
+}
+
+/// The `README.md` of a game's repository when the game has none.
+pub fn github_game_readme(title: &str) -> String {
+    format!(
+        "# {}\n\nA browser game made with [Oxide](https://github.com/sitefactorydk-collab/oxide).\n\n\
+         ## Play\n\n\
+         - In Oxide: download this repository, then **Creative Studio → Games → Add existing \
+         game…** and pick its folder.\n\
+         - In a browser: serve the folder with any web server and open its page.\n",
+        title.trim()
+    )
+}
+
+/// Whether a path is one of a game's files on GitHub, and one Windows can have too. Hidden
+/// files (`.env`, `.github/`) and the folders Oxide leaves out of games never are.
+pub fn github_game_path(path: &str) -> bool {
+    path.len() <= 400
+        && !path
+            .chars()
+            .any(|c| c.is_control() || matches!(c, '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|'))
+        && path.split('/').all(|part| {
+            let stem = part.split('.').next().unwrap_or("").trim_end();
+            let device = ["CON", "PRN", "AUX", "NUL"]
+                .iter()
+                .any(|d| stem.eq_ignore_ascii_case(d))
+                || (stem.len() == 4
+                    && stem.is_char_boundary(3)
+                    && (stem[..3].eq_ignore_ascii_case("COM")
+                        || stem[..3].eq_ignore_ascii_case("LPT"))
+                    && stem.as_bytes()[3].is_ascii_digit());
+            !part.is_empty()
+                && !part.starts_with('.')
+                && !part.ends_with(['.', ' '])
+                && !["node_modules", "_to_delete"]
+                    .iter()
+                    .any(|d| part.eq_ignore_ascii_case(d))
+                && !device
+        })
 }
 
 /// `owner/repo`, `owner/repo@branch` or a GitHub address (`https://github.com/o/r`,
@@ -474,6 +532,39 @@ mod tests {
         assert!(!github_app_path(".github/workflows/ci.yml"));
         assert!(!github_app_path("src/.env"));
         assert!(!github_app_path("../x"));
+    }
+
+    #[test]
+    fn games_have_names_and_paths_of_their_own() {
+        assert_eq!(github_game(&github_id_of_game("a-1")), Some("a-1"));
+        assert_eq!(github_game("csv"), None);
+        for good in [
+            "index.html",
+            "assets/My hero (2).glb",
+            "src/console.js",
+            "æ/ø.png",
+        ] {
+            assert!(github_game_path(good), "{good}");
+        }
+        for bad in [
+            "",
+            "/x",
+            "a//b",
+            "../x",
+            ".env",
+            "src/.git/config",
+            "node_modules/x.js",
+            "_to_delete/old.js",
+            "C:/x",
+            "a\\b",
+            "con.txt",
+            "a/LPT1",
+            "ends.",
+            "what?.png",
+        ] {
+            assert!(!github_game_path(bad), "{bad}");
+        }
+        assert!(github_game_readme(" Ember ").starts_with("# Ember\n"));
     }
 
     #[test]

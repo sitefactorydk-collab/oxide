@@ -5,7 +5,6 @@ import {
   Code2,
   Download,
   Eye,
-  GitBranch,
   History,
   Loader2,
   MoreHorizontal,
@@ -27,8 +26,8 @@ import {
   MenuTrigger,
 } from "@/components/ui/Menu";
 import { AppIcon } from "@/features/apps/AppIcon";
+import { GitHubButton } from "@/features/github/GitHubButton";
 import { GitHubPanel } from "@/features/github/GitHubPanel";
-import { githubKeys, useGitHubStatus } from "@/features/github/queries";
 import { useExportApp } from "@/features/apps/queries";
 import { ChatView } from "@/features/chat/ChatPage";
 import { useModels, useNewChatModel } from "@/features/models/queries";
@@ -334,7 +333,7 @@ function BuilderHeader({
           <span className={cn(status !== "Saved" && "text-accent")}>{status}</span>
         </span>
       </button>
-      <GitHubButton draft={draft} open={github} onToggle={onGitHub} />
+      <GitHubButton appId={m.id} files={draft.files} open={github} onToggle={onGitHub} />
       <CheckpointsMenu id={m.id} />
       {draft.published && !draft.unsaved ? (
         <span
@@ -405,44 +404,6 @@ function BuilderHeader({
         </MenuContent>
       </MenuRoot>
     </header>
-  );
-}
-
-/**
- * The header's **GitHub** button (Phase 29), with a dot when the app is linked and has
- * changes to push (worked out without asking GitHub).
- */
-function GitHubButton({
-  draft,
-  open,
-  onToggle,
-}: {
-  draft: AppDraft;
-  open: boolean;
-  onToggle: () => void;
-}) {
-  const qc = useQueryClient();
-  const id = draft.app.manifest.id;
-  const { data } = useGitHubStatus(id, false);
-  // The draft's files changed: what there is to push may have too.
-  useEffect(() => {
-    void qc.invalidateQueries({ queryKey: githubKeys.status(id, false) });
-  }, [draft.files, id, qc]);
-  const dot = Boolean(data?.link) && (data?.changes.length ?? 0) > 0;
-  return (
-    <button
-      type="button"
-      className={cn(headerButton, open && "bg-active")}
-      aria-pressed={open}
-      aria-label={dot ? "GitHub: changes to push" : "GitHub"}
-      onClick={onToggle}
-    >
-      <GitBranch />
-      GitHub
-      {dot && (
-        <span aria-hidden data-testid="github-dot" className="size-2 rounded-full bg-accent" />
-      )}
-    </button>
   );
 }
 

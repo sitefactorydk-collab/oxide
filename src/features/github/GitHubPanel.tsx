@@ -60,20 +60,31 @@ function repoName(name: string): string {
   return s || "app";
 }
 
+type Kind = "app" | "game";
+/** Where pulled files go. */
+const PLACE: Record<Kind, string> = { app: "the builder", game: "the game's folder" };
+
 /**
  * The GitHub panel of an app (Phase 29): sign in, create or link a repository, then the sync
  * status, the changed files with their diffs, a commit message, **Push changes to GitHub**
- * and **Pull from GitHub**. Pushing and pulling only ever happen on a click.
+ * and **Pull from GitHub**. Pushing and pulling only ever happen on a click. Games of
+ * Creative Studio have the same panel.
  */
 export function GitHubPanel({
   appId,
   appName,
   description,
+  kind = "app",
+  onPulled,
   onClose,
 }: {
+  /** The app's id, or `githubIdOfGame`. */
   appId: string;
   appName: string;
   description: string;
+  kind?: Kind;
+  /** A pull may have changed files. */
+  onPulled?: () => void;
   onClose: () => void;
 }) {
   const { data: accounts } = useGitHubAccounts();
@@ -106,7 +117,13 @@ export function GitHubPanel({
   return (
     <aside
       aria-label="GitHub"
-      className="flex w-[min(400px,40%)] min-w-[320px] shrink-0 flex-col border-l border-line bg-app"
+      className={cn(
+        "flex shrink-0 flex-col border-l border-line bg-app",
+        kind === "app"
+          ? "w-[min(400px,40%)] min-w-[320px]"
+          : // Over the game where there is no room beside the chat and the game.
+            "absolute inset-y-0 right-0 z-20 w-[min(400px,100%)] shadow-lg min-[1700px]:static min-[1700px]:shadow-none",
+      )}
     >
       <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
         <GitBranch className="size-4 text-fg-subtle" />
@@ -129,7 +146,7 @@ export function GitHubPanel({
             <div className="flex flex-col gap-3">
               <p className="text-fg-muted">
                 Sign in to GitHub to keep {appName} in a repository: push its files there, and pull
-                changes made on GitHub back into the builder.
+                changes made on GitHub back into {PLACE[kind]}.
               </p>
               <GitHubSignIn />
             </div>
@@ -139,6 +156,8 @@ export function GitHubPanel({
               appName={appName}
               description={description}
               accounts={list}
+              kind={kind}
+              onPulled={onPulled}
               onReplace={() =>
                 doPush({ message: `Replace with ${appName}`, onTop: false, anyway: false })
               }
@@ -156,11 +175,14 @@ export function GitHubPanel({
             pushing={push.isPending}
             onPush={doPush}
             pushed={pushed}
+            kind={kind}
+            onPulled={onPulled}
           />
         )}
         {keys && (
           <KeyWarning
             hits={keys.hits}
+            kind={kind}
             onCancel={() => setKeys(null)}
             onPushAnyway={() => doPush({ ...keys.request, anyway: true })}
           />
@@ -226,12 +248,16 @@ function NotLinked({
   appName,
   description,
   accounts,
+  kind,
+  onPulled,
   onReplace,
 }: {
   appId: string;
   appName: string;
   description: string;
   accounts: GitHubAccount[];
+  kind: Kind;
+  onPulled?: () => void;
   onReplace: () => void;
 }) {
   const [tab, setTab] = useState<"new" | "existing">("new");
@@ -261,9 +287,21 @@ function NotLinked({
         ))}
       </div>
       {tab === "new" ? (
-        <CreateRepo appId={appId} appName={appName} description={description} accounts={accounts} />
+        <CreateRepo
+          appId={appId}
+          appName={appName}
+          description={description}
+          accounts={accounts}
+          kind={kind}
+        />
       ) : (
-        <LinkExisting appId={appId} accounts={accounts} onReplace={onReplace} />
+        <LinkExisting
+          appId={appId}
+          accounts={accounts}
+          kind={kind}
+          onPulled={onPulled}
+          onReplace={onReplace}
+        />
       )}
     </div>
   );
@@ -274,11 +312,13 @@ function CreateRepo({
   appName,
   description,
   accounts,
+  kind,
 }: {
   appId: string;
   appName: string;
   description: string;
   accounts: GitHubAccount[];
+  kind: Kind;
 }) {
   const [account, setAccount] = useState(accounts[0]?.login ?? "");
   const owners = useOwners(account);
@@ -306,7 +346,9 @@ function CreateRepo({
           { account, owner: theOwner, name: name.trim(), description: about, private: priv },
           {
             onSuccess: (s) =>
-              toast(`Made ${s.link?.owner}/${s.link?.repo} on GitHub. Push the app when ready.`),
+              toast(
+                `Made ${s.link?.owner}/${s.link?.repo} on GitHub. Push the ${kind} when ready.`,
+              ),
             onError: (err) => toast(errorMessage(err), "error"),
           },
         );
@@ -382,10 +424,14 @@ function CreateRepo({
 function LinkExisting({
   appId,
   accounts,
+  kind,
+  onPulled,
   onReplace,
 }: {
   appId: string;
   accounts: GitHubAccount[];
+  kind: Kind;
+  onPulled?: () => void;
   onReplace: () => void;
 }) {
   const [account, setAccount] = useState(accounts[0]?.login ?? "");
@@ -406,7 +452,7 @@ function LinkExisting({
     retry: false,
   });
   const link = useLinkExisting(appId);
-  const pull = usePull(appId);
+  const pull = usePull(appId, onPulled);
   const linkThen = (then: () => void) => {
     if (!picked) return;
     link.mutate(
@@ -492,7 +538,9 @@ function LinkExisting({
       {info.data &&
         (info.data.files === 0 ? (
           <>
-            <p className="text-fg-muted">The branch is empty: the first push puts the app there.</p>
+            <p className="text-fg-muted">
+              The branch is empty: the first push puts the {kind} there.
+            </p>
             <Button primary className="w-fit" disabled={busy} onClick={() => linkThen(() => {})}>
               Link
             </Button>
@@ -504,6 +552,9 @@ function LinkExisting({
               .
               {info.data.appId && !info.data.canPull
                 ? ` It holds another app (“${info.data.appId}”), so it can't be pulled into this one.`
+                : ""}
+              {kind === "game" && !info.data.canPull
+                ? " This game's page isn't among them, so they can't be pulled into it."
                 : ""}
             </p>
             <div className="flex flex-wrap gap-2">
@@ -520,11 +571,11 @@ function LinkExisting({
                     )
                   }
                 >
-                  <ArrowDownToLine /> Pull its files into the builder
+                  <ArrowDownToLine /> Pull its files into {PLACE[kind]}
                 </Button>
               )}
               <Button disabled={busy} onClick={() => linkThen(onReplace)}>
-                <ArrowUpFromLine /> Replace them with this app
+                <ArrowUpFromLine /> Replace them with this {kind}
               </Button>
             </div>
             <p className="text-sm text-fg-subtle">
@@ -569,6 +620,8 @@ function Linked({
   pushing,
   onPush,
   pushed,
+  kind,
+  onPulled,
 }: {
   appId: string;
   status: GitHubStatus;
@@ -578,11 +631,13 @@ function Linked({
   pushing: boolean;
   onPush: (r: GitHubPushRequest) => void;
   pushed: GitHubPushed | null;
+  kind: Kind;
+  onPulled?: () => void;
 }) {
   const link = s.link;
   const setAccount = useSetAccount(appId);
   const unlink = useUnlink(appId);
-  const pull = usePull(appId);
+  const pull = usePull(appId, onPulled);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   // The suggested message follows the status until the user edits it.
   const [edited, setEdited] = useState<string | null>(null);
@@ -598,7 +653,8 @@ function Linked({
           `Pulled ${p.sha.slice(0, 7)} from GitHub (${p.files} files).${p.checkpoint ? " Restore in Checkpoints undoes it." : ""}`,
         );
         if (p.skipped.length > 0) {
-          toast(`Not pulled (not app files): ${p.skipped.join(", ")}`);
+          const more = p.skipped.length > 5 ? ` (and ${p.skipped.length - 5} more)` : "";
+          toast(`Not pulled (not ${kind} files): ${p.skipped.slice(0, 5).join(", ")}${more}`);
         }
       },
       onError: (e) => toast(errorMessage(e), "error"),
@@ -716,6 +772,19 @@ function Linked({
         </section>
       )}
 
+      {s.leftOut.length > 0 && (
+        <section aria-label="Not pushed" className="flex flex-col gap-1 text-sm text-fg-subtle">
+          <h3>Not pushed to GitHub</h3>
+          <ul className="max-h-32 overflow-y-auto font-mono text-xs">
+            {s.leftOut.map((f) => (
+              <li key={f} className="break-all">
+                {f}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
       {(s.changes.length > 0 || s.state === "diverged") && (
         <div className="flex flex-col gap-1">
           <label htmlFor="gh-message" className="text-sm font-medium text-fg-muted">
@@ -758,8 +827,9 @@ function Linked({
       </div>
       {s.state === "diverged" && (
         <p className="text-sm text-fg-subtle">
-          Pull first to get GitHub&apos;s changes (the builder keeps a checkpoint of yours), or push
-          yours on top: GitHub&apos;s commit stays in the history.
+          {kind === "game"
+            ? "Pull first to get GitHub's changes: files only you changed stay, and a checkpoint keeps yours where both changed the same one. Or push yours on top: GitHub's commit stays in the history."
+            : "Pull first to get GitHub's changes (the builder keeps a checkpoint of yours), or push yours on top: GitHub's commit stays in the history."}
         </p>
       )}
     </div>
@@ -805,10 +875,12 @@ function ChangedFile({
 
 function KeyWarning({
   hits,
+  kind,
   onCancel,
   onPushAnyway,
 }: {
   hits: GitHubKeyHit[];
+  kind: Kind;
   onCancel: () => void;
   onPushAnyway: () => void;
 }) {
@@ -830,7 +902,8 @@ function KeyWarning({
         ))}
       </ul>
       <p className="text-fg-muted">
-        Anyone who can see the repository could use them. Remove them from the app, or push anyway.
+        Anyone who can see the repository could use them. Remove them from the {kind}, or push
+        anyway.
       </p>
       <div className="flex gap-2">
         <Button danger onClick={onPushAnyway}>

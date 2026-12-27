@@ -34,6 +34,9 @@ regex = "1"
 # Unguessable addresses for local previews (Phase 38).
 rand = "0.8"
 
+# A game's own `.gitignore`, when it goes to GitHub.
+ignore = "0.4"
+
 [dev-dependencies]
 tempfile.workspace = true
 oxide-bridge = { workspace = true, features = ["testing"] }
