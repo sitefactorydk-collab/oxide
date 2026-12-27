@@ -161,6 +161,7 @@ struct PendingLink {
 }
 
 /// A file in a commit's tree.
+#[derive(Clone)]
 struct TreeFile {
     path: String,
     sha: String,
@@ -237,6 +238,8 @@ struct Inner {
     imports: Mutex<HashMap<String, PendingLink>>,
     /// Hashes of the games' files, so only what changed is read again.
     hashes: Mutex<HashMap<String, games::Hashes>>,
+    /// Repositories read for the Games page's import, by token.
+    game_imports: Mutex<HashMap<String, games::PendingGame>>,
 }
 
 impl GitHub {
@@ -269,6 +272,7 @@ impl GitHub {
                 flows: Mutex::new(HashMap::new()),
                 imports: Mutex::new(HashMap::new()),
                 hashes: Mutex::new(HashMap::new()),
+                game_imports: Mutex::new(HashMap::new()),
             }),
             games: None,
         }
@@ -1857,13 +1861,9 @@ impl GitHub {
 
     // ---- import ----
 
-    /// Reads an app from GitHub (`owner/repo`, `@branch`, or an address) for the import
-    /// preview. Public repositories need no sign-in; private ones are read with a
-    /// signed-in account that can see them. Installing the import links the app.
-    pub async fn import(&self, spec: &str) -> Result<AppImportPreview> {
-        let (owner, repo, branch) = parse_github_repo(spec).ok_or_else(|| {
-            invalid("Type the repository as owner/name, owner/name@branch or its GitHub address.")
-        })?;
+    /// A repository's details, and the first account that can see it (`""`: a public one that
+    /// needs none).
+    async fn find_repo(&self, owner: &str, repo: &str) -> Result<(String, Option<Secret>, Value)> {
         let mut candidates: Vec<String> = self
             .accounts()
             .await?
@@ -1878,7 +1878,7 @@ impl GitHub {
             if !account.is_empty() && token.is_none() {
                 continue;
             }
-            match self.repo_info(token.as_ref(), &owner, &repo).await {
+            match self.repo_info(token.as_ref(), owner, repo).await {
                 Ok(info) => {
                     found = Some((account, token, info));
                     break;
@@ -1887,9 +1887,17 @@ impl GitHub {
                 Err(e) => return Err(e),
             }
         }
-        let Some((account, token, info)) = found else {
-            return Err(last.unwrap_or_else(|| invalid("The repository can't be read.")));
-        };
+        found.ok_or_else(|| last.unwrap_or_else(|| invalid("The repository can't be read.")))
+    }
+
+    /// Reads an app from GitHub (`owner/repo`, `@branch`, or an address) for the import
+    /// preview. Public repositories need no sign-in; private ones are read with a
+    /// signed-in account that can see them. Installing the import links the app.
+    pub async fn import(&self, spec: &str) -> Result<AppImportPreview> {
+        let (owner, repo, branch) = parse_github_repo(spec).ok_or_else(|| {
+            invalid("Type the repository as owner/name, owner/name@branch or its GitHub address.")
+        })?;
+        let (account, token, info) = self.find_repo(&owner, &repo).await?;
         let branch = branch.unwrap_or_else(|| {
             info.get("default_branch")
                 .and_then(Value::as_str)

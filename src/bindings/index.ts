@@ -1329,6 +1329,28 @@ async githubImport(repo: string) : Promise<Result<AppImportPreview, CommandError
 }
 },
 /**
+ * Reads a repository with a game in it, before `github_import_game`. Changes nothing.
+ */
+async githubReadGame(repo: string) : Promise<Result<GitHubGame, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_read_game", { repo }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Makes a game on the shelf of a repository `github_read_game` read, linked to it.
+ */
+async githubImportGame(input: ImportGitHubGame) : Promise<Result<Game, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_import_game", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * What can be attached: version and system info (with the chat's provider and model when
  * `chat_id` is given) and the recent log lines, cleaned.
  */
@@ -5970,6 +5992,30 @@ after: string | null;
  */
 binary: boolean }
 /**
+ * A repository with a game in it, read before the game is brought onto the shelf.
+ */
+export type GitHubGame = { 
+/**
+ * Pass it back to import the game.
+ */
+token: string; 
+/**
+ * `owner/name`.
+ */
+repo: string; branch: string; 
+/**
+ * The suggested title.
+ */
+title: string; 
+/**
+ * The page to start with: `index.html` when there is one, else the user picks.
+ */
+entry: string | null; pages: string[]; files: number; bytes: number; 
+/**
+ * Files that won't be imported, with why.
+ */
+skipped: string[] }
+/**
  * Something in the app's files that looks like a key or a token.
  */
 export type GitHubKeyHit = { path: string; line: number; 
@@ -6139,6 +6185,14 @@ export type GrantState =
  */
 export type HarnessFinding = { severity: FindingSeverity; title: string; detail: string }
 export type ImportCandidate = { config: McpServerConfig; status: ImportStatus }
+/**
+ * A game to bring in from GitHub.
+ */
+export type ImportGitHubGame = { token: string; title: string; entry: string; 
+/**
+ * The folder the user picked, as in [`crate::CreateGame`].
+ */
+place: string }
 /**
  * What "Import from Claude desktop" would do.
  */

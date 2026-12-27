@@ -257,7 +257,9 @@ function keyHits(local: Record<string, string>): GitHubKeyHit[] {
   return out;
 }
 
-export function fakeGitHubCommands(): Pick<
+export function fakeGitHubCommands(
+  all: () => Pick<C, "createGame">,
+): Pick<
   C,
   | "githubAccounts"
   | "githubSignInStart"
@@ -279,6 +281,8 @@ export function fakeGitHubCommands(): Pick<
   | "githubPush"
   | "githubPull"
   | "githubImport"
+  | "githubReadGame"
+  | "githubImportGame"
   | "installAppImport"
 > {
   return {
@@ -525,6 +529,42 @@ export function fakeGitHubCommands(): Pick<
         renamedFrom: null,
       };
       return ok(preview);
+    },
+    githubReadGame: (spec) => {
+      const full = spec.trim();
+      const r = g.repos.get(full);
+      if (!r) return fail(`Oxide can't find ${full} on GitHub.`);
+      const own = Object.keys(r.files).filter((p) => !hidden(p));
+      const pages = own.filter((p) => p.endsWith(".html"));
+      if (pages.length === 0) return fail(`There is no web page (.html) in ${full}.`);
+      return ok({
+        token: full,
+        repo: full,
+        branch: r.branch,
+        title: full.split("/")[1] ?? full,
+        entry: pages.includes("index.html") ? "index.html" : null,
+        pages,
+        files: own.length,
+        bytes: 2048,
+        skipped: Object.keys(r.files)
+          .filter(hidden)
+          .map((p) => `${p} (not a game file)`),
+      });
+    },
+    githubImportGame: async (input) => {
+      const made = await all().createGame({
+        title: input.title,
+        place: input.place,
+        template: "empty",
+      });
+      if (made.status === "error") return made;
+      const game = fakeGames().games[0];
+      if (!game) return fail("no game");
+      Object.assign(game, { template: null, entry: input.entry });
+      link(`game:${game.id}`, g.accounts[0]?.login ?? "", input.token);
+      const linked = g.links.get(`game:${game.id}`);
+      if (linked) linked.link.syncedAt = Date.now();
+      return ok(game);
     },
     installAppImport: async (token) => {
       const res = await fakeAppCommands.installAppImport(token);

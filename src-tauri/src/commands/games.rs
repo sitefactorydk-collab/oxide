@@ -16,7 +16,8 @@ use crate::state::AppState;
 
 const PURPOSE: &str = "put this folder on the shelf of games and give its project's chats access";
 
-const NEW_PURPOSE: &str = "make a new game in this folder and give its project's chats access";
+pub(super) const NEW_PURPOSE: &str =
+    "make a new game in this folder and give its project's chats access";
 
 /// The games on the shelf, last played first.
 #[tauri::command]

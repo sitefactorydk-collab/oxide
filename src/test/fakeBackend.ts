@@ -1265,7 +1265,7 @@ export const fakeCommands: typeof RealCommands = {
   ...fakePluginCommands(() => fakeCommands),
   ...fakeCatalogueCommands,
   ...fakeBundleCommands(() => fakeCommands),
-  ...fakeGitHubCommands(),
+  ...fakeGitHubCommands(() => fakeCommands),
   ...fakeReportCommands(),
   ping: (name: string): Promise<PingResponse> =>
     Promise.resolve({

@@ -3,6 +3,7 @@ import {
   FolderClosed,
   FolderOpen,
   Gamepad2,
+  GitBranch,
   Pencil,
   Play,
   Plus,
@@ -21,6 +22,7 @@ import { cn } from "@/lib/cn";
 import { formatRelative } from "@/lib/time";
 import { toast } from "@/lib/toast";
 import { AddGameDialog } from "./AddGameDialog";
+import { ImportGameDialog } from "./ImportGameDialog";
 import { NewGameDialog } from "./NewGameDialog";
 import {
   useGamePicture,
@@ -33,11 +35,15 @@ import { RemoveGameDialog } from "./RemoveGameDialog";
 
 const failed = (e: unknown) => toast(errorMessage(e), "error");
 
+const secondary =
+  "inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4";
+
 /** Creative Studio → Games: the shelf (`/studio/games`, Phase 50). */
 export function GamesPage() {
   const { data: games, error, isPending } = useGames();
   const pick = usePickGameFolder();
   const [found, setFound] = useState<GameFolderInfo | null>(null);
+  const [importing, setImporting] = useState(false);
   const [making, setMaking] = useState(false);
   const [removing, setRemoving] = useState<Game | null>(null);
 
@@ -56,13 +62,12 @@ export function GamesPage() {
     });
 
   const button = (
-    <div className="flex items-center gap-2">
-      <button
-        type="button"
-        onClick={add}
-        disabled={pick.isPending}
-        className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-line px-3.5 text-base text-fg hover:bg-hover disabled:opacity-40 [&_svg]:size-4"
-      >
+    <div className="flex flex-wrap items-center justify-end gap-2">
+      <button type="button" onClick={() => setImporting(true)} className={secondary}>
+        <GitBranch />
+        Import from GitHub…
+      </button>
+      <button type="button" onClick={add} disabled={pick.isPending} className={secondary}>
         <FolderOpen />
         Add existing game…
       </button>
@@ -87,11 +92,13 @@ export function GamesPage() {
           <Gamepad2 className="mx-auto mb-2 size-6 text-fg-subtle" />
           <p className="text-md text-fg">No games on the shelf</p>
           <p className="mt-1 text-base text-fg-muted">
-            Make a new one and build it with AI while you play, or add a folder with a web game (its
-            index.html). The folder stays where it is, and adding it changes nothing in it.
+            Make a new one and build it with AI while you play, add a folder with a web game (its
+            index.html), or import one from GitHub. An added folder stays where it is, and adding it
+            changes nothing in it.
           </p>
         </div>
       )}
+      {importing && <ImportGameDialog onClose={() => setImporting(false)} />}
       <NewGameDialog open={making} onClose={() => setMaking(false)} />
       <AddGameDialog info={found} onClose={() => setFound(null)} />
       <RemoveGameDialog game={removing} onClose={() => setRemoving(null)} />

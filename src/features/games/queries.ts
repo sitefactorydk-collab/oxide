@@ -1,16 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useState } from "react";
 import {
   commands,
   type BlenderStatus,
   type CreateGame,
   type Game,
   type GameAsset,
+  type ImportGitHubGame,
   type NewGame,
   type SceneChange,
 } from "@/bindings";
 import { projectKeys } from "@/features/projects/queries";
 import { workspaceKeys } from "@/features/workspace/queries";
-import { unwrap } from "@/lib/api";
+import { errorMessage, unwrap } from "@/lib/api";
+import { useDebounced } from "@/lib/useDebounced";
 
 export const gameKeys = {
   all: ["games"] as const,
@@ -77,6 +80,44 @@ export function useAddGame() {
 /** Makes a game from a template. */
 export function useCreateGame() {
   return useShelfMutation((input: CreateGame) => unwrap(commands.createGame(input)));
+}
+
+/** Reads a repository with a game in it, for the import dialog. */
+export function useReadGitHubGame() {
+  return useMutation({ mutationFn: (repo: string) => unwrap(commands.githubReadGame(repo)) });
+}
+
+/** Makes a game on the shelf of a repository that was read. */
+export function useImportGitHubGame() {
+  return useShelfMutation((input: ImportGitHubGame) => unwrap(commands.githubImportGame(input)));
+}
+
+/** Where a new game called `title` goes: the folder the user picks, or a new one in it. */
+export function useNewGameFolder(title: string) {
+  const [place, setPlace] = useState<string | null>(null);
+  const name = useDebounced(title.trim(), 200);
+  const folder = useQuery({
+    queryKey: [...gameKeys.all, "new", place, name],
+    queryFn: () => unwrap(commands.newGameFolder(place ?? "", name)),
+    enabled: place !== null && name !== "",
+    staleTime: 0,
+    gcTime: 0,
+    retry: false,
+  });
+  const problem = folder.error ? errorMessage(folder.error) : (folder.data?.problem ?? null);
+  return {
+    place,
+    setPlace,
+    folder: folder.data?.folder,
+    problem,
+    /** The name and the place are fine. */
+    ready:
+      title.trim() !== "" &&
+      place !== null &&
+      name === title.trim() &&
+      folder.data !== undefined &&
+      !problem,
+  };
 }
 
 /** The ids of the game's chats. The chat list changing (a new chat, one moved) counts too. */

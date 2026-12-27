@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-read-game"
+description = "Enables the github_read_game command without any pre-configured scope."
+commands.allow = ["github_read_game"]
+
+[[permission]]
+identifier = "deny-github-read-game"
+description = "Denies the github_read_game command without any pre-configured scope."
+commands.deny = ["github_read_game"]

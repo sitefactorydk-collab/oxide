@@ -54,6 +54,8 @@ struct State {
     race: bool,
     /// So many more blobs are refused with "wait 0 s".
     busy: u32,
+    /// A file GitHub's zip has with other line endings.
+    crlf: Option<String>,
 }
 
 impl State {
@@ -403,7 +405,10 @@ fn route(s: &mut State, method: &str, target: &str, token: Option<&str>, body: &
                 .collect();
             let top = format!("{repo}-{}/", &sha[..7]);
             let mut zip = oxide_mcp::archive::ZipWriter::new(Vec::new(), 0);
-            for (p, b) in files {
+            for (p, mut b) in files {
+                if s.crlf.as_ref() == Some(&p) {
+                    b.push(b'\r');
+                }
                 zip.add(&format!("{top}{p}"), &b).expect("zips");
             }
             (
@@ -1401,5 +1406,12 @@ fn every_command_future_is_send() {
         send(&gh.pull(""));
         send(&gh.import(""));
         send(&gh.finish_import("", ""));
+        send(&gh.read_game(""));
+        send(&gh.import_game(oxide_core::ImportGitHubGame {
+            token: String::new(),
+            title: String::new(),
+            entry: String::new(),
+            place: String::new(),
+        }));
     });
 }

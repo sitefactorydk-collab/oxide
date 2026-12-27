@@ -346,13 +346,54 @@ pub fn github_app_path(path: &str) -> bool {
     crate::valid_app_path(path) && !path.split('/').any(|s| s.starts_with('.'))
 }
 
+/// A repository with a game in it, read before the game is brought onto the shelf.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubGame {
+    /// Pass it back to import the game.
+    pub token: String,
+    /// `owner/name`.
+    pub repo: String,
+    pub branch: String,
+    /// The suggested title.
+    pub title: String,
+    /// The page to start with: `index.html` when there is one, else the user picks.
+    pub entry: Option<String>,
+    pub pages: Vec<String>,
+    pub files: u32,
+    pub bytes: u64,
+    /// Files that won't be imported, with why.
+    pub skipped: Vec<String>,
+}
+
+/// A game to bring in from GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportGitHubGame {
+    pub token: String,
+    pub title: String,
+    pub entry: String,
+    /// The folder the user picked, as in [`crate::CreateGame`].
+    pub place: String,
+}
+
+const GAME_README: &str =
+    "A browser game made with [Oxide](https://github.com/sitefactorydk-collab/oxide).";
+
+/// The title in a README that Oxide wrote for a game; `None`: it is somebody's own.
+pub fn github_game_readme_title(text: &str) -> Option<&str> {
+    let (title, rest) = text.strip_prefix("# ")?.split_once('\n')?;
+    rest.trim_start()
+        .starts_with(GAME_README)
+        .then(|| title.trim())
+}
+
 /// The `README.md` of a game's repository when the game has none.
 pub fn github_game_readme(title: &str) -> String {
     format!(
-        "# {}\n\nA browser game made with [Oxide](https://github.com/sitefactorydk-collab/oxide).\n\n\
+        "# {}\n\n{GAME_README}\n\n\
          ## Play\n\n\
-         - In Oxide: download this repository, then **Creative Studio → Games → Add existing \
-         game…** and pick its folder.\n\
+         - In Oxide: **Creative Studio → Games → Import from GitHub…**.\n\
          - In a browser: serve the folder with any web server and open its page.\n",
         title.trim()
     )
@@ -564,7 +605,9 @@ mod tests {
         ] {
             assert!(!github_game_path(bad), "{bad}");
         }
-        assert!(github_game_readme(" Ember ").starts_with("# Ember\n"));
+        let readme = github_game_readme(" Ember ");
+        assert_eq!(github_game_readme_title(&readme), Some("Ember"));
+        assert_eq!(github_game_readme_title("# Ember\n\nMy game\n"), None);
     }
 
     #[test]

@@ -140,6 +140,8 @@
     "allow-github-push",
     "allow-github-pull",
     "allow-github-import",
+    "allow-github-read-game",
+    "allow-github-import-game",
     "allow-report-context",
     "allow-report-target",
     "allow-report-preview",

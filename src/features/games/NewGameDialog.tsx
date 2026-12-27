@@ -1,15 +1,13 @@
-import { useQuery } from "@tanstack/react-query";
-import { Box, FolderOpen, Footprints, Swords, X, type LucideIcon } from "lucide-react";
+import { Box, Footprints, Swords, X, type LucideIcon } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useState } from "react";
 import { useNavigate } from "react-router";
-import { commands, type GameTemplate } from "@/bindings";
+import type { GameTemplate } from "@/bindings";
 import { IconButton } from "@/components/ui/IconButton";
-import { errorMessage, unwrap } from "@/lib/api";
+import { errorMessage } from "@/lib/api";
 import { cn } from "@/lib/cn";
-import { toast } from "@/lib/toast";
-import { useDebounced } from "@/lib/useDebounced";
-import { gameKeys, useCreateGame } from "./queries";
+import { FolderChoice } from "./FolderChoice";
+import { useCreateGame, useNewGameFolder } from "./queries";
 
 const TEMPLATES: Array<{ id: GameTemplate; name: string; text: string; icon: LucideIcon }> = [
   {
@@ -62,31 +60,15 @@ function NewGameForm({ onClose }: { onClose: () => void }) {
   const create = useCreateGame();
   const [title, setTitle] = useState("");
   const [template, setTemplate] = useState<GameTemplate>("topDown");
-  const [place, setPlace] = useState<string | null>(null);
-  const name = useDebounced(title.trim(), 200);
-  const folder = useQuery({
-    queryKey: [...gameKeys.all, "new", place, name],
-    queryFn: () => unwrap(commands.newGameFolder(place ?? "", name)),
-    enabled: place !== null && name !== "",
-    staleTime: 0,
-    gcTime: 0,
-    retry: false,
-  });
-  const pick = () =>
-    void unwrap(commands.pickPaths("folder", false))
-      .then(([path]) => path && setPlace(path))
-      .catch((e: unknown) => toast(errorMessage(e), "error"));
-  const problem = folder.error ? errorMessage(folder.error) : folder.data?.problem;
-  const ready =
-    title.trim() !== "" && place !== null && name === title.trim() && folder.data && !problem;
+  const at = useNewGameFolder(title);
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(e) => {
         e.preventDefault();
-        if (!ready || place === null) return;
+        if (!at.ready || at.place === null) return;
         create.mutate(
-          { title, place, template },
+          { title, place: at.place, template },
           {
             onSuccess: (g) => {
               onClose();
@@ -131,28 +113,7 @@ function NewGameForm({ onClose }: { onClose: () => void }) {
           </label>
         ))}
       </fieldset>
-      <div className="flex flex-col gap-1.5">
-        <span className="text-sm font-medium text-fg-muted">Folder</span>
-        <div className="flex items-center gap-3">
-          <button
-            type="button"
-            onClick={pick}
-            className="inline-flex h-9 shrink-0 items-center gap-1.5 rounded-lg border border-line px-3 text-sm text-fg hover:bg-hover"
-          >
-            <FolderOpen className="size-4" /> {place === null ? "Choose…" : "Change…"}
-          </button>
-          <p className="min-w-0 break-all text-sm text-fg-muted">
-            {place === null
-              ? "An empty folder, or one the game gets a new folder in."
-              : (folder.data?.folder ?? place)}
-          </p>
-        </div>
-        {problem && (
-          <p role="alert" className="text-sm text-danger">
-            {problem}
-          </p>
-        )}
-      </div>
+      <FolderChoice at={at} />
       {create.error && (
         <p role="alert" className="text-base text-danger">
           {errorMessage(create.error)}
@@ -168,7 +129,7 @@ function NewGameForm({ onClose }: { onClose: () => void }) {
         </button>
         <button
           type="submit"
-          disabled={!ready || create.isPending}
+          disabled={!at.ready || create.isPending}
           className="h-9 rounded-lg bg-fg px-3.5 text-base font-medium text-app transition-opacity hover:opacity-90 disabled:opacity-40"
         >
           Create game

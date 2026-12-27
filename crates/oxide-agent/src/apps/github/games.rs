@@ -6,14 +6,21 @@
 //! - **A pull** works per file, like git: what only GitHub changed is taken, what only the user
 //!   changed stays, and where both did, GitHub's is taken. The folder becomes a checkpoint
 //!   before and after, so every version can be had back.
+//! - **An import** makes a new folder of a repository's files. They come as one zip, since
+//!   GitHub allows few requests without an account; each is checked against the commit.
 
 use std::collections::{BTreeSet, HashSet};
 use std::path::Path;
 
-use oxide_core::{MAX_GITHUB_GAME_FILE, github_game_path, github_game_readme, github_id_of_game};
+use oxide_core::{
+    Game, GitHubGame, ImportGitHubGame, MAX_GITHUB_GAME_FILE, github_game_path, github_game_readme,
+    github_game_readme_title, github_id_of_game,
+};
 
 use super::*;
 use crate::games::files::{LEFT_OUT_FOLDERS, MAX_FILES, scan};
+use crate::games::templates::Source;
+use crate::games::{clear_page, pages_among, title_in};
 
 pub(super) const RULES: Rules = Rules {
     path: github_game_path,
@@ -28,6 +35,60 @@ const RECENT_MS: i64 = 2_000;
 
 /// Path → size, time and hash.
 pub(super) type Hashes = HashMap<String, (u64, i64, String)>;
+
+/// How long a repository's zip may take to arrive.
+const DOWNLOAD_TIME: Duration = Duration::from_secs(30 * 60);
+/// A game's own list of files that don't belong in the repository. It is hidden, but the game
+/// needs it here to go on leaving them out.
+const GITIGNORE: &str = ".gitignore";
+
+/// A repository that was read and waits for a title and a folder.
+#[derive(Clone)]
+pub(super) struct PendingGame {
+    account: String,
+    owner: String,
+    repo: String,
+    branch: String,
+    sha: String,
+    files: Vec<TreeFile>,
+    /// `README.md` is Oxide's, not the game's.
+    oxides_readme: bool,
+    at: Instant,
+}
+
+/// Unpacks the files of `wanted` (path → hash) and the `.gitignore` from GitHub's zip into
+/// `dir`. Returns where each is; one that isn't as in the commit is left out.
+fn unpack(
+    zip: &Path,
+    dir: &Path,
+    wanted: &HashMap<String, String>,
+) -> Result<HashMap<String, std::path::PathBuf>> {
+    use oxide_mcp::archive::{read_entries, read_entry};
+    let unreadable = |e: String| invalid(format!("GitHub's zip can't be read: {e}"));
+    let mut zip = std::fs::File::open(zip)?;
+    let entries = read_entries(&mut zip).map_err(|e| unreadable(e.to_string()))?;
+    let mut out = HashMap::new();
+    for e in entries.iter().filter(|e| !e.is_dir()) {
+        // GitHub's zip holds everything in `<owner>-<repo>-<sha>/`.
+        let Some((_, path)) = e.name.split_once('/') else {
+            continue;
+        };
+        let sha = wanted.get(path);
+        if sha.is_none() && path != GITIGNORE {
+            continue;
+        }
+        let Ok(bytes) = read_entry(&mut zip, e, MAX_GITHUB_GAME_FILE) else {
+            continue;
+        };
+        if sha.is_some_and(|s| *s != git_blob_sha(&bytes)) {
+            continue;
+        }
+        let at = dir.join(git_blob_sha(path.as_bytes()));
+        std::fs::write(&at, bytes)?;
+        out.insert(path.to_owned(), at);
+    }
+    Ok(out)
+}
 
 async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
     tokio::task::spawn_blocking(f)
@@ -119,6 +180,19 @@ fn read_folder(
     Ok((tree, hashes))
 }
 
+/// Windows can't have two names that differ only in case: the first stays.
+fn one_of_each_name(remote: &mut RemoteTree) {
+    let mut names = HashSet::new();
+    let skipped = &mut remote.skipped;
+    remote.files.retain(|f| {
+        let new = names.insert(f.path.to_lowercase());
+        if !new {
+            skipped.push(format!("{} (another file has its name)", f.path));
+        }
+        new
+    });
+}
+
 /// Files that are about to be pushed and look like they hold keys.
 pub(super) async fn key_hits_in(
     tree: &LocalTree,
@@ -199,16 +273,7 @@ impl GitHub {
             )));
         }
         let tree = self.game_tree(id, &synced).await?;
-        // Windows can't have two names that differ only in case.
-        let mut names = HashSet::new();
-        let skipped = &mut remote.skipped;
-        remote.files.retain(|f| {
-            let new = names.insert(f.path.to_lowercase());
-            if !new {
-                skipped.push(format!("{} (another file has its name)", f.path));
-            }
-            new
-        });
+        one_of_each_name(&mut remote);
         // Until the first push or pull there is nothing in common to compare with.
         let first = link.synced_at.is_none();
         let own_readme = git_blob_sha(tree.readme.as_bytes());
@@ -303,5 +368,213 @@ impl GitHub {
             checkpoint,
             status,
         })
+    }
+
+    /// Reads a repository (`owner/repo`, `@branch`, or an address) for the import dialog.
+    pub async fn read_game(&self, spec: &str) -> Result<GitHubGame> {
+        let (owner, repo, branch) = parse_github_repo(spec).ok_or_else(|| {
+            invalid("Type the repository as owner/name, owner/name@branch or its GitHub address.")
+        })?;
+        let (account, token, info) = self.find_repo(&owner, &repo).await?;
+        let token = token.as_ref();
+        let branch = branch.unwrap_or_else(|| {
+            info.get("default_branch")
+                .and_then(Value::as_str)
+                .unwrap_or("main")
+                .to_owned()
+        });
+        let sha = self
+            .branch_head(token, &owner, &repo, &branch)
+            .await?
+            .ok_or_else(|| invalid(format!("{owner}/{repo} has no branch “{branch}”.")))?;
+        let mut tree = self
+            .remote_tree(&github_id_of_game(""), token, &owner, &repo, &sha)
+            .await?;
+        one_of_each_name(&mut tree);
+        // It does come along.
+        tree.skipped
+            .retain(|s| !s.starts_with(&format!("{GITIGNORE} (")));
+        let pages = pages_among(tree.files.iter().map(|f| f.path.as_str()));
+        if pages.is_empty() {
+            return Err(invalid(format!(
+                "There is no web page (.html) in {owner}/{repo}, so Oxide can't play it. A game \
+                 needs one at the top of its repository or one folder down."
+            )));
+        }
+        let entry = clear_page(&pages);
+        let text_of = async |path: &str| -> Result<Option<Vec<u8>>> {
+            match tree.files.iter().find(|f| f.path == path) {
+                Some(f) if f.size < 1024 * 1024 => {
+                    Ok(Some(self.blob(token, &owner, &repo, &f.sha).await?))
+                }
+                _ => Ok(None),
+            }
+        };
+        let readme = text_of(GITHUB_README).await?.unwrap_or_default();
+        let readme = String::from_utf8_lossy(&readme);
+        let named = github_game_readme_title(&readme).filter(|t| !t.is_empty());
+        let title = match named {
+            Some(t) => t.to_owned(),
+            None => text_of(entry.as_ref().unwrap_or(&pages[0]))
+                .await?
+                .and_then(|b| title_in(&b))
+                .unwrap_or_else(|| repo.clone()),
+        };
+        let oxides_readme = named.is_some();
+        let id = uuid::Uuid::now_v7().to_string();
+        let found = GitHubGame {
+            token: id.clone(),
+            repo: format!("{owner}/{repo}"),
+            branch: branch.clone(),
+            title,
+            entry,
+            pages,
+            files: u32::try_from(tree.files.len()).unwrap_or(u32::MAX),
+            bytes: tree.files.iter().map(|f| f.size).sum(),
+            skipped: tree.skipped,
+        };
+        let mut waiting = lock(&self.inner.game_imports);
+        waiting.retain(|_, p| p.at.elapsed() < IMPORT_TTL);
+        waiting.insert(
+            id,
+            PendingGame {
+                account,
+                owner,
+                repo,
+                branch,
+                sha,
+                files: tree.files,
+                oxides_readme,
+                at: Instant::now(),
+            },
+        );
+        Ok(found)
+    }
+
+    /// Makes a game on the shelf of a repository that was read, linked to it.
+    pub async fn import_game(&self, input: ImportGitHubGame) -> Result<Game> {
+        let games = self.games()?;
+        let p = lock(&self.inner.game_imports)
+            .get(&input.token)
+            .cloned()
+            .ok_or_else(|| invalid("That was a while ago. Read the repository again."))?;
+        if !p.files.iter().any(|f| f.path == input.entry) {
+            return Err(invalid("Pick the page that starts the game."));
+        }
+        // Said before the download, not after it.
+        let place = games.new_folder(&input.place, &input.title).await?;
+        if let Some(problem) = place.problem {
+            return Err(invalid(problem));
+        }
+        let dir = games.importing();
+        let made = self.import_into(&dir, p.clone(), &input).await;
+        let _ = tokio::fs::remove_dir_all(&dir).await;
+        let game = made?;
+        lock(&self.inner.game_imports).remove(&input.token);
+        tracing::info!("imported a game from {}/{}", p.owner, p.repo);
+        let link = GitHubLink {
+            app_id: github_id_of_game(&game.id),
+            account: p.account,
+            owner: p.owner,
+            repo: p.repo,
+            branch: p.branch,
+            head_sha: Some(p.sha),
+            synced_at: Some(now_ms()),
+        };
+        let files = p.files.into_iter().map(|f| (f.path, f.sha)).collect();
+        // The game is on the shelf already: without its link it is still whole.
+        if let Err(e) = self.store().save_app_github(&link, &files).await {
+            tracing::warn!("couldn't link an imported game to GitHub: {e}");
+        }
+        Ok(game)
+    }
+
+    async fn import_into(
+        &self,
+        dir: &Path,
+        p: PendingGame,
+        input: &ImportGitHubGame,
+    ) -> Result<Game> {
+        tokio::fs::create_dir_all(dir).await?;
+        let token = self.token(&p.account).await?;
+        let token = token.as_ref();
+        let zip = dir.join("repo.zip");
+        let path = format!(
+            "/repos/{}/{}/zipball/{}",
+            enc(&p.owner),
+            enc(&p.repo),
+            p.sha
+        );
+        self.download(token, &path, &zip).await?;
+        let wanted: HashMap<String, String> = p
+            .files
+            .iter()
+            .filter(|f| !(p.oxides_readme && f.path == GITHUB_README))
+            .map(|f| (f.path.clone(), f.sha.clone()))
+            .collect();
+        let (from, to, list) = (zip, dir.to_owned(), wanted.clone());
+        let mut here = blocking(move || unpack(&from, &to, &list)).await?;
+        // A zip can leave files out or change their line endings (`.gitattributes`).
+        for (path, sha) in &wanted {
+            if here.contains_key(path) {
+                continue;
+            }
+            let bytes = self.blob(token, &p.owner, &p.repo, sha).await?;
+            if git_blob_sha(&bytes) != *sha {
+                return Err(invalid(format!("{path} arrived damaged. Try again.")));
+            }
+            let at = dir.join(git_blob_sha(path.as_bytes()));
+            tokio::fs::write(&at, bytes).await?;
+            here.insert(path.clone(), at);
+        }
+        let files: Vec<(String, Source)> = here
+            .into_iter()
+            .map(|(p, at)| (p, Source::File(at)))
+            .collect();
+        let label = format!("Imported from GitHub ({})", short_sha(&p.sha));
+        let place = input.place.clone();
+        Ok(self
+            .games()?
+            .make(
+                &input.title,
+                place,
+                (&input.entry, None),
+                &label,
+                move |_| Ok(files),
+            )
+            .await?)
+    }
+
+    /// Saves an answer of GitHub's as a file, without holding it in memory.
+    async fn download(&self, token: Option<&Secret>, path: &str, to: &Path) -> Result<()> {
+        use tokio::io::AsyncWriteExt;
+        let mut req = self
+            .inner
+            .http
+            .get(format!("{}{path}", self.inner.api))
+            .header("X-GitHub-Api-Version", GITHUB_API_VERSION)
+            .timeout(DOWNLOAD_TIME);
+        if let Some(t) = token {
+            req = req.bearer_auth(t.expose());
+        }
+        let offline = |e: reqwest::Error| GitHubError::Offline(plain_net_error(&e));
+        let mut resp = req.send().await.map_err(offline)?;
+        let status = resp.status();
+        if !status.is_success() {
+            let headers = resp.headers().clone();
+            let body = resp.bytes().await.map_err(offline)?;
+            return Err(http_error(status, &headers, &body));
+        }
+        let mut file = tokio::fs::File::create(to).await?;
+        let mut size = 0u64;
+        while let Some(chunk) = resp.chunk().await.map_err(offline)? {
+            size += chunk.len() as u64;
+            if size > RULES.max_total {
+                return Err(invalid("The repository is too large to be a game."));
+            }
+            file.write_all(&chunk).await?;
+        }
+        file.flush().await?;
+        Ok(())
     }
 }

@@ -200,6 +200,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             github::github_push,
             github::github_pull,
             github::github_import,
+            github::github_read_game,
+            github::github_import_game,
             // Bug reports and feature requests (Phase 31)
             reports::report_context,
             reports::report_target,

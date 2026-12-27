@@ -118,12 +118,12 @@ pub use generation::{
 };
 pub use github::{
     GITHUB_API_VERSION, GITHUB_README, GITHUB_SCOPES, GitHubAccount, GitHubAuthKind, GitHubBranch,
-    GitHubBranchInfo, GitHubDeviceCode, GitHubFileDiff, GitHubFiles, GitHubKeyHit, GitHubLink,
-    GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest, GitHubPushed,
-    GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, MAX_GITHUB_GAME_FILE,
-    git_blob_sha, github_app_path, github_commit_message, github_game, github_game_path,
-    github_game_readme, github_id_of_game, github_readme, github_repo_name, github_secret_name,
-    parse_github_repo,
+    GitHubBranchInfo, GitHubDeviceCode, GitHubFileDiff, GitHubFiles, GitHubGame, GitHubKeyHit,
+    GitHubLink, GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest,
+    GitHubPushed, GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, ImportGitHubGame,
+    MAX_GITHUB_GAME_FILE, git_blob_sha, github_app_path, github_commit_message, github_game,
+    github_game_path, github_game_readme, github_game_readme_title, github_id_of_game,
+    github_readme, github_repo_name, github_secret_name, parse_github_repo,
 };
 pub use grants::{
     ALL_TOOLS_UNIT, GrantLevel, GrantSet, GrantState, LevelStates, ResolvedGrant, ToolCheckRow,

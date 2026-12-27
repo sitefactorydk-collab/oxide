@@ -2,7 +2,7 @@
 
 use std::path::Path;
 
-use oxide_core::{CreateGame, GameTemplate, NewGame, github_id_of_game};
+use oxide_core::{CreateGame, GameTemplate, ImportGitHubGame, NewGame, github_id_of_game};
 
 use super::*;
 use crate::preview::Previews;
@@ -357,4 +357,123 @@ async fn an_existing_repository_is_pulled_whole_or_replaced() {
     g.games.remove(&g.game).await.expect("removes");
     assert!(g.f.store.app_github(&g.id).await.expect("ok").is_none());
     assert!(g.f.fake.s().repos.contains_key("octo/ember"));
+}
+
+fn import(token: &str, title: &str, place: &Path) -> ImportGitHubGame {
+    ImportGitHubGame {
+        token: token.into(),
+        title: title.into(),
+        entry: "index.html".into(),
+        place: place.to_string_lossy().into_owned(),
+    }
+}
+
+#[tokio::test]
+async fn a_game_comes_from_github_onto_the_shelf_and_stays_linked() {
+    let g = game(&[
+        ("src/main.js", b"start();\n"),
+        ("art/hero.glb", b"glTF\xff\x00"),
+    ])
+    .await;
+    g.link_new().await;
+    g.push().await;
+    g.edit(&[
+        (".gitignore", Some(b"*.log\n")),
+        (".github/ci.yml", Some(b"x")),
+        ("src/dos.js", Some(b"a")),
+    ]);
+    g.f.fake.s().crlf = Some("src/dos.js".into());
+    let r = g.gh.read_game("octo/ember").await.expect("reads");
+    // The title is the one the game had here, from Oxide's README.
+    assert_eq!((r.title.as_str(), r.branch.as_str()), ("Ember", "main"));
+    assert_eq!(r.entry.as_deref(), Some("index.html"));
+    assert_eq!(r.skipped, [".github/ci.yml (not a game file)"]);
+    let place = g.f._dir.path().join("mine");
+    std::fs::create_dir_all(&place).expect("dirs");
+    std::fs::write(place.join("other.txt"), "x").expect("writes");
+    let made =
+        g.gh.import_game(import(&r.token, "Ember", &place))
+            .await
+            .expect("imports");
+    let folder = Path::new(&made.folder);
+    assert!(folder.ends_with("mine/ember"), "{}", made.folder);
+    let read = |p: &str| std::fs::read(folder.join(p)).ok();
+    assert_eq!(read("src/main.js").as_deref(), Some(&b"start();\n"[..]));
+    assert_eq!(read("art/hero.glb").as_deref(), Some(&b"glTF\xff\x00"[..]));
+    // As in the commit, not as in the zip.
+    assert_eq!(read("src/dos.js").as_deref(), Some(&b"a"[..]));
+    assert_eq!(read(".gitignore").as_deref(), Some(&b"*.log\n"[..]));
+    assert_eq!(read("README.md"), None);
+    assert_eq!(read(".github/ci.yml"), None);
+    let c = g.games.checkpoints(&made.id).await.expect("lists");
+    assert!(c.list[0].label.starts_with("Imported from GitHub ("));
+    let project = g.f.store.project_folders(&made.project_id).await;
+    assert_eq!(project.expect("lists")[0].path, made.folder);
+    // Nothing to push or pull; later changes go both ways.
+    let id = github_id_of_game(&made.id);
+    let s = g.gh.status(&id, true).await.expect("status");
+    assert_eq!((s.state, kinds(&s)), (GitHubSyncState::UpToDate, vec![]));
+    g.edit(&[("src/main.js", Some(b"start(2);\n"))]);
+    g.gh.pull(&id).await.expect("pulls");
+    assert_eq!(read("src/main.js").as_deref(), Some(&b"start(2);\n"[..]));
+    // Nothing is left of the download, and the token is used up.
+    let left = std::fs::read_dir(g.f._dir.path().join("oxide/games"))
+        .expect("lists")
+        .flatten()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("importing"))
+        .count();
+    assert_eq!(left, 0);
+    let e = g.gh.import_game(import(&r.token, "Again", &place)).await;
+    assert!(
+        e.expect_err("used")
+            .to_string()
+            .contains("Read the repository again")
+    );
+}
+
+#[tokio::test]
+async fn an_import_that_cant_be_a_game_or_has_no_room_changes_nothing() {
+    let g = game(&[]).await;
+    g.f.fake.add_repo(
+        "other/tools",
+        false,
+        &[("run.sh", b"x"), ("a/b/c.html", b"x")],
+    );
+    g.f.fake.add_repo(
+        "other/maze",
+        false,
+        &[
+            ("play.html", b"<title>The  Maze</title>"),
+            ("web/zoo.html", b"x"),
+            ("README.md", b"# Mine\n"),
+        ],
+    );
+    let e = g.gh.read_game("other/tools").await.expect_err("refused");
+    assert!(e.to_string().contains("no web page"), "{e}");
+    assert!(g.gh.read_game("nobody/x").await.is_err());
+    // Without signing in, too.
+    g.gh.sign_out("octo").await.expect("signs out");
+    let r =
+        g.gh.read_game("https://github.com/other/maze")
+            .await
+            .expect("reads");
+    assert_eq!((r.title.as_str(), r.entry), ("The Maze", None));
+    assert_eq!(r.pages, ["play.html", "web/zoo.html"]);
+    let place = g.f._dir.path().join("mine");
+    std::fs::create_dir_all(place.join("maze")).expect("dirs");
+    std::fs::write(place.join("maze/save.txt"), "x").expect("writes");
+    let mut input = import(&r.token, "Maze", &place);
+    let e = g.gh.import_game(input.clone()).await.expect_err("no page");
+    assert!(e.to_string().contains("Pick the page"), "{e}");
+    input.entry = "play.html".into();
+    g.f.fake.clear_log();
+    let e = g.gh.import_game(input.clone()).await.expect_err("full");
+    assert!(e.to_string().contains("something in this folder"), "{e}");
+    assert_eq!(g.f.fake.log(), [""; 0]);
+    // Another name, and it goes on.
+    input.title = "Maze 2".into();
+    let made = g.gh.import_game(input).await.expect("imports");
+    assert_eq!(made.entry, "play.html");
+    // A README of the game's own comes along.
+    assert!(Path::new(&made.folder).join("README.md").exists());
 }

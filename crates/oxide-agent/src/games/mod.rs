@@ -7,7 +7,7 @@
 //! A game is an ordinary folder of the user's with a page that starts it. Oxide keeps where
 //! it is and the project it belongs to (`oxide-store`'s `games`), and serves it while it is
 //! played ([`crate::preview::Previews::mount_game`]). Only the Code view, a restore, a pull from
-//! GitHub and a new game write in a game's folder.
+//! GitHub and a new or imported game write in a game's folder.
 
 pub mod assets;
 pub mod blender;
@@ -164,8 +164,7 @@ impl Games {
             Ok((folder, pages, title))
         })
         .await?;
-        let entry = (pages.len() == 1 || pages[0].eq_ignore_ascii_case("index.html"))
-            .then(|| pages[0].clone());
+        let entry = clear_page(&pages);
         Ok(GameFolderInfo {
             title: title.unwrap_or_else(|| folder_name(&folder)),
             project: self.project_for(&folder).await?,
@@ -516,6 +515,11 @@ fn pages_in(root: &Path) -> Vec<String> {
     for (path, name) in &folders {
         look(path, &format!("{name}/"), None);
     }
+    sorted_pages(pages)
+}
+
+/// Index pages first, then by name; not too many.
+fn sorted_pages(mut pages: Vec<String>) -> Vec<String> {
     pages.sort_by_key(|p| {
         let lower = p.to_ascii_lowercase();
         let index = lower == "index.html" || lower.ends_with("/index.html");
@@ -523,6 +527,25 @@ fn pages_in(root: &Path) -> Vec<String> {
     });
     pages.truncate(MAX_PAGES);
     pages
+}
+
+/// The pages a game may start with among a repository's files, as in a folder.
+pub(crate) fn pages_among<'a>(files: impl Iterator<Item = &'a str>) -> Vec<String> {
+    let page = |p: &&str| {
+        let lower = p.to_ascii_lowercase();
+        (lower.ends_with(".html") || lower.ends_with(".htm"))
+            && p.matches('/').count() <= 1
+            && !(p.contains('/') && p.starts_with('_'))
+    };
+    sorted_pages(files.filter(page).map(str::to_owned).collect())
+}
+
+/// The page to suggest: the only one, or `index.html`.
+pub(crate) fn clear_page(pages: &[String]) -> Option<String> {
+    pages
+        .first()
+        .filter(|p| pages.len() == 1 || p.eq_ignore_ascii_case("index.html"))
+        .cloned()
 }
 
 /// A page's `<title>`, on one line.
@@ -534,7 +557,11 @@ fn title_of(page: &Path) -> Option<String> {
         .take(TITLE_BYTES)
         .read_to_end(&mut buf)
         .ok()?;
-    let text = String::from_utf8_lossy(&buf);
+    title_in(&buf)
+}
+
+pub(crate) fn title_in(page: &[u8]) -> Option<String> {
+    let text = String::from_utf8_lossy(page);
     let lower = text.to_ascii_lowercase();
     let open = lower.find("<title")?;
     let start = open + lower[open..].find('>')? + 1;

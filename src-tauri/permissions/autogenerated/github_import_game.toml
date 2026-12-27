@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-github-import-game"
+description = "Enables the github_import_game command without any pre-configured scope."
+commands.allow = ["github_import_game"]
+
+[[permission]]
+identifier = "deny-github-import-game"
+description = "Denies the github_import_game command without any pre-configured scope."
+commands.deny = ["github_import_game"]

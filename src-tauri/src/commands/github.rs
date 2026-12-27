@@ -4,11 +4,11 @@
 //! `game:<id>` is a game of Creative Studio.
 
 use oxide_core::{
-    AppImportPreview, GitHubAccount, GitHubBranch, GitHubBranchInfo, GitHubDeviceCode,
-    GitHubFileDiff, GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest,
-    GitHubRepo, GitHubSignInPoll, GitHubStatus,
+    AppImportPreview, Game, GitHubAccount, GitHubBranch, GitHubBranchInfo, GitHubDeviceCode,
+    GitHubFileDiff, GitHubGame, GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome,
+    GitHubPushRequest, GitHubRepo, GitHubSignInPoll, GitHubStatus, ImportGitHubGame,
 };
-use tauri::State;
+use tauri::{AppHandle, State};
 
 use crate::error::CmdResult;
 use crate::state::AppState;
@@ -218,4 +218,24 @@ pub async fn github_import(
     repo: String,
 ) -> CmdResult<AppImportPreview> {
     Ok(state.github.import(&repo).await?)
+}
+
+/// Reads a repository with a game in it, before `github_import_game`. Changes nothing.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_read_game(state: State<'_, AppState>, repo: String) -> CmdResult<GitHubGame> {
+    Ok(state.github.read_game(&repo).await?)
+}
+
+/// Makes a game on the shelf of a repository `github_read_game` read, linked to it.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_import_game(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    input: ImportGitHubGame,
+) -> CmdResult<Game> {
+    let place = std::path::Path::new(&input.place);
+    crate::chosen::ensure_chosen(&app, place, super::games::NEW_PURPOSE).await?;
+    Ok(state.github.import_game(input).await?)
 }

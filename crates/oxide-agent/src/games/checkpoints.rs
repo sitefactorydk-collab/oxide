@@ -525,6 +525,13 @@ impl Games {
         Ok((c, Manifest::parse(&m)?))
     }
 
+    /// A folder of its own for a repository that is being imported.
+    pub(crate) fn importing(&self) -> PathBuf {
+        self.0
+            .dir
+            .join(format!("importing-{}", uuid::Uuid::now_v7()))
+    }
+
     /// Where files wait before [`Games::bring_in`].
     pub(crate) fn incoming(&self, id: &str) -> Result<PathBuf, AgentError> {
         Ok(self

@@ -146,8 +146,15 @@ fn target(place: &str, title: &str) -> Result<(PathBuf, NewGameFolder), String> 
     Ok((folder, shown))
 }
 
+/// What a new game's file holds.
+pub(crate) enum Source {
+    Bytes(Vec<u8>),
+    /// A copy of this file.
+    File(PathBuf),
+}
+
 /// Writes the files; when one fails, removes what was written.
-fn write_all(folder: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
+fn write_all(folder: &Path, files: &[(String, Source)]) -> Result<(), String> {
     let made = !folder.exists();
     let mut written: Vec<PathBuf> = Vec::new();
     let done = (|| {
@@ -159,7 +166,12 @@ fn write_all(folder: &Path, files: &[(String, Vec<u8>)]) -> Result<(), String> {
             // Never over something that appeared meanwhile.
             let mut f = std::fs::File::create_new(&file)?;
             written.push(file);
-            std::io::Write::write_all(&mut f, content)?;
+            match content {
+                Source::Bytes(b) => std::io::Write::write_all(&mut f, b)?,
+                Source::File(from) => {
+                    std::io::copy(&mut std::fs::File::open(from)?, &mut f)?;
+                }
+            }
         }
         Ok::<(), std::io::Error>(())
     })();
@@ -196,7 +208,34 @@ impl Games {
 
     /// Makes a game from a template, in a project of its own, with its first checkpoint.
     pub async fn create(&self, new: CreateGame) -> Result<Game, AgentError> {
-        let title = new.title.split_whitespace().collect::<Vec<_>>().join(" ");
+        let template = new.template;
+        self.make(
+            &new.title,
+            new.place,
+            ("index.html", Some(template)),
+            "The new game",
+            move |title| {
+                let files = files_of(template, title)?;
+                Ok(files
+                    .into_iter()
+                    .map(|(p, b)| (p, Source::Bytes(b)))
+                    .collect())
+            },
+        )
+        .await
+    }
+
+    /// Makes a game of the files `files` gives for its title, in a folder and a project of its
+    /// own, with a first checkpoint called `label`.
+    pub(crate) async fn make(
+        &self,
+        title: &str,
+        place: String,
+        (entry, template): (&str, Option<GameTemplate>),
+        label: &str,
+        files: impl FnOnce(&str) -> Result<Vec<(String, Source)>, String> + Send + 'static,
+    ) -> Result<Game, AgentError> {
+        let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
         if title.is_empty() {
             return Err(invalid("Give the game a name."));
         }
@@ -205,7 +244,7 @@ impl Games {
             .take(oxide_core::MAX_GAME_TITLE_CHARS)
             .collect();
         let previews = self.0.previews.clone();
-        let (place, template, name) = (new.place, new.template, title.clone());
+        let name = title.clone();
         let folder = blocking(move || {
             let (folder, shown) = target(&place, &name).map_err(AgentError::Invalid)?;
             if let Some(p) = shown.problem {
@@ -218,7 +257,7 @@ impl Games {
             if previews.is_protected(&near) {
                 return Err(invalid("That is one of Oxide's own folders. Pick another."));
             }
-            let files = files_of(template, &name).map_err(AgentError::Invalid)?;
+            let files = files(&name).map_err(AgentError::Invalid)?;
             write_all(&folder, &files).map_err(AgentError::Invalid)?;
             resolve_grant(&folder.to_string_lossy()).map_err(AgentError::Invalid)
         })
@@ -234,7 +273,7 @@ impl Games {
         let added = async {
             store.add_project_folder(&project, &folder).await?;
             store
-                .add_game(&project, &folder, "index.html", &title, Some(template))
+                .add_game(&project, &folder, entry, &title, template)
                 .await
         }
         .await;
@@ -245,7 +284,7 @@ impl Games {
                 return Err(e.into());
             }
         };
-        if let Err(e) = self.checkpoint(&game.id, "The new game").await {
+        if let Err(e) = self.checkpoint(&game.id, label).await {
             tracing::warn!("couldn't save a new game's first checkpoint: {e}");
         }
         Ok(game)
