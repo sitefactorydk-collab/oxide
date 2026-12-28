@@ -8383,7 +8383,7 @@ pub(crate) mod tests {
     async fn read_only_tools_can_run_unasked_and_in_parallel() {
         let mcp = Arc::new(FakeMcp {
             tools: vec![tool("fs", "read", true), tool("fs", "list", true)],
-            delay_ms: 300,
+            delay_ms: 1000,
             ..FakeMcp::default()
         });
         let mut first = call("r1", "fs__read", "{\"path\":\"a\"}");
@@ -8407,7 +8407,7 @@ pub(crate) mod tests {
             .expect("starts");
         f.sink.wait_finished().await;
         assert!(
-            started.elapsed() < Duration::from_millis(550),
+            started.elapsed() < Duration::from_millis(1900),
             "ran side by side"
         );
         assert_eq!(mcp.calls.lock().expect("lock").len(), 2);

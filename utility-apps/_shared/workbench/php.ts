@@ -94,9 +94,10 @@ export function bare(php: string): { code: string; open?: { at: number; what: st
 
 /**
  * The same code without long stretches of blanks. A blanked text can be thousands of spaces, and
- * looking for names in those takes minutes.
+ * looking for names in those takes minutes. The blanks within a line go first: looking for a line
+ * end from each of thousands of them is slow too.
  */
-export const tight = (code: string) => code.replace(/\s*\n\s*/g, "\n").replace(/[^\S\n]+/g, " ");
+export const tight = (code: string) => code.replace(/[^\S\n]+/g, " ").replace(/\s*\n\s*/g, "\n");
 
 const PAIRS: Record<string, string> = { ")": "(", "]": "[", "}": "{" };
 /** Words that may follow a value; any other word there means that something is missing. */
