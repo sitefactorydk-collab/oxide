@@ -6,7 +6,23 @@ export const PANEL_MIN = 360;
 export const PANEL_DEFAULT = 560;
 
 /** Narrowest the chat column gets while the panel is open. */
-export const CHAT_MIN = 380;
+export const CHAT_MIN = 440;
+
+/** Width of the chat details panel, which can stand to the right of this one. */
+export const DETAILS_WIDTH = 320;
+
+/** With less room than this, an artifact and the chat details don't fit beside the chat. */
+export const BOTH_MIN = CHAT_MIN + PANEL_MIN + DETAILS_WIDTH;
+
+/**
+ * The most the panel takes of the page: the chat keeps `CHAT_MIN`, whatever width was saved.
+ * On a page too narrow for that the two share it evenly.
+ */
+export function panelMaxWidth(detailsOpen: boolean): string {
+  // The details only stand beside it where all three fit (`BOTH_MIN`).
+  if (detailsOpen) return `calc(100% - ${CHAT_MIN + DETAILS_WIDTH}px)`;
+  return `max(50%, calc(100% - ${CHAT_MIN}px))`;
+}
 
 export function clampPanelWidth(w: number, available = Number.POSITIVE_INFINITY): number {
   if (!Number.isFinite(w)) return PANEL_DEFAULT;

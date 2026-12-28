@@ -21,7 +21,7 @@ import { KindIcon } from "./KindIcon";
 import { hasPreview, kindLine } from "./kinds";
 import { artifactCallInfo } from "./partial";
 import { useArtifact, useChatArtifacts, useSaveArtifactFile } from "./queries";
-import { CHAT_MIN, PANEL_DEFAULT, clampPanelWidth, useArtifactPanel } from "./store";
+import { PANEL_DEFAULT, clampPanelWidth, panelMaxWidth, useArtifactPanel } from "./store";
 import { ArtifactView } from "./views/ArtifactView";
 
 /** The live `artifact` call the panel shows, while the reply is being written. */
@@ -46,13 +46,20 @@ interface Shown {
 }
 
 /** Side panel beside the chat: one artifact, its versions, code ↔ preview. */
-export function ArtifactPanel({ conversationId }: { conversationId: string }) {
+export function ArtifactPanel({
+  conversationId,
+  detailsOpen,
+}: {
+  conversationId: string;
+  /** The chat details stand to the right of the panel. */
+  detailsOpen: boolean;
+}) {
   const target = useArtifactPanel((s) => s.target);
   if (!target || target.conversationId !== conversationId) return null;
-  return <Panel conversationId={conversationId} />;
+  return <Panel conversationId={conversationId} detailsOpen={detailsOpen} />;
 }
 
-function Panel({ conversationId }: { conversationId: string }) {
+function Panel({ conversationId, detailsOpen }: { conversationId: string; detailsOpen: boolean }) {
   const target = useArtifactPanel((s) => s.target);
   const view = useArtifactPanel((s) => s.view);
   const setView = useArtifactPanel((s) => s.setView);
@@ -114,9 +121,7 @@ function Panel({ conversationId }: { conversationId: string }) {
   return (
     <aside
       aria-label="Artifact"
-      style={
-        fullscreen ? undefined : { width: `${width}px`, maxWidth: `calc(100% - ${CHAT_MIN}px)` }
-      }
+      style={fullscreen ? undefined : { width: `${width}px`, maxWidth: panelMaxWidth(detailsOpen) }}
       className={cn(
         "flex min-h-0 flex-col border-l border-line bg-raised",
         fullscreen ? "fixed inset-x-0 bottom-0 top-titlebar z-30 shadow-lg" : "relative shrink-0",
@@ -277,10 +282,13 @@ function ResizeHandle() {
   const onPointerDown = (e: ReactPointerEvent<HTMLDivElement>) => {
     e.preventDefault();
     const startX = e.clientX;
-    const startW = useArtifactPanel.getState().width;
     const target = e.currentTarget;
-    // The chat column keeps some room.
-    const available = target.parentElement?.parentElement?.clientWidth ?? window.innerWidth;
+    const panel = target.parentElement;
+    // From the width on screen: the saved one can be wider than there is room for.
+    const startW = panel?.offsetWidth || useArtifactPanel.getState().width;
+    // The chat and the panel share what the chat details leave; the chat keeps some room.
+    const chat = panel?.previousElementSibling as HTMLElement | null | undefined;
+    const available = startW + (chat?.offsetWidth ?? 0);
     target.setPointerCapture(e.pointerId);
     setDragging(true);
     const onMove = (ev: PointerEvent) =>

@@ -10,6 +10,7 @@ import {
 } from "@/test/fakeBackend";
 import { fakeMcpState } from "@/test/fakeMcp";
 import { renderApp } from "@/test/renderApp";
+import { useArtifactPanel } from "./store";
 
 vi.mock("mermaid", () => ({
   default: {
@@ -298,6 +299,54 @@ describe("artifacts in a chat", () => {
     expect(line).toHaveTextContent("Failed");
     fireEvent.click(line);
     expect(await screen.findByText(/no artifact with id/)).toBeInTheDocument();
+  });
+
+  it("leave the chat its room beside the chat details", async () => {
+    const room = vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(1400);
+    const details = () => screen.queryByRole("complementary", { name: "Chat details" });
+    const plan = () =>
+      saveArtifact({
+        conversationId: "c2",
+        key: "p",
+        kind: "markdown",
+        title: "Plan",
+        content: "x",
+      });
+    try {
+      const wide = renderApp("/chat/c2");
+      await screen.findByText(/warm neutral palette/, undefined, { timeout: 5000 });
+      const { artifactId } = plan();
+      fireEvent.click(screen.getByRole("button", { name: "Show chat details" }));
+      act(() => useArtifactPanel.getState().open("c2", artifactId));
+      // Both fit: the details' width comes off what the artifact may take.
+      expect((await panel()).style.maxWidth).toContain("760px");
+      expect(details()).toBeInTheDocument();
+      fireEvent.click(screen.getByRole("button", { name: "Hide chat details" }));
+      expect((await panel()).style.maxWidth).toContain("440px");
+      wide.unmount();
+
+      room.mockReturnValue(900);
+      renderApp("/chat/c2");
+      await screen.findByText(/warm neutral palette/, undefined, { timeout: 5000 });
+      const id = plan().artifactId;
+      fireEvent.click(screen.getByRole("button", { name: "Show chat details" }));
+      expect(details()).toBeInTheDocument();
+      // Not enough room for both: the artifact takes the details' place…
+      act(() => useArtifactPanel.getState().open("c2", id));
+      await panel();
+      expect(details()).toBeNull();
+      // …until it closes,
+      fireEvent.click(screen.getByRole("button", { name: "Close artifact" }));
+      expect(details()).toBeInTheDocument();
+      // and asking for the details closes it.
+      act(() => useArtifactPanel.getState().open("c2", id));
+      await panel();
+      fireEvent.click(screen.getByRole("button", { name: "Show chat details" }));
+      expect(details()).toBeInTheDocument();
+      expect(screen.queryByRole("complementary", { name: "Artifact" })).toBeNull();
+    } finally {
+      room.mockRestore();
+    }
   });
 
   it("can be switched off for a chat in the + menu", async () => {

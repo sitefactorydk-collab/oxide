@@ -48,7 +48,7 @@ export function ModelPicker({
         <button
           type="button"
           aria-label={`Model: ${label}`}
-          className="inline-flex h-8 max-w-72 items-center gap-1 rounded-lg px-2.5 text-base text-fg-muted hover:bg-hover hover:text-fg data-[state=open]:bg-hover"
+          className="inline-flex h-8 min-w-0 max-w-72 items-center gap-1 rounded-lg px-2.5 text-base text-fg-muted hover:bg-hover hover:text-fg data-[state=open]:bg-hover"
         >
           <span className="truncate">{label}</span>
           {level && <span className="shrink-0 text-fg-subtle">{level}</span>}

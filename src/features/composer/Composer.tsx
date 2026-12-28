@@ -371,11 +371,14 @@ export function Composer({
       )}
 
       {variant === "reply" && (
-        <div className="mt-1.5 flex items-center gap-1 px-1">
+        <div className="mt-1.5 flex items-center gap-1 px-1 @container">
           {tools}
-          <p className="flex-1 truncate px-2 text-center text-sm text-fg-subtle">
-            AI can be wrong. Check anything important.
-          </p>
+          <div className="min-w-0 flex-1">
+            {/* In a narrow chat the buttons need the room. */}
+            <p className="hidden truncate px-2 text-center text-sm text-fg-subtle @lg:block">
+              AI can be wrong. Check anything important.
+            </p>
+          </div>
           {conversationId && (
             <ContextMeter
               conversationId={conversationId}

@@ -29,7 +29,7 @@ import { useGenerateOptions } from "@/features/composer/options";
 import { usePendingApprovals } from "@/features/tools/queries";
 import { ApprovalCard } from "@/features/tools/ToolCallBlock";
 import { SessionPanel } from "@/features/workspace/SessionPanel";
-import { useSessionPanel } from "@/features/workspace/store";
+import { useMeasureRoom, useSessionPanel } from "@/features/workspace/store";
 import { errorMessage } from "@/lib/api";
 import { useBranches } from "./branches";
 import { useMessageWindow } from "./messageWindow";
@@ -145,6 +145,7 @@ export function ChatView({
   const rate = useSetFeedback();
   const options = useGenerateOptions();
   const panel = useSessionPanel(id);
+  const measureRoom = useMeasureRoom();
   const compactions = useCompactions(convo ? id : "");
   const [draft, setDraft] = useState("");
   const scroll = useStickToBottom();
@@ -246,7 +247,7 @@ export function ChatView({
     !isLive && !failure && leaf?.role === "user" && !send.isPending && !regenerate.isPending;
 
   return (
-    <div className="flex min-h-0 flex-1">
+    <div ref={embedded ? undefined : measureRoom} className="flex min-h-0 flex-1">
       <div className="relative flex min-w-0 flex-1 flex-col">
         <div
           ref={scroll.scrollRef}
@@ -374,7 +375,7 @@ export function ChatView({
           />
         </div>
       </div>
-      {!embedded && <ArtifactPanel conversationId={id} />}
+      {!embedded && <ArtifactPanel conversationId={id} detailsOpen={panel.open} />}
       {!embedded && panel.open && <SessionPanel id={id} modelId={convo.model} thread={thread} />}
     </div>
   );

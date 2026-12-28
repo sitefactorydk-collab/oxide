@@ -1,5 +1,7 @@
+import { useCallback } from "react";
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
+import { BOTH_MIN, useArtifactPanel } from "@/features/artifacts/store";
 import { safeLocalStorage } from "@/lib/storage";
 import { useUi } from "@/stores/ui";
 
@@ -37,6 +39,10 @@ export const useSessionPanelStore = create<SessionPanelState>()(
     (set) => ({
       open: {},
       set: (id, open) => {
+        const artifact = useArtifactPanel.getState();
+        if (open && useRoom.getState().tight && artifact.target?.conversationId === id) {
+          artifact.close();
+        }
         useUi.setState({ rightPanelOpen: open });
         set((s) => {
           const next = { ...s.open };
@@ -59,12 +65,38 @@ export const useSessionPanelStore = create<SessionPanelState>()(
   ),
 );
 
-/** The panel's state in a chat, and a toggle. */
+/** Whether the chat page is too narrow for an artifact and the details beside the chat. */
+const useRoom = create<{ tight: boolean }>()(() => ({ tight: false }));
+
+/** A ref for the chat page's row: keeps track of whether both panels fit. */
+export function useMeasureRoom() {
+  return useCallback((el: HTMLElement | null) => {
+    if (!el) return;
+    const measure = () => {
+      const width = el.clientWidth;
+      useRoom.setState({ tight: width > 0 && width < BOTH_MIN });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      useRoom.setState({ tight: false });
+    };
+  }, []);
+}
+
+/**
+ * The panel's state in a chat, and a toggle. Where both don't fit, an open artifact takes the
+ * details' place: they come back when it closes, and asking for them closes it.
+ */
 export function useSessionPanel(conversationId: string) {
   const own = useSessionPanelStore((s) => s.open[conversationId]);
   const fallback = useUi((s) => s.rightPanelOpen);
   const set = useSessionPanelStore((s) => s.set);
-  const open = own ?? fallback;
+  const tight = useRoom((s) => s.tight);
+  const artifactOpen = useArtifactPanel((s) => s.target?.conversationId === conversationId);
+  const open = (own ?? fallback) && !(tight && artifactOpen);
   return {
     open,
     setOpen: (v: boolean) => set(conversationId, v),

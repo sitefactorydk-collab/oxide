@@ -47,7 +47,7 @@ describe("the artifact panel", () => {
 
   it("keeps a sensible width", () => {
     expect(clampPanelWidth(10)).toBe(PANEL_MIN);
-    expect(clampPanelWidth(900, 1000)).toBe(620);
+    expect(clampPanelWidth(900, 1000)).toBe(560);
     expect(clampPanelWidth(Number.NaN)).toBe(560);
     s().setWidth(12);
     expect(s().width).toBe(PANEL_MIN);
