@@ -2,6 +2,10 @@
 
 A desktop AI assistant for Windows, macOS and Linux, written in Rust on [Tauri v2](https://tauri.app) with a React + TypeScript front end.
 
+**[Website](https://oxide.sitefactory.dk/)** · **[Download](https://github.com/sitefactorydk-collab/oxide/releases/latest)** · **[User guide](docs/guide/quick-start.md)**
+
+![Oxide summing up a folder of order lists in a chat](docs/images/oxide-chat.webp)
+
 Oxide works like the Claude desktop app: the same layout, chats and projects, artifacts, MCP connectors, agentic tasks in your folders, and browser and computer use. It talks to several model providers instead of one:
 
 - **Anthropic**
@@ -131,4 +135,4 @@ Or open an issue here directly with the bug report or feature request form.
 
 ## License
 
-Licensed under either of MIT or Apache-2.0, at your option (as declared in `Cargo.toml`).
+Licensed under either of [MIT](LICENSE-MIT) or [Apache-2.0](LICENSE-APACHE), at your option.

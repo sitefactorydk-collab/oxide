@@ -14581,6 +14581,9 @@ mod playtest_nudge_tests {
 
     #[test]
     fn each_model_step_is_timed() {
+        // Compared with the time that really passed: a busy CI machine sleeps much longer than asked.
+        let started = std::time::Instant::now();
+        let mut between_steps = std::time::Duration::ZERO;
         let mut reply = ReplyBuilder::default();
         reply.start_clock();
         assert_eq!(reply.total_usage(), None, "nothing asked yet");
@@ -14598,7 +14601,9 @@ mod playtest_nudge_tests {
             std::thread::sleep(std::time::Duration::from_millis(15));
             reply.end_step_timing();
             // Tool time between steps isn't model time.
+            let tool = std::time::Instant::now();
             std::thread::sleep(std::time::Duration::from_millis(40));
+            between_steps += tool.elapsed();
             reply.push_result(
                 &format!("t{i}"),
                 ToolOutput {
@@ -14609,13 +14614,18 @@ mod playtest_nudge_tests {
             );
         }
         let u = reply.total_usage().expect("timed");
+        let wall = started.elapsed();
         assert_eq!(u.tool_ms, 80, "{u:?}");
         assert_eq!(u.prepare_ms, 20, "{u:?}");
         assert_eq!(u.approval_ms, 0, "{u:?}");
         assert!(u.reply_ms >= u.model_ms + u.tool_ms + u.prepare_ms, "{u:?}");
-        assert!(u.reply_ms < 400, "{u:?}");
+        assert!(u128::from(u.reply_ms) <= wall.as_millis(), "{u:?}, {wall:?}");
         assert_eq!(u.steps, 2);
-        assert!(u.model_ms >= 60 && u.model_ms < 120, "{u:?}");
+        assert!(u.model_ms >= 60, "{u:?}");
+        assert!(
+            u128::from(u.model_ms) <= (wall - between_steps).as_millis(),
+            "{u:?}, {wall:?}, {between_steps:?}"
+        );
         assert!(
             u.first_token_ms >= 30 && u.first_token_ms < u.model_ms,
             "{u:?}"
