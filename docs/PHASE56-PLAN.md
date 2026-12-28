@@ -1,6 +1,6 @@
 # Phase 56: the User guide
 
-**Status (2026-12-28):** 56a is done (`90eba39`, every check green on Windows; Mikkel said to go on). 56b is built and checked in the cloud container; `scripts\win\phase56b.cmd` commits it when every check is green on Windows. Left: his look at it, and following Quick start word for word in a fresh Oxide after the next release.
+**Status (2026-12-28):** done. 56a `90eba39`, 56b `995255c` (every check green on Windows; Mikkel looked at both and said OK). In v1.0.32. Left: following Quick start word for word in a fresh Oxide (Windows Sandbox).
 
 A guide inside Oxide, opened from Help, with a Quick start first. It comes in two parts: **56a** is the page itself and the six most important topics; he looks at it, and **56b** adds the rest.
 
