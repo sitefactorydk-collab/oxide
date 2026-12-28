@@ -1,3 +1,4 @@
+import type { ReactNode } from "react";
 import { Link, Navigate, useRoutes, type Location } from "react-router";
 import { AppPage } from "@/features/apps/AppPage";
 import { AppsPage } from "@/features/apps/AppsPage";
@@ -7,6 +8,7 @@ import { RunDetailsPage } from "@/features/benchmarks/RunDetailsPage";
 import { ChatPage } from "@/features/chat/ChatPage";
 import { GamePage } from "@/features/games/GamePage";
 import { GamesPage } from "@/features/games/GamesPage";
+import { GuidePage } from "@/features/guide/GuidePage";
 import { HomePage } from "@/features/home/HomePage";
 import { LibraryPage } from "@/features/library/LibraryPage";
 import { PluginsPage } from "@/features/plugins/PluginsPage";
@@ -14,6 +16,32 @@ import { ProjectPage } from "@/features/projects/ProjectPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
 import { TaskPage } from "@/features/scheduled/TaskPage";
 import { StudioHome } from "@/features/studio/StudioShell";
+import { PAGE_PATHS, type PagePath } from "./paths";
+
+const PAGES: Record<PagePath, ReactNode> = {
+  "/": <Navigate to="/new" replace />,
+  "/new": <HomePage />,
+  "/chat/:id": <ChatPage />,
+  "/library/:tab?": <LibraryPage />,
+  // The library's tabs were pages of their own before (Phase 55).
+  "/chats": <Navigate to="/library/chats" replace />,
+  "/projects": <ProjectsPage />,
+  "/project/:id": <ProjectPage />,
+  "/artifacts": <Navigate to="/library/artifacts" replace />,
+  "/benchmarks": <BenchmarksPage />,
+  "/benchmarks/runs/:id": <RunDetailsPage />,
+  "/studio": <StudioHome />,
+  "/studio/apps": <AppsPage />,
+  "/studio/games": <GamesPage />,
+  "/studio/games/:id": <GamePage />,
+  "/apps": <Navigate to="/studio/apps" replace />,
+  "/apps/:id": <AppPage />,
+  "/apps/:id/build": <BuilderPage />,
+  "/scheduled": <Navigate to="/library/scheduled" replace />,
+  "/scheduled/:id": <TaskPage />,
+  "/plugins": <PluginsPage />,
+  "/guide/:page?": <GuidePage />,
+};
 
 /**
  * Page routes. `/settings/*` is not here: settings is a modal over whichever page was open,
@@ -22,27 +50,7 @@ import { StudioHome } from "@/features/studio/StudioShell";
 export function PageRoutes({ location }: { location: string | Partial<Location> }) {
   return useRoutes(
     [
-      { path: "/", element: <Navigate to="/new" replace /> },
-      { path: "/new", element: <HomePage /> },
-      { path: "/chat/:id", element: <ChatPage /> },
-      { path: "/library/:tab?", element: <LibraryPage /> },
-      // The library's tabs were pages of their own before (Phase 55).
-      { path: "/chats", element: <Navigate to="/library/chats" replace /> },
-      { path: "/projects", element: <ProjectsPage /> },
-      { path: "/project/:id", element: <ProjectPage /> },
-      { path: "/artifacts", element: <Navigate to="/library/artifacts" replace /> },
-      { path: "/benchmarks", element: <BenchmarksPage /> },
-      { path: "/benchmarks/runs/:id", element: <RunDetailsPage /> },
-      { path: "/studio", element: <StudioHome /> },
-      { path: "/studio/apps", element: <AppsPage /> },
-      { path: "/studio/games", element: <GamesPage /> },
-      { path: "/studio/games/:id", element: <GamePage /> },
-      { path: "/apps", element: <Navigate to="/studio/apps" replace /> },
-      { path: "/apps/:id", element: <AppPage /> },
-      { path: "/apps/:id/build", element: <BuilderPage /> },
-      { path: "/scheduled", element: <Navigate to="/library/scheduled" replace /> },
-      { path: "/scheduled/:id", element: <TaskPage /> },
-      { path: "/plugins", element: <PluginsPage /> },
+      ...PAGE_PATHS.map((path) => ({ path, element: PAGES[path] })),
       { path: "*", element: <NotFound /> },
     ],
     location,

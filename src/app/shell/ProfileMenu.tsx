@@ -1,4 +1,5 @@
 import {
+  BookOpen,
   Bug,
   ChevronsUpDown,
   CircleHelp,
@@ -12,6 +13,7 @@ import {
   Sun,
   UserRound,
 } from "lucide-react";
+import { useNavigate } from "react-router";
 import { shortcutText } from "@/app/shortcuts";
 import {
   MenuContent,
@@ -51,6 +53,7 @@ export function ProfileMenu() {
   const setTheme = useSetTheme();
   const setShortcutsOpen = useUi((s) => s.setShortcutsOpen);
   const openSettings = useOpenSettings();
+  const navigate = useNavigate();
   const openReport = useReportDialog((s) => s.openReport);
   const t = useT();
   const shown = userName.trim() || t("profile.you");
@@ -113,6 +116,10 @@ export function ProfileMenu() {
             {t("menu.help")}
           </MenuSubTrigger>
           <MenuSubContent>
+            <MenuItem onSelect={() => navigate("/guide")}>
+              <BookOpen />
+              {t("menu.guide")}
+            </MenuItem>
             <MenuItem shortcut={shortcutText("shortcuts")} onSelect={() => setShortcutsOpen(true)}>
               <Keyboard />
               {t("menu.shortcuts")}

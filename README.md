@@ -19,6 +19,8 @@ Two things go beyond what the Claude desktop app offers:
 
 > Oxide is an independent project. It is not made by, affiliated with or endorsed by Anthropic. It was built clean-room from the Claude desktop app's visible behaviour and public specifications (MCP, `claude_desktop_config.json`, `.mcpb`). It uses its own name, logo and open-licensed fonts (Inter, Source Serif 4, JetBrains Mono) and contains no Anthropic code, assets or text.
 
+New to Oxide? Start with the [Quick start](docs/guide/quick-start.md). The whole guide is in the app too, under **Help → User guide**.
+
 ## Utility Apps
 
 Utility Apps are small, focused AI tools — a translator, an SEO helper, a plugin generator — that sit in **Creative Studio** in the sidebar, after Your library. Each one is a little React + TypeScript app with a simple form-and-result interface. It does one job well without you writing a prompt each time.
@@ -165,6 +167,9 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Images, video and music from chats, through OpenAI-compatible endpoints, with a default model for each kind. Songs can be up to 10 minutes, with tempo, key, time signature and the lyrics' language set on their own. Images in a chat (yours or ones Oxide made) can be edited, with up to 10 images per edit ("put the dog from image 2 on the sofa in image 1").
 
 **Utility Apps:** see [above](#utility-apps).
+
+**Help**
+- A User guide inside Oxide (Help → User guide, or Ctrl+K and “guide”), with search and buttons that open the right place. It works offline. On New chat, a line helps you connect a model when there is none.
 
 **Desktop**
 - Tray icon, a global quick-entry hotkey (Alt+Space), `oxide://` links, start at login, notifications.

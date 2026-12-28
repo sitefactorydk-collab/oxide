@@ -243,7 +243,9 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
     );
   }
 
-  const title = PAGE_TITLES.find(([path]) => pagePath === path)?.[1];
+  const title = pagePath.startsWith("/guide")
+    ? t("menu.guide")
+    : PAGE_TITLES.find(([path]) => pagePath === path)?.[1];
   return title ? <span className="text-md text-fg">{title}</span> : null;
 }
 

@@ -158,6 +158,28 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 56a — The User guide — 2026-12-28
+Status: **built**; the user runs `scripts\win\phase56a.cmd` (checks, commit, start) and looks at it. Plan: `docs/PHASE56-PLAN.md`; 56b waits for his yes. Frontend only: no command, permission or migration. Not in v1.0.31.
+
+Done:
+- **The page** `/guide/:page?` (`src/features/guide/`): topics and search on the left, text on the right; in a narrow window a menu above the text. “On this page”, Previous and Next. Opened from Help → User guide and from Ctrl+K (“guide”, “help”, “manual”, “hjælp”).
+- **The text** is `docs/guide/*.md`, compiled in: Quick start, Chats, Projects, Your library, Models, Permissions. English only; the page around it is translated.
+- **Links:** `topic.md#heading` works on GitHub too; `app:/…` is a button to a page or a part of Settings. Only `GuideText` knows `app:`; links in chats can't use it (tested).
+- **Search** (`searchGuide`): titles, then headings, then text; whole words first.
+- **New chat without a model:** “Connect a model to start”, with Open Settings and Quick start (`NoModelHint`). It looks again when the window comes to the front, not on a timer: listing can make a local server load a model for the tool check.
+- **`src/app/paths.ts`** has every page's address; `PageRoutes` must have a page for each, and `guide.test.ts` checks the guide's links against it, against Settings' pages and parts, and against topics and headings.
+- `SearchBox` moved from the library to `src/components/`. `CLAUDE.md` has the rule on keeping the guide up to date.
+
+Found while writing: in Auto, connectors that send things and Chrome on websites run without the risk check. The Permissions topic says so plainly.
+
+Checked in the cloud container: typecheck, lint, Prettier, Vitest (all), vite build; pictures in light and dark, 1400, 1100 and 800 px. Rust wasn't built (nothing changed there).
+
+Manual check:
+1. Help → User guide; every topic; the buttons in the text; close Settings and be back at the same place.
+2. Search “API key”, “folder”, “Auto”, and something that isn't there; Esc.
+3. Light and dark; a narrow window.
+4. Quick start, word for word, in a fresh Oxide (Windows Sandbox, after the next release). Anything that needs a guess is a fault in the text. The no-model line shows there too.
+
 ## The chat keeps its width beside an artifact — 2026-12-28
 Status: **done**. Committed `c51880b` (every check green on Windows); the user looked at it in Oxide on 2026-12-28 and said OK. Not in v1.0.30.
 

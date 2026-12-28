@@ -31,6 +31,7 @@ export const en = {
   "menu.system": "Match system",
   "menu.moreAppearance": "More appearance settings…",
   "menu.help": "Help",
+  "menu.guide": "User guide",
   "menu.shortcuts": "Keyboard shortcuts",
   "menu.about": "About Oxide",
   // Home
@@ -44,6 +45,17 @@ export const en = {
   "home.chip.plan": "Plan",
   "home.chip.summarize": "Summarize",
   "home.startFailed": "Couldn’t start the chat: {error}",
+  "home.noModel": "Connect a model to start.",
+  "home.noModelSettings": "Open Settings",
+  "home.noModelGuide": "Quick start",
+  "home.modelsFailed": "Oxide couldn’t load the list of models: {error}",
+  // User guide (its text is English only)
+  "guide.search": "Search the guide",
+  "guide.topics": "Topics",
+  "guide.results": "Matching places in the guide",
+  "guide.noMatch": "Nothing in the guide matches “{query}”.",
+  "guide.previous": "Previous",
+  "guide.next": "Next",
   // Composer
   "composer.homePlaceholder": "What should we work on?",
   "composer.replyPlaceholder": "Reply…",

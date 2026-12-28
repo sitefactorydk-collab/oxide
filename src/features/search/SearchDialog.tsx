@@ -1,4 +1,4 @@
-import { Bug, Lightbulb, MessageSquare, Search } from "lucide-react";
+import { BookOpen, Bug, Lightbulb, MessageSquare, Search } from "lucide-react";
 import { Dialog } from "radix-ui";
 import { useMemo, useState, type ReactNode } from "react";
 import { useNavigate } from "react-router";
@@ -19,6 +19,8 @@ interface Hit {
 
 /** Commands Ctrl+K offers beside chats: reporting a bug or asking for a feature (Phase 31). */
 const ACTION_WORDS = /\b(bug|report|feature|request|issue|feedback|fejl|rapport|ønske|funktion)/i;
+/** … and the User guide (Phase 56). */
+const GUIDE_WORDS = /\b(guide|help|manual|quick start|hjælp|vejledning)/i;
 
 /** Ctrl/Cmd+K: full-text search over chat titles and message text. */
 export function SearchDialog() {
@@ -74,12 +76,21 @@ function SearchBody({ onDone }: { onDone: () => void }) {
   const search = useSearch(query);
   const openReport = useReportDialog((s) => s.openReport);
   const t = useT();
-  const actions = ACTION_WORDS.test(q)
-    ? [
-        { id: "bug" as const, label: t("report.title.bug"), Icon: Bug },
-        { id: "feature" as const, label: t("report.title.feature"), Icon: Lightbulb },
-      ]
-    : [];
+  const actions = [
+    ...(GUIDE_WORDS.test(q)
+      ? [{ label: t("menu.guide"), Icon: BookOpen, run: () => navigate("/guide") }]
+      : []),
+    ...(ACTION_WORDS.test(q)
+      ? [
+          { label: `${t("report.title.bug")}…`, Icon: Bug, run: () => openReport("bug") },
+          {
+            label: `${t("report.title.feature")}…`,
+            Icon: Lightbulb,
+            run: () => openReport("feature"),
+          },
+        ]
+      : []),
+  ];
 
   const hits = useMemo<Hit[]>(() => {
     if (!query) {
@@ -99,7 +110,7 @@ function SearchBody({ onDone }: { onDone: () => void }) {
     const action = actions[i];
     if (action) {
       onDone();
-      openReport(action.id);
+      action.run();
       return;
     }
     const hit = hits[i - actions.length];
@@ -139,7 +150,7 @@ function SearchBody({ onDone }: { onDone: () => void }) {
       </div>
       <ul role="listbox" aria-label="Results" className="max-h-[50vh] overflow-y-auto p-2">
         {actions.map((a, i) => (
-          <li key={a.id} role="option" aria-selected={i === active}>
+          <li key={a.label} role="option" aria-selected={i === active}>
             <button
               type="button"
               onMouseMove={() => setActive(i)}
@@ -150,7 +161,7 @@ function SearchBody({ onDone }: { onDone: () => void }) {
               )}
             >
               <a.Icon className="size-4 shrink-0 text-fg-subtle" />
-              <span className="text-md text-fg">{a.label}…</span>
+              <span className="text-md text-fg">{a.label}</span>
             </button>
           </li>
         ))}

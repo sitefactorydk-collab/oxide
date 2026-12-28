@@ -10,6 +10,7 @@ import { useNewChatModel } from "@/features/models/queries";
 import { errorMessage } from "@/lib/api";
 import { useT, type MessageKey } from "@/i18n";
 import { useUi } from "@/stores/ui";
+import { NoModelHint } from "./NoModelHint";
 
 // Prompts stay English: they're the start of a message to a model, not interface text.
 const CHIPS: Array<{ label: MessageKey; icon: LucideIcon; prompt: string }> = [
@@ -81,6 +82,7 @@ export function HomePage() {
             {t("home.startFailed", { error: errorMessage(start.error) })}
           </p>
         )}
+        <NoModelHint />
         <div className="mt-4 flex flex-wrap justify-center gap-2">
           {CHIPS.map(({ label, icon: Icon, prompt }) => (
             <button

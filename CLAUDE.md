@@ -56,6 +56,11 @@ Library crates must not depend on `tauri`. Only `src-tauri` does.
 - Streaming replies arrive as typed events (`events.chatStream`). One app-wide listener (`features/chat/useChatEvents.ts`) feeds the Zustand store in `features/chat/streams.ts`; saved replies go into the query cache.
 - The test fake (`src/test/fakeBackend.ts`) streams replies through `fakeEvents`. Use `renderApp(path, { backend: { replies: "hold" } })` with `finishReply()` to test a reply mid-stream.
 
+## User guide
+- `docs/guide/*.md` is the User guide (Help → User guide), compiled into the app; topics and order are in `src/features/guide/pages.ts`.
+- **A phase that changes what the user sees updates its topic in the same commit.** Check each step in the code or the app, and write button names exactly as they are.
+- Plain English, short sentences, one question per section. No phase numbers. Links: `[Permissions](permissions.md#auto-and-manual)`, and `[Settings → Models](app:/settings/models/providers)` for a place in Oxide. `guide.test.ts` fails on one that leads nowhere; it can't see a sentence that is out of date.
+
 ## Checks (must pass before a phase is done)
 ```
 cargo fmt --all --check
