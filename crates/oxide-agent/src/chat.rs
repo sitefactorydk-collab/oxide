@@ -14619,7 +14619,10 @@ mod playtest_nudge_tests {
         assert_eq!(u.prepare_ms, 20, "{u:?}");
         assert_eq!(u.approval_ms, 0, "{u:?}");
         assert!(u.reply_ms >= u.model_ms + u.tool_ms + u.prepare_ms, "{u:?}");
-        assert!(u128::from(u.reply_ms) <= wall.as_millis(), "{u:?}, {wall:?}");
+        assert!(
+            u128::from(u.reply_ms) <= wall.as_millis(),
+            "{u:?}, {wall:?}"
+        );
         assert_eq!(u.steps, 2);
         assert!(u.model_ms >= 60, "{u:?}");
         assert!(
