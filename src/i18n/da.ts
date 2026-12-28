@@ -50,6 +50,7 @@ export const da: Catalog = {
   "guide.noMatch": "Intet i vejledningen passer til “{query}”.",
   "guide.previous": "Forrige",
   "guide.next": "Næste",
+  "guide.settingsHelp": "Læs om det i brugervejledningen",
   "composer.homePlaceholder": "Hvad skal vi arbejde på?",
   "composer.replyPlaceholder": "Svar…",
   "composer.message": "Besked",

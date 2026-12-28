@@ -1,4 +1,4 @@
-import { ArrowDown, Check, ChevronRight } from "lucide-react";
+import { ArrowDown, Check, ChevronRight, CircleHelp } from "lucide-react";
 import {
   useEffect,
   useState,
@@ -7,6 +7,7 @@ import {
   type ReactNode,
   type SelectHTMLAttributes,
 } from "react";
+import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/features/mcp/ui";
 import { cn } from "@/lib/cn";
 import { fieldBase, settingsColumnClass } from "./classes";
@@ -24,17 +25,27 @@ export { Switch };
 export function SettingsPage({
   title,
   blurb,
+  help,
   jump,
   children,
 }: {
   title: string;
   blurb: ReactNode;
+  /** Opens the page's topic in the User guide. */
+  help?: { label: string; onOpen: () => void };
   jump?: JumpRowProps;
   children: ReactNode;
 }) {
   return (
     <div className={settingsColumnClass}>
-      <h2 className="mb-1 font-serif text-2xl font-normal text-fg">{title}</h2>
+      <div className="mb-1 flex items-center gap-1.5">
+        <h2 className="font-serif text-2xl font-normal text-fg">{title}</h2>
+        {help && (
+          <IconButton size="sm" label={help.label} onClick={help.onOpen}>
+            <CircleHelp className="size-4" />
+          </IconButton>
+        )}
+      </div>
       <p className="mb-8 text-md text-fg-muted">{blurb}</p>
       {jump && <JumpRow {...jump} />}
       {children}

@@ -33,7 +33,7 @@ Know this about Auto:
 
 What is off isn't offered to the model at all. If it needs something, it can ask you on a card. You then turn it on for that chat, or for the whole project.
 
-Some of these need setting up first: the browsers, computer use and the sandbox in [Settings → Capabilities](app:/settings/capabilities), Python in [Settings → Developer](app:/settings/developer/python).
+Some of these need setting up first: web search with [most models](web.md#search-the-web), the browsers, computer use and the sandbox in [Settings → Capabilities](app:/settings/capabilities), Python in [Settings → Developer](app:/settings/developer/python).
 
 Files are not in the list: Oxide reaches only the folders you share, and none before you do.
 

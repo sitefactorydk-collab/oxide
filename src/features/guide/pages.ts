@@ -6,8 +6,11 @@ import { parsePage, type GuidePageText } from "./parse";
  */
 export const GUIDE_GROUPS = [
   { label: "Start here", pages: ["quick-start"] },
-  { label: "Everyday use", pages: ["chats", "projects", "library"] },
-  { label: "Set it up your way", pages: ["models", "permissions"] },
+  { label: "Everyday use", pages: ["chats", "projects", "library", "folders"] },
+  { label: "Give Oxide more to work with", pages: ["web", "media", "plugins"] },
+  { label: "Creative Studio", pages: ["apps", "games"] },
+  { label: "Set it up your way", pages: ["models", "permissions", "desktop", "shortcuts"] },
+  { label: "Good to have", pages: ["privacy", "troubleshooting"] },
 ] as const;
 
 const FILES = import.meta.glob<string>("../../../docs/guide/*.md", {

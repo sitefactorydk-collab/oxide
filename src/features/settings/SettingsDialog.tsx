@@ -15,6 +15,7 @@ import { VoiceSection } from "@/features/dictation/VoiceSection";
 import { GenerationSection } from "@/features/generation/GenerationSection";
 import { GitHubSection } from "@/features/github/GitHubSection";
 import { UsageSection } from "@/features/usage/UsageSection";
+import { SETTINGS_TOPICS } from "@/features/guide/settingsTopics";
 import { useT, type MessageKey } from "@/i18n";
 import type { ToolSteps, UiLanguage } from "@/bindings";
 import { ArrowUpRight, Monitor, Moon, Search, Sun, X } from "lucide-react";
@@ -85,6 +86,7 @@ export function SettingsDialog({
   const { page, part, movedTo } = resolveSettings(target);
   const t = useT();
   const navigate = useNavigate();
+  const topic = SETTINGS_TOPICS[page.id];
   const [query, setQuery] = useState("");
   const searchRef = useRef<HTMLInputElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -181,6 +183,14 @@ export function SettingsDialog({
               <SettingsPageView
                 title={t(pageLabelKey(page.id))}
                 blurb={page.blurb}
+                help={
+                  !movedTo && topic
+                    ? {
+                        label: t("guide.settingsHelp"),
+                        onOpen: () => navigate(`/guide/${topic}`),
+                      }
+                    : undefined
+                }
                 jump={
                   !movedTo && !page.inline && page.parts.length > 2
                     ? {

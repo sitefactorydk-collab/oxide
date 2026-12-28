@@ -74,6 +74,16 @@ describe("the User guide", () => {
     expect(screen.getByRole("navigation", { name: "Topics" })).toBeInTheDocument();
   });
 
+  it("opens from the “?” of a page in Settings", async () => {
+    const { location } = renderApp("/settings/memory");
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Read about this in the User guide" }),
+    );
+    await title("Chats");
+    expect(location.pathname).toBe("/guide/chats");
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
   it("keeps app: links out of everything else that shows Markdown", () => {
     render(<Markdown text="[Settings](app:/settings/models)" />);
     expect(screen.queryByRole("button")).not.toBeInTheDocument();

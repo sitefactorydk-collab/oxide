@@ -45,5 +45,5 @@ The task's own page opens. Click **Run now** to try it once.
 
 - **Oxide must be running.** Closing its window is fine: Oxide stays in the tray, unless you turned that off. If your computer was off at the time, the task runs once when Oxide is back. You can choose to skip it instead.
 - **Oxide should start with your computer** if you rely on a task. Turn that on in [Settings → Desktop app](app:/settings/desktop).
-- **A task may have to wait for you.** With **Ask me**, a run stops when a tool needs your approval, and Oxide notifies you. Choose **Auto** in the task to let it go on by itself unless something looks risky.
+- **A task may have to wait for you.** With **Ask me**, a run stops when a tool needs your approval, and Oxide [notifies you](desktop.md#get-a-notification). Choose **Auto** in the task to let it go on by itself unless something looks risky.
 - The switch on a task's row pauses it. Click the row to see all its runs.

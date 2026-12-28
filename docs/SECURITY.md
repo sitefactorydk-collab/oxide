@@ -46,7 +46,10 @@ and the data folder anyway.
     write, move or delete through those paths touches anything outside.
 - **Docker sandbox**: a container per chat, with no network by default and only `/workspace`
   mounted (Phase 12b).
-- **Managed Python** (`run_python`) is **not sandboxed**. It always asks first.
+- **Managed Python** (`run_python`) and shell commands are **not sandboxed**. Both are off by default
+  (Phase 49). On Limited each script or command asks (Manual) or goes to the safety check (Auto);
+  on Full they run without asking, except for what `full_access.rs` stops (deleting, downloading,
+  paths outside the shared folders). Those stops are checks of the text, not a sandbox.
 
 ### 3. Tools and approvals
 - Tools that change things ask first. The approval card offers Allow once, Allow for this

@@ -158,8 +158,30 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
 
+## Phase 56b — The rest of the User guide — 2026-12-28
+Status: **built**; the user runs `scripts\win\phase56b.cmd` (checks, commit, start) and looks at it. Frontend and text only: no command, permission or migration. Not in v1.0.31.
+
+Done:
+- **Ten more topics** (16 in all): Working in folders, Web and computer use, Pictures sound and video, Plugins, Utility Apps, Games, Tray quick entry and updates, Keyboard shortcuts, Privacy and your data, When something doesn't work. Models got “Compare models” (Benchmarks).
+- **“?” in Settings** beside a page's title opens its topic (`src/features/guide/settingsTopics.ts`, a file of its own so Settings doesn't need the text). Not on General and Plugins.
+- **Tests:** every “?” leads to a topic and heading that exist; the shortcuts topic has exactly the shortcuts in `shortcuts.ts`.
+- **README** is an overview that links to the guide. What stood there in detail moved word for word to `docs/FEATURES.md`; nothing was dropped. New details go there from now on (`CLAUDE.md`).
+
+Wrong elsewhere, found while writing, and corrected:
+- Settings → Web search said web search is switched off per chat in the “+” menu; since Phase 49 it is in the menu beside the model.
+- `docs/SECURITY.md` said managed Python always asks first; since Phase 49 that depends on Limited, Full, Auto and Manual.
+
+Worth knowing (said plainly in the guide, not changed): ordinary shared folders have no undo; an export can't be read back in; web search needs a service for every model but Claude; `read_file` doesn't read PDFs in a folder.
+
+Checked in the cloud container: typecheck, lint, Prettier, Vitest; every bold name in the guide looked up in the interface's code; pictures in light and dark, 1300 and 860 px. Rust wasn't built (nothing changed there).
+
+Manual check:
+1. The new topics; the list on the left in your window.
+2. Settings → any page → “?”; Back returns.
+3. The README on GitHub after the push: links to the guide work.
+
 ## Phase 56a — The User guide — 2026-12-28
-Status: **built**; the user runs `scripts\win\phase56a.cmd` (checks, commit, start) and looks at it. Plan: `docs/PHASE56-PLAN.md`; 56b waits for his yes. Frontend only: no command, permission or migration. Not in v1.0.31.
+Status: **done**. Committed `90eba39` (every check green on Windows, 2026-12-28); the user said to go on with 56b. Plan: `docs/PHASE56-PLAN.md`. Frontend only: no command, permission or migration. Not in v1.0.31.
 
 Done:
 - **The page** `/guide/:page?` (`src/features/guide/`): topics and search on the left, text on the right; in a narrow window a menu above the text. “On this page”, Previous and Next. Opened from Help → User guide and from Ctrl+K (“guide”, “help”, “manual”, “hjælp”).

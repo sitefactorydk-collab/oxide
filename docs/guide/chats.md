@@ -8,9 +8,9 @@ Drag files into the window, paste them, or click **+** and **Add files or photos
 
 - Some models can't see pictures. Oxide warns you on the file when the model you picked is one of them.
 - Claude models from Anthropic read a PDF with its pictures and layout. Other models get only its text.
-- Word and Excel files can't be attached. Save them as PDF first.
+- Word and Excel files can't be attached. Save a Word file as PDF first. For Excel, share the folder and [turn on Python](folders.md#turn-on-python).
 - No model watches a video directly. Oxide takes still pictures from it and sends those.
-- For work with many files, share a folder instead: **+** and **Add folder**.
+- For work with many files, [share a folder](folders.md) instead.
 
 ## Change your mind
 

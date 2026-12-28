@@ -60,6 +60,8 @@ Oxide shows each step it takes. It can only reach the folders you share. In **Au
 ## Where to go next
 
 - [Chats](chats.md): change a question, add something while Oxide works, find an old chat.
+- [Working in folders](folders.md): more you can ask for, and how to stay safe.
 - [Projects](projects.md): keep chats about the same thing together, with shared files and instructions.
 - [Permissions](permissions.md): decide what the AI may use and when it asks.
-- [Creative Studio](app:/studio): small AI apps, and games you make with AI.
+- [Utility Apps](apps.md) and [Games](games.md): small AI apps, and games you make with AI.
+- [When something doesn't work](troubleshooting.md).

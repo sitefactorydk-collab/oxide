@@ -56,6 +56,7 @@ export const en = {
   "guide.noMatch": "Nothing in the guide matches “{query}”.",
   "guide.previous": "Previous",
   "guide.next": "Next",
+  "guide.settingsHelp": "Read about this in the User guide",
   // Composer
   "composer.homePlaceholder": "What should we work on?",
   "composer.replyPlaceholder": "Reply…",

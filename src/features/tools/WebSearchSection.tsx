@@ -45,7 +45,7 @@ export function WebSearchSection() {
     <>
       <SettingsGroup
         title="Search service"
-        description="Web search can be switched off per chat in the composer’s “+” menu. Web fetch (reading a page by URL) needs no service."
+        description="Web search can be switched off per chat in the menu beside the model. Web fetch (reading a page by URL) needs no service."
       >
         <RadioRows<WebSearchProvider>
           label="Search service"

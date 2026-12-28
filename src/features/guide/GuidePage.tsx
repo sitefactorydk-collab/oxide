@@ -149,7 +149,11 @@ function TopicMenu({ page }: { page: GuidePageText }) {
           <ChevronDown aria-hidden className="size-3.5 shrink-0 text-fg-muted" />
         </button>
       </MenuTrigger>
-      <MenuContent align="start" className="min-w-[200px]">
+      <MenuContent
+        align="start"
+        collisionPadding={8}
+        className="max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[200px] overflow-y-auto"
+      >
         {GUIDE_GROUPS.map((g) => (
           <div key={g.label} role="group" aria-label={g.label}>
             <MenuLabel>{g.label}</MenuLabel>

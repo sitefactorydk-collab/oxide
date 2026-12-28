@@ -59,6 +59,8 @@ Library crates must not depend on `tauri`. Only `src-tauri` does.
 ## User guide
 - `docs/guide/*.md` is the User guide (Help → User guide), compiled into the app; topics and order are in `src/features/guide/pages.ts`.
 - **A phase that changes what the user sees updates its topic in the same commit.** Check each step in the code or the app, and write button names exactly as they are.
+- The details of a feature (limits, tool names, how it works) go into `docs/FEATURES.md`; `README.md` keeps one line per area. New built-in Utility Apps go into both tables (`docs/guide/apps.md`, `docs/FEATURES.md`).
+- A page of Settings gets its “?” from `src/features/guide/settingsTopics.ts`.
 - Plain English, short sentences, one question per section. No phase numbers. Links: `[Permissions](permissions.md#auto-and-manual)`, and `[Settings → Models](app:/settings/models/providers)` for a place in Oxide. `guide.test.ts` fails on one that leads nowhere; it can't see a sentence that is out of date.
 
 ## Checks (must pass before a phase is done)

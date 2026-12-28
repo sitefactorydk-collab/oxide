@@ -47,8 +47,14 @@ Oxide must know whether a model can see pictures. For a local model it may guess
 - **Expect the first answer to be slow.** The server loads the model first.
 - **Turn off what a chat doesn't need,** such as connectors, in the **+** menu. A small model does better with fewer tools.
 
+## Compare models
+
+Which of your models is best on your computer? [Benchmarks](app:/benchmarks) finds out. Click **New run**, choose a model and click **Start**. The model works alone on 15 small tasks with known answers, and Oxide scores what it really did: how right, how fast and how reliable.
+
+A run can take a long time with a local model, and costs money with a cloud model.
+
 ## What it costs, and what leaves your computer
 
 [Settings → Usage](app:/settings/usage) shows how many tokens your chats used, by provider, model and day. The price is on the provider's website.
 
-With a cloud model, your chats go to that provider. With a local model, they stay on your computer. [What leaves this computer](app:/settings/data/privacy) has the whole list.
+With a cloud model, your chats go to that provider. With a local model, they stay on your computer. [Privacy and your data](privacy.md) has the whole list.

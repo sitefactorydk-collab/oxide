@@ -1,10 +1,12 @@
 import { matchPath } from "react-router";
 import { describe, expect, it } from "vitest";
 import { PAGE_PATHS } from "@/app/paths";
+import { SHORTCUTS, COMPOSER_HINTS } from "@/app/shortcuts";
 import { SETTINGS_PAGES } from "@/features/settings/sections";
 import { guideLink } from "./links";
 import { GUIDE_FILES, GUIDE_GROUPS, GUIDE_PAGES } from "./pages";
 import { parsePage, searchGuide, slugOf } from "./parse";
+import { SETTINGS_TOPICS } from "./settingsTopics";
 
 /** Every link of a topic: its text and address. */
 const linksIn = (body: string) =>
@@ -58,6 +60,40 @@ describe("the guide's files", () => {
     },
   );
 
+  it("has a topic for every “?” in Settings", () => {
+    for (const [settings, topic] of Object.entries(SETTINGS_TOPICS)) {
+      expect(
+        SETTINGS_PAGES.some((p) => p.id === settings),
+        settings,
+      ).toBe(true);
+      expect(problem("chats", (topic ?? "").replace(/^([\w-]+)/, "$1.md")), topic).toBeNull();
+    }
+  });
+
+  it("lists the shortcuts Oxide has", () => {
+    /** The rows of the table under a heading, as “label: keys”. */
+    const rows = (heading: string) => {
+      const part = (GUIDE_FILES["shortcuts"] ?? "").split(`## ${heading}`)[1]?.split("\n## ")[0];
+      return (part ?? "")
+        .split("\n")
+        .filter((l) => l.startsWith("| "))
+        .slice(1)
+        .map((l) =>
+          l
+            .split("|")
+            .slice(1, 3)
+            .map((c) => c.trim())
+            .join(": "),
+        );
+    };
+    expect(rows("Anywhere in Oxide").sort()).toEqual(
+      SHORTCUTS.map((s) => `${s.label}: ${["Ctrl", ...s.keys].join("+")}`).sort(),
+    );
+    expect(rows("In the message box")).toEqual(
+      COMPOSER_HINTS.map((h) => `${h.label}: ${h.keys.join("+")}`),
+    );
+  });
+
   it("notices a link that leads nowhere", () => {
     expect(problem("chats", "app:/settings/nonsense")).toMatch(/Settings/);
     expect(problem("chats", "app:/settings/models/nonsense")).toMatch(/part/);
@@ -97,7 +133,8 @@ describe("reading and searching", () => {
   it("finds titles first, then headings, then text", () => {
     expect(first("permissions")).toBe("permissions#");
     expect(first("Auto")).toBe("permissions#auto-and-manual");
-    expect(first("folder")).toBe("quick-start#5-let-oxide-work-in-a-folder");
+    expect(first("folder")).toBe("folders#");
+    expect(first("first chat")).toBe("quick-start#3-have-a-first-chat");
     expect(first("api key")).toBe("quick-start#a-cloud-model");
     expect(searchGuide(GUIDE_PAGES, "xyzzy")).toEqual([]);
     expect(searchGuide(GUIDE_PAGES, "  ")).toEqual([]);
