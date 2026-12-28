@@ -27,6 +27,10 @@ export const DEFAULT_RECENTS_FILTER: RecentsFilter = {
 /** How the Projects page orders its cards. */
 export type ProjectsSort = "updated" | "created" | "name";
 
+/** The library's artifacts (Phase 55): how they are laid out and ordered. */
+export type LibraryView = "grid" | "list";
+export type ArtifactsSort = "updated" | "created" | "name";
+
 export const GAME_CHAT_MIN = 320;
 export const GAME_CHAT_MAX = 900;
 export const GAME_CHAT_DEFAULT = 440;
@@ -67,6 +71,8 @@ interface UiData {
   expandedProjects: string[];
   recentsFilter: RecentsFilter;
   projectsSort: ProjectsSort;
+  libraryView: LibraryView;
+  artifactsSort: ArtifactsSort;
   /** Creative Studio's tab used last. */
   studioTab: StudioTab;
   /** The chat beside a game (Phase 51). */
@@ -99,6 +105,8 @@ interface UiActions {
   collapseOtherProjects: (keep?: string) => void;
   setRecentsFilter: (patch: Partial<RecentsFilter>) => void;
   setProjectsSort: (sort: ProjectsSort) => void;
+  setLibraryView: (view: LibraryView) => void;
+  setArtifactsSort: (sort: ArtifactsSort) => void;
   setStudioTab: (tab: StudioTab) => void;
   toggleGameChat: () => void;
   setGameChatWidth: (w: number) => void;
@@ -126,6 +134,8 @@ export const defaultUiData: UiData = {
   expandedProjects: [],
   recentsFilter: DEFAULT_RECENTS_FILTER,
   projectsSort: "updated",
+  libraryView: "grid",
+  artifactsSort: "updated",
   studioTab: "apps",
   gameChatOpen: true,
   gameChatWidth: GAME_CHAT_DEFAULT,
@@ -163,6 +173,8 @@ export const useUi = create<UiState>()(
       setRecentsFilter: (patch) =>
         set((s) => ({ recentsFilter: { ...s.recentsFilter, ...patch } })),
       setProjectsSort: (projectsSort) => set({ projectsSort }),
+      setLibraryView: (libraryView) => set({ libraryView }),
+      setArtifactsSort: (artifactsSort) => set({ artifactsSort }),
       setStudioTab: (studioTab) => set({ studioTab }),
       toggleGameChat: () => set((s) => ({ gameChatOpen: !s.gameChatOpen })),
       setGameChatWidth: (w) => set({ gameChatWidth: clampGameChatWidth(w) }),
@@ -191,6 +203,8 @@ export const useUi = create<UiState>()(
         expandedProjects: s.expandedProjects,
         recentsFilter: s.recentsFilter,
         projectsSort: s.projectsSort,
+        libraryView: s.libraryView,
+        artifactsSort: s.artifactsSort,
         studioTab: s.studioTab,
         gameChatOpen: s.gameChatOpen,
         gameChatWidth: s.gameChatWidth,

@@ -48,7 +48,7 @@ function copyChatLink(id: string) {
 }
 
 /**
- * A chat's menu items, shared by the sidebar rows, the Recents page, the project page and the
+ * A chat's menu items, shared by the sidebar rows, the library, the project page and the
  * title bar: Select (where offered), Pin, Rename, Change project, Remove from project, Save to
  * project context, Copy link, Export (where offered), Archive, Delete.
  */
@@ -63,7 +63,7 @@ export function ChatMenuItems({
   onRename: () => void;
   onExport?: (format: ExportFormat) => void;
   onDelete: () => void;
-  /** Starts selecting chats with this one ticked (the Recents page). */
+  /** Starts selecting chats with this one ticked (the library). */
   onSelect?: () => void;
 }) {
   const { pinned, togglePin, toggleArchive } = useChatActions(conversation);

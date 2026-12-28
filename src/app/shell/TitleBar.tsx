@@ -176,11 +176,7 @@ function AppMenu() {
   );
 }
 
-const PAGE_TITLES: Array<[string, string]> = [
-  ["/chats", "Recents"],
-  ["/projects", "Projects"],
-  ["/artifacts", "Artifacts"],
-];
+const PAGE_TITLES: Array<[string, string]> = [["/projects", "Projects"]];
 
 function Breadcrumb({ pagePath }: { pagePath: string }) {
   const chat = matchPath("/chat/:id", pagePath);

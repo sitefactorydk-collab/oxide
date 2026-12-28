@@ -151,7 +151,7 @@ describe("pinned projects and chats", () => {
 });
 
 describe("Recents", () => {
-  it("filters by status and last activity, and View all opens the Recents page", async () => {
+  it("filters by status and last activity, and View all opens the library’s chats", async () => {
     const { location } = renderApp("/new", {
       backend: {
         setup: (s) => {
@@ -184,8 +184,8 @@ describe("Recents", () => {
     ).not.toBeInTheDocument();
 
     fireEvent.click(within(recents()).getByRole("link", { name: "View all" }));
-    await waitFor(() => expect(location.pathname).toBe("/chats"));
-    expect(await screen.findByRole("heading", { name: "Recents" })).toBeInTheDocument();
+    await waitFor(() => expect(location.pathname).toBe("/library/chats"));
+    expect(await screen.findByRole("heading", { name: "Your library" })).toBeInTheDocument();
   });
 
   it("offers the filter choices in a menu", async () => {
@@ -195,72 +195,6 @@ describe("Recents", () => {
     for (const name of [/^Status/, /^Last activity/, /^Group by/, /^Sort by/]) {
       expect(within(menu).getByRole("menuitem", { name })).toBeInTheDocument();
     }
-  });
-});
-
-describe("the Recents page", () => {
-  it("shows Active and Archived tabs, searches, and archives selected chats", async () => {
-    renderApp("/chats", {
-      backend: {
-        setup: (s) => {
-          const c = s.conversations.find((x) => x.id === "c4");
-          if (c) c.archived = true;
-        },
-      },
-    });
-    const list = () => screen.getByRole("list", { name: "Chats" });
-    expect(await screen.findByRole("tab", { name: "Active" })).toHaveAttribute(
-      "aria-selected",
-      "true",
-    );
-    // Project chats are listed too.
-    expect(
-      await within(list()).findByRole("link", { name: /Tauri custom title bar/ }),
-    ).toBeInTheDocument();
-    expect(within(list()).queryByRole("link", { name: /Rust lifetimes/ })).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole("tab", { name: "Archived" }));
-    expect(await within(list()).findByRole("link", { name: /Rust lifetimes/ })).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("tab", { name: "Active" }));
-
-    fireEvent.click(screen.getByRole("button", { name: "Search recents" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Search recents" }), {
-      target: { value: "beans" },
-    });
-    await waitFor(() => {
-      expect(within(list()).queryByRole("link", { name: /SQLite/ })).not.toBeInTheDocument();
-      expect(within(list()).getByRole("link", { name: /broad beans/ })).toBeInTheDocument();
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Close search" }));
-
-    fireEvent.click(await screen.findByRole("button", { name: "Select" }));
-    fireEvent.click(await screen.findByRole("checkbox", { name: "Select SQLite FTS5 vs tantivy" }));
-    fireEvent.click(screen.getByRole("checkbox", { name: "Select When to sow broad beans" }));
-    expect(screen.getByText("2 selected")).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Archive" }));
-    await waitFor(() => expect(chat("c5")?.archived).toBe(true));
-    expect(chat("c3")?.archived).toBe(true);
-    expect(chat("c1")?.archived).toBe(false);
-    expect(await screen.findByRole("button", { name: "Select" })).toBeInTheDocument();
-    await waitFor(() =>
-      expect(within(list()).queryByRole("link", { name: /SQLite/ })).not.toBeInTheDocument(),
-    );
-  });
-
-  it("starts selecting from a row's menu and leaves with Exit selection", async () => {
-    renderApp("/chats");
-    const list = await screen.findByRole("list", { name: "Chats" });
-    openMenu(
-      await within(list).findByRole("button", { name: "More options for SQLite FTS5 vs tantivy" }),
-    );
-    fireEvent.click(await screen.findByRole("menuitem", { name: "Select" }));
-    expect(
-      await screen.findByRole("checkbox", { name: "Select SQLite FTS5 vs tantivy" }),
-    ).toBeChecked();
-    fireEvent.click(screen.getByRole("button", { name: "Select all" }));
-    expect(screen.getByText(`${fakeState().conversations.length} selected`)).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Exit selection" }));
-    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 });
 

@@ -317,7 +317,7 @@ describe("artifacts in a chat", () => {
 describe("the artifacts page", () => {
   it("lists, filters, opens and deletes artifacts", async () => {
     const { location, client } = renderApp("/artifacts");
-    expect(await screen.findByText("No artifacts yet")).toBeInTheDocument();
+    expect(await screen.findByText(/^No artifacts yet/)).toBeInTheDocument();
     act(() => {
       saveArtifact({
         conversationId: "c2",
@@ -341,10 +341,12 @@ describe("the artifacts page", () => {
     expect(list).toHaveTextContent("Design tokens for light and dark");
     expect(list).toHaveTextContent("Code · Rust");
 
-    fireEvent.click(screen.getByRole("button", { name: "Code" }));
+    fireEvent.keyDown(screen.getByRole("button", { name: "Type: All types" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "Code" }));
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
-    fireEvent.click(screen.getByRole("button", { name: "All" }));
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter artifacts" }), {
+    fireEvent.keyDown(screen.getByRole("button", { name: "Type: Code" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitemradio", { name: "All types" }));
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search the library" }), {
       target: { value: "ship" },
     });
     await waitFor(() => expect(within(list).getAllByRole("listitem")).toHaveLength(1));
@@ -355,7 +357,7 @@ describe("the artifacts page", () => {
     fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
     await waitFor(() => expect(fakeState().artifacts).toHaveLength(1));
 
-    fireEvent.change(screen.getByRole("searchbox", { name: "Filter artifacts" }), {
+    fireEvent.change(screen.getByRole("searchbox", { name: "Search the library" }), {
       target: { value: "" },
     });
     fireEvent.click(await screen.findByRole("button", { name: /^lifetimes\.rs/ }));

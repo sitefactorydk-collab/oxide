@@ -20,15 +20,15 @@ async function openBenchmarks() {
 }
 
 describe("Benchmarks", () => {
-  it("sits just below Artifacts and starts with the empty state", async () => {
+  it("sits between Creative Studio and Plugins, and starts with the empty state", async () => {
     await openBenchmarks();
     const nav = screen.getByRole("navigation", { name: "Primary" });
     const names = within(nav)
       .getAllByRole("link")
       .map((l) => l.textContent?.trim());
     const at = names.indexOf("Benchmarks");
-    expect(names[at - 1]).toBe("Artifacts");
-    expect(names[at + 1]).toBe("Scheduled");
+    expect(names[at - 1]).toBe("Creative Studio");
+    expect(names[at + 1]).toBe("Plugins");
     expect(await screen.findByText("No benchmark runs yet")).toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "New run" }).length).toBeGreaterThan(0);
   });

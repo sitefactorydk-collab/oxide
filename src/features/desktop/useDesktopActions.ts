@@ -35,7 +35,7 @@ export function useDesktopActions(): void {
         openSettings(action.section ?? undefined);
         break;
       case "openScheduled":
-        navigate(action.taskId ? `/scheduled/${action.taskId}` : "/scheduled");
+        navigate(action.taskId ? `/scheduled/${action.taskId}` : "/library/scheduled");
         break;
     }
   };

@@ -2,18 +2,16 @@ import { Link, Navigate, useRoutes, type Location } from "react-router";
 import { AppPage } from "@/features/apps/AppPage";
 import { AppsPage } from "@/features/apps/AppsPage";
 import { BuilderPage } from "@/features/builder/BuilderPage";
-import { ArtifactsPage } from "@/features/artifacts/ArtifactsPage";
 import { BenchmarksPage } from "@/features/benchmarks/BenchmarksPage";
 import { RunDetailsPage } from "@/features/benchmarks/RunDetailsPage";
 import { ChatPage } from "@/features/chat/ChatPage";
-import { RecentsPage } from "@/features/chats/RecentsPage";
 import { GamePage } from "@/features/games/GamePage";
 import { GamesPage } from "@/features/games/GamesPage";
 import { HomePage } from "@/features/home/HomePage";
+import { LibraryPage } from "@/features/library/LibraryPage";
 import { PluginsPage } from "@/features/plugins/PluginsPage";
 import { ProjectPage } from "@/features/projects/ProjectPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
-import { ScheduledPage } from "@/features/scheduled/ScheduledPage";
 import { TaskPage } from "@/features/scheduled/TaskPage";
 import { StudioHome } from "@/features/studio/StudioShell";
 
@@ -27,10 +25,12 @@ export function PageRoutes({ location }: { location: string | Partial<Location> 
       { path: "/", element: <Navigate to="/new" replace /> },
       { path: "/new", element: <HomePage /> },
       { path: "/chat/:id", element: <ChatPage /> },
-      { path: "/chats", element: <RecentsPage /> },
+      { path: "/library/:tab?", element: <LibraryPage /> },
+      // The library's tabs were pages of their own before (Phase 55).
+      { path: "/chats", element: <Navigate to="/library/chats" replace /> },
       { path: "/projects", element: <ProjectsPage /> },
       { path: "/project/:id", element: <ProjectPage /> },
-      { path: "/artifacts", element: <ArtifactsPage /> },
+      { path: "/artifacts", element: <Navigate to="/library/artifacts" replace /> },
       { path: "/benchmarks", element: <BenchmarksPage /> },
       { path: "/benchmarks/runs/:id", element: <RunDetailsPage /> },
       { path: "/studio", element: <StudioHome /> },
@@ -40,7 +40,7 @@ export function PageRoutes({ location }: { location: string | Partial<Location> 
       { path: "/apps", element: <Navigate to="/studio/apps" replace /> },
       { path: "/apps/:id", element: <AppPage /> },
       { path: "/apps/:id/build", element: <BuilderPage /> },
-      { path: "/scheduled", element: <ScheduledPage /> },
+      { path: "/scheduled", element: <Navigate to="/library/scheduled" replace /> },
       { path: "/scheduled/:id", element: <TaskPage /> },
       { path: "/plugins", element: <PluginsPage /> },
       { path: "*", element: <NotFound /> },

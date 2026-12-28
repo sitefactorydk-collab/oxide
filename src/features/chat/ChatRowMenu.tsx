@@ -9,7 +9,7 @@ import { useChatMenuKeys } from "./chatActions";
 import { ChatMenuItems } from "./ChatMenuItems";
 
 /**
- * The ⋯ button of a chat row (sidebar, Recents page, project page) and its menu. It shows on
+ * The ⋯ button of a chat row (sidebar, library, project page) and its menu. It shows on
  * hover or keyboard focus, and stays while the menu is open. `onRename` starts the row's
  * inline rename; the menu doesn't hand focus back to the button then.
  */

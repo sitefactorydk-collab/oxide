@@ -1,12 +1,11 @@
 import {
-  CalendarClock,
   FolderClosed,
   Gauge,
+  LibraryBig,
   Palette,
   Plug,
   Plus,
   Search,
-  Shapes,
   type LucideIcon,
 } from "lucide-react";
 import { useState, type PointerEvent as ReactPointerEvent } from "react";
@@ -52,8 +51,14 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
           </button>
         </Tooltip>
         <NavItem to="/projects" icon={FolderClosed} label={t("nav.projects")} />
+        <NavItem
+          to="/library"
+          also="/scheduled"
+          icon={LibraryBig}
+          label={t("nav.library")}
+          end={false}
+        />
         <NavItem to="/studio" also="/apps" icon={Palette} label={t("nav.studio")} end={false} />
-        <NavItem to="/artifacts" icon={Shapes} label={t("nav.artifacts")} />
         <NavItem
           to="/benchmarks"
           icon={Gauge}
@@ -61,7 +66,6 @@ export function Sidebar({ activeChatId }: { activeChatId?: string }) {
           end={false}
           busy={benchmarkRunning}
         />
-        <NavItem to="/scheduled" icon={CalendarClock} label={t("nav.scheduled")} end={false} />
         <NavItem
           to="/plugins"
           icon={Plug}

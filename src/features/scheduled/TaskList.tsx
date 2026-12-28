@@ -1,65 +1,16 @@
-import { CalendarClock, Info, MessageSquare, Play, Plus } from "lucide-react";
-import { useState } from "react";
-import { Link, useNavigate } from "react-router";
+import { Info, MessageSquare, Play } from "lucide-react";
+import { Link } from "react-router";
 import type { ScheduledTask } from "@/bindings";
-import { PageHeader, PrimaryButton } from "@/components/PageHeader";
 import { IconButton } from "@/components/ui/IconButton";
 import { Switch } from "@/features/mcp/ui";
 import { useSettings } from "@/features/settings/queries";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
-import { useRunTask, useScheduledTasks, useSetTaskEnabled } from "./queries";
+import { useRunTask, useSetTaskEnabled } from "./queries";
 import { RunStatusBadge } from "./RunStatusBadge";
 import { describeNext, describeSchedule } from "./schedule";
-import { TaskDialog } from "./TaskDialog";
-
-/** Scheduled tasks: saved prompts that run on their own, each run in a new chat. */
-export function ScheduledPage() {
-  const { data: tasks, isPending } = useScheduledTasks();
-  const [creating, setCreating] = useState(false);
-  const navigate = useNavigate();
-
-  return (
-    <div className="min-h-0 flex-1 overflow-y-auto">
-      <div className="mx-auto w-full max-w-page px-6 py-10">
-        <PageHeader
-          title="Scheduled"
-          action={
-            <PrimaryButton onClick={() => setCreating(true)}>
-              <Plus />
-              New task
-            </PrimaryButton>
-          }
-        />
-        <RunsWhileOpenNote />
-        {tasks.length > 0 && (
-          <ul className="flex flex-col divide-y divide-line overflow-hidden rounded-xl border border-line bg-raised">
-            {tasks.map((t) => (
-              <TaskRow key={t.id} task={t} />
-            ))}
-          </ul>
-        )}
-        {!isPending && tasks.length === 0 && (
-          <div className="rounded-xl border border-dashed border-line-strong p-8 text-center">
-            <CalendarClock className="mx-auto mb-3 size-6 text-fg-subtle" />
-            <p className="text-md text-fg">No scheduled tasks yet</p>
-            <p className="mt-1 text-base text-fg-muted">
-              A task runs a prompt on its own — every morning, on weekdays, once next Friday — each
-              time in a new chat you can read later.
-            </p>
-          </div>
-        )}
-      </div>
-      <TaskDialog
-        open={creating}
-        onOpenChange={setCreating}
-        onSaved={(t) => navigate(`/scheduled/${t.id}`)}
-      />
-    </div>
-  );
-}
 
 /** Tasks run only while Oxide does: say so when closing the window quits it. */
-function RunsWhileOpenNote() {
+export function RunsWhileOpenNote() {
   const { data: settings } = useSettings();
   const openSettings = useOpenSettings();
   if (!settings) return null;
@@ -84,7 +35,7 @@ function RunsWhileOpenNote() {
   );
 }
 
-function TaskRow({ task }: { task: ScheduledTask }) {
+export function TaskRow({ task }: { task: ScheduledTask }) {
   const setEnabled = useSetTaskEnabled();
   const run = useRunTask();
   return (

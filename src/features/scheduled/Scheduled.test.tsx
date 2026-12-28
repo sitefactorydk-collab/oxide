@@ -16,18 +16,26 @@ function input(patch: Partial<TaskInput> = {}): TaskInput {
   };
 }
 
+/** New → New task (Radix menus open from the keyboard too, which jsdom handles better). */
+async function newTask() {
+  fireEvent.keyDown(await screen.findByRole("button", { name: "New" }), { key: "Enter" });
+  fireEvent.click(await screen.findByRole("menuitem", { name: "New task" }));
+}
+
 describe("Scheduled tasks", () => {
   it("creates a weekday task from the sidebar and opens it", async () => {
     const { location } = renderApp("/new");
+    fireEvent.click(await screen.findByRole("link", { name: "Your library" }));
+    await waitFor(() => expect(location.pathname).toBe("/library"));
     fireEvent.click(await screen.findByRole("link", { name: "Scheduled" }));
-    await waitFor(() => expect(location.pathname).toBe("/scheduled"));
+    await waitFor(() => expect(location.pathname).toBe("/library/scheduled"));
     expect(await screen.findByText("No scheduled tasks yet")).toBeInTheDocument();
     // Closing the window keeps Oxide in the tray here, but it doesn't start at sign-in.
     expect(screen.getByText(/Tasks run while Oxide is open or in the tray/)).toHaveTextContent(
       "Oxide doesn't start when you sign in.",
     );
 
-    fireEvent.click(screen.getByRole("button", { name: "New task" }));
+    await newTask();
     const dialog = await screen.findByRole("dialog", { name: "New scheduled task" });
     fireEvent.change(within(dialog).getByLabelText("Name"), {
       target: { value: "Inbox digest" },
@@ -69,7 +77,7 @@ describe("Scheduled tasks", () => {
 
   it("shows what's wrong with a schedule and refuses to save it", async () => {
     renderApp("/scheduled");
-    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    await newTask();
     const dialog = await screen.findByRole("dialog", { name: "New scheduled task" });
     fireEvent.change(within(dialog).getByLabelText("Name"), { target: { value: "Bad" } });
     fireEvent.change(within(dialog).getByLabelText("What should it do?"), {
@@ -212,7 +220,7 @@ describe("Scheduled tasks", () => {
     fireEvent.click(await screen.findByRole("menuitem", { name: "Delete" }));
     const confirm = await screen.findByRole("dialog", { name: "Delete “Morning brief”?" });
     fireEvent.click(within(confirm).getByRole("button", { name: "Delete task" }));
-    await waitFor(() => expect(location.pathname).toBe("/scheduled"));
+    await waitFor(() => expect(location.pathname).toBe("/library/scheduled"));
     expect(fakeScheduleState().tasks).toHaveLength(0);
     expect(await screen.findByText("No scheduled tasks yet")).toBeInTheDocument();
   });
@@ -222,7 +230,7 @@ describe("Scheduled tasks", () => {
     await screen.findByRole("textbox", { name: "Message" });
     act(() => void seedTask(input()));
     act(() => emitDesktopRequest({ type: "openScheduled", taskId: null }));
-    await waitFor(() => expect(location.pathname).toBe("/scheduled"));
+    await waitFor(() => expect(location.pathname).toBe("/library/scheduled"));
     act(() => emitDesktopRequest({ type: "openScheduled", taskId: "task1" }));
     await waitFor(() => expect(location.pathname).toBe("/scheduled/task1"));
     expect(await screen.findByRole("heading", { name: "Morning brief" })).toBeInTheDocument();

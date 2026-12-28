@@ -18,6 +18,9 @@ export const FRAME_URL = !inTauri
  */
 export const FRAME_SANDBOX = "allow-scripts allow-forms allow-modals allow-downloads";
 
+/** The same for a small picture of an artifact: it only draws itself. */
+export const PICTURE_SANDBOX = "allow-scripts";
+
 /** Messages the frame sends. */
 export type FrameMessage =
   | { source: "oxide-artifact"; type: "ready" }

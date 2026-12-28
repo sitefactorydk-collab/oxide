@@ -29,7 +29,7 @@ export function TaskPage() {
         {!isPending && (
           <>
             <p className="font-serif text-2xl text-fg">This task doesn't exist any more</p>
-            <Link to="/scheduled" className="text-accent hover:underline">
+            <Link to="/library/scheduled" className="text-accent hover:underline">
               Back to Scheduled
             </Link>
           </>
@@ -57,7 +57,7 @@ function TaskView({ task }: { task: ScheduledTask }) {
     <div className="min-h-0 flex-1 overflow-y-auto">
       <div className="mx-auto w-full max-w-page px-6 py-10">
         <Link
-          to="/scheduled"
+          to="/library/scheduled"
           className="mb-4 inline-flex items-center gap-1.5 text-sm text-fg-muted hover:text-fg"
         >
           <ArrowLeft className="size-4" />
@@ -174,7 +174,7 @@ function TaskView({ task }: { task: ScheduledTask }) {
         title={`Delete “${task.name}”?`}
         body="The task and its history are deleted. The chats its runs wrote stay."
         confirmLabel="Delete task"
-        onConfirm={() => del.mutate(task.id, { onSuccess: () => navigate("/scheduled") })}
+        onConfirm={() => del.mutate(task.id, { onSuccess: () => navigate("/library/scheduled") })}
       />
     </div>
   );

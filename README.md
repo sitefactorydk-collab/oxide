@@ -21,7 +21,7 @@ Two things go beyond what the Claude desktop app offers:
 
 ## Utility Apps
 
-Utility Apps are small, focused AI tools — a translator, an SEO helper, a plugin generator — that sit in **Creative Studio** in the sidebar, after Projects. Each one is a little React + TypeScript app with a simple form-and-result interface. It does one job well without you writing a prompt each time.
+Utility Apps are small, focused AI tools — a translator, an SEO helper, a plugin generator — that sit in **Creative Studio** in the sidebar, after Your library. Each one is a little React + TypeScript app with a simple form-and-result interface. It does one job well without you writing a prompt each time.
 
 **What an app can use.** Apps call Oxide through a typed SDK (`oxide`). With it they can use most of what a chat can:
 - text generation with streaming, images and PDFs as input, and JSON output that follows a schema;
@@ -112,8 +112,14 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 - Context management: a context meter, and automatic compaction of long chats and long agentic replies.
 - Add something while Oxide works: type while a reply runs and press Enter. The note waits (edit or remove it), then the model reads it after its current step, or it goes out as the next message when the reply ends first. A note outranks the model's own plan: "stop doing that" stops it.
 
+**Your library**
+- One page for everything you made, with four tabs and one search field (Ctrl+F): **Recents** (chats and artifacts by day), **Artifacts**, **Chats** and **Scheduled**.
+- Artifacts as cards with a picture drawn from the artifact itself, or as a list; filter by type, sort, and start a new one from a tile (document, slides, table, design, data, diagram, app).
+- Chats with their project and newest artifact; filter by type and status, and select several to pin, move, archive or delete.
+- Scheduled tasks, with templates to start from.
+
 **Projects and memory**
-- A Pinned section in the sidebar for projects and chats: a pinned project opens in place to its latest chats, rows move by drag or with Reorder and the arrow keys. Recents has a filter (status, last activity, grouping, order), and View all opens the Recents page with Active and Archived tabs, search and multi-select.
+- A Pinned section in the sidebar for projects and chats: a pinned project opens in place to its latest chats, rows move by drag or with Reorder and the arrow keys. Recents has a filter (status, last activity, grouping, order), and View all opens every chat in the library.
 - Projects with their own instructions, context, scheduled tasks and permissions, each a row on the project's page that says what is set and opens a window.
 - Context: files, text and linked folders in one window, with search, multi-select, drag and drop, and how much of the budget the files use. A small project's files go into every chat in full. Above the budget, chats get an index instead (each file's name, size and what it is about) and the model opens or searches the files it needs; pin a file to always include it in full. Upload a whole folder: Oxide shows what is in it first, leaves out tool folders, hidden files and files that may hold keys, and a second upload updates what changed.
 - Save to project context: the model turns what a chat found out into a short Markdown note, you edit it and decide, and later chats in the project can use it. A note about the same subject is updated instead, and you see what changes.

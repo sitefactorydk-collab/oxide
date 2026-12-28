@@ -303,7 +303,8 @@ describe("permission settings", () => {
 
   it("offers Auto for scheduled tasks", async () => {
     renderApp("/scheduled");
-    fireEvent.click(await screen.findByRole("button", { name: "New task" }));
+    fireEvent.keyDown(await screen.findByRole("button", { name: "New" }), { key: "Enter" });
+    fireEvent.click(await screen.findByRole("menuitem", { name: "New task" }));
     const dialog = await screen.findByRole("dialog", { name: "New scheduled task" });
     expect(within(dialog).getByLabelText(/^Auto/)).toBeInTheDocument();
     expect(within(dialog).getByLabelText(/Run them without asking/)).toBeInTheDocument();

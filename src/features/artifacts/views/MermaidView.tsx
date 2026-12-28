@@ -1,11 +1,22 @@
 import { AlertTriangle, Loader2 } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { useResolvedTheme } from "@/app/useThemeSync";
 
 let counter = 0;
 
 /** Renders Mermaid source to SVG (Mermaid is bundled and loaded on first use). */
-export function MermaidView({ content }: { content: string }) {
+export function MermaidView({
+  content,
+  onFail,
+}: {
+  content: string;
+  /** Told when the diagram can't be drawn (a small picture then shows an icon instead). */
+  onFail?: () => void;
+}) {
+  const fail = useRef(onFail);
+  useEffect(() => {
+    fail.current = onFail;
+  });
   const dark = useResolvedTheme() === "dark";
   const base = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [svg, setSvg] = useState<string | null>(null);
@@ -28,7 +39,10 @@ export function MermaidView({ content }: { content: string }) {
         const { svg } = await mermaid.render(`m${base}${counter}`, content);
         if (alive) setSvg(svg);
       } catch (e) {
-        if (alive) setError(e instanceof Error ? e.message : String(e));
+        if (alive) {
+          setError(e instanceof Error ? e.message : String(e));
+          fail.current?.();
+        }
       }
     })();
     return () => {

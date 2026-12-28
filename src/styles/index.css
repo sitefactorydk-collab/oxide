@@ -29,6 +29,20 @@
   --color-overlay: var(--ox-overlay);
   --color-winclose: var(--ox-winctl-close);
   --color-winclose-fg: var(--ox-winctl-close-fg);
+  --color-tile-blue: var(--ox-tile-blue);
+  --color-tile-blue-fg: var(--ox-tile-blue-fg);
+  --color-tile-orange: var(--ox-tile-orange);
+  --color-tile-orange-fg: var(--ox-tile-orange-fg);
+  --color-tile-green: var(--ox-tile-green);
+  --color-tile-green-fg: var(--ox-tile-green-fg);
+  --color-tile-violet: var(--ox-tile-violet);
+  --color-tile-violet-fg: var(--ox-tile-violet-fg);
+  --color-tile-red: var(--ox-tile-red);
+  --color-tile-red-fg: var(--ox-tile-red-fg);
+  --color-tile-pink: var(--ox-tile-pink);
+  --color-tile-pink-fg: var(--ox-tile-pink-fg);
+  --color-tile-grey: var(--ox-tile-grey);
+  --color-tile-grey-fg: var(--ox-tile-grey-fg);
 
   --font-sans: var(--ox-font-sans);
   --font-serif: var(--ox-font-serif);
@@ -61,6 +75,8 @@
 @theme {
   --container-thread: 48rem;
   --container-page: 60rem;
+  /* The library: 960 px and its padding. */
+  --container-library: 63rem;
   /* A project's page: 720 + 64 + 320 px, and its padding. */
   --container-project: 72rem;
   --spacing-titlebar: 44px;

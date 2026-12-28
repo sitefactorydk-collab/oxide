@@ -103,6 +103,22 @@
   --ox-winctl-close: #c42b1c;
   --ox-winctl-close-fg: #ffffff;
 
+  /* The library's tiles (Phase 55) */
+  --ox-tile-blue: #d3e1f7;
+  --ox-tile-blue-fg: #2b539b;
+  --ox-tile-orange: #efdacb;
+  --ox-tile-orange-fg: #8a4417;
+  --ox-tile-green: #d3eacb;
+  --ox-tile-green-fg: #2f691f;
+  --ox-tile-violet: #e1dbfb;
+  --ox-tile-violet-fg: #4a38ab;
+  --ox-tile-red: #f3d6d3;
+  --ox-tile-red-fg: #96302b;
+  --ox-tile-pink: #f2d6e5;
+  --ox-tile-pink-fg: #7f2b56;
+  --ox-tile-grey: #dfdedb;
+  --ox-tile-grey-fg: #4a4843;
+
   --ox-shadow-sm: 0 1px 2px rgb(40 36 30 / 0.06);
   --ox-shadow-md: 0 4px 14px rgb(40 36 30 / 0.08), 0 1px 3px rgb(40 36 30 / 0.06);
   --ox-shadow-lg: 0 18px 50px rgb(40 36 30 / 0.16), 0 2px 8px rgb(40 36 30 / 0.06);
@@ -158,6 +174,22 @@
     --ox-focus: rgb(215 117 77 / 0.6);
     --ox-winctl-close: #c42b1c;
     --ox-winctl-close-fg: #ffffff;
+
+    /* The library's tiles (Phase 55) */
+    --ox-tile-blue: #24344f;
+    --ox-tile-blue-fg: #9dbdf0;
+    --ox-tile-orange: #47301f;
+    --ox-tile-orange-fg: #e8ae85;
+    --ox-tile-green: #263f20;
+    --ox-tile-green-fg: #a0d08d;
+    --ox-tile-violet: #352e5c;
+    --ox-tile-violet-fg: #bdb0f7;
+    --ox-tile-red: #4b2826;
+    --ox-tile-red-fg: #f0a29b;
+    --ox-tile-pink: #47263a;
+    --ox-tile-pink-fg: #eba6c8;
+    --ox-tile-grey: #3a3935;
+    --ox-tile-grey-fg: #c4c0b7;
 
     --ox-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
     --ox-shadow-md: 0 4px 14px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.3);
@@ -215,6 +247,22 @@
   --ox-focus: rgb(215 117 77 / 0.6);
   --ox-winctl-close: #c42b1c;
   --ox-winctl-close-fg: #ffffff;
+
+  /* The library's tiles (Phase 55) */
+  --ox-tile-blue: #24344f;
+  --ox-tile-blue-fg: #9dbdf0;
+  --ox-tile-orange: #47301f;
+  --ox-tile-orange-fg: #e8ae85;
+  --ox-tile-green: #263f20;
+  --ox-tile-green-fg: #a0d08d;
+  --ox-tile-violet: #352e5c;
+  --ox-tile-violet-fg: #bdb0f7;
+  --ox-tile-red: #4b2826;
+  --ox-tile-red-fg: #f0a29b;
+  --ox-tile-pink: #47263a;
+  --ox-tile-pink-fg: #eba6c8;
+  --ox-tile-grey: #3a3935;
+  --ox-tile-grey-fg: #c4c0b7;
 
   --ox-shadow-sm: 0 1px 2px rgb(0 0 0 / 0.3);
   --ox-shadow-md: 0 4px 14px rgb(0 0 0 / 0.35), 0 1px 3px rgb(0 0 0 / 0.3);

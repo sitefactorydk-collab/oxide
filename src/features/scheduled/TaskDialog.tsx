@@ -52,12 +52,20 @@ const FREQUENCIES: Array<{ value: Frequency; label: string }> = [
 const field =
   "w-full rounded-lg border border-line bg-raised px-3 text-md text-fg outline-none transition-colors focus:border-accent";
 
-/** Create a task (no `task`; `projectId`: the project it starts with) or edit one. */
+/** What a new task starts with (a template). */
+export interface TaskStart {
+  name: string;
+  prompt: string;
+  schedule: Partial<ScheduleForm>;
+}
+
+/** Create a task (no `task`; `projectId` and `start`: what it starts with) or edit one. */
 export function TaskDialog({
   open,
   onOpenChange,
   task,
   projectId,
+  start,
   stacked,
   onSaved,
 }: {
@@ -65,6 +73,7 @@ export function TaskDialog({
   onOpenChange: (open: boolean) => void;
   task?: ScheduledTask;
   projectId?: string;
+  start?: TaskStart;
   /** Opens over another dialog: dims that one too. */
   stacked?: boolean;
   onSaved?: (task: ScheduledTask) => void;
@@ -91,6 +100,7 @@ export function TaskDialog({
             <TaskForm
               task={task}
               startProject={projectId}
+              start={start}
               onDone={(saved) => {
                 onOpenChange(false);
                 if (saved) onSaved?.(saved);
@@ -106,10 +116,12 @@ export function TaskDialog({
 function TaskForm({
   task,
   startProject = null,
+  start,
   onDone,
 }: {
   task?: ScheduledTask;
   startProject?: string | null;
+  start?: TaskStart;
   onDone: (saved?: ScheduledTask) => void;
 }) {
   const create = useCreateTask();
@@ -120,10 +132,10 @@ function TaskForm({
   const { data: projects } = useProjects();
   const { data: settings } = useSettings();
 
-  const [name, setName] = useState(task?.name ?? "");
-  const [prompt, setPrompt] = useState(task?.prompt ?? "");
+  const [name, setName] = useState(task?.name ?? start?.name ?? "");
+  const [prompt, setPrompt] = useState(task?.prompt ?? start?.prompt ?? "");
   const [sched, setSched] = useState<ScheduleForm>(() =>
-    task ? fromSchedule(task.schedule) : defaultScheduleForm(),
+    task ? fromSchedule(task.schedule) : { ...defaultScheduleForm(), ...start?.schedule },
   );
   const [model, setModel] = useState(task?.model ?? defaultModel);
   const [projectId, setProjectId] = useState<string | null>(task ? task.projectId : startProject);

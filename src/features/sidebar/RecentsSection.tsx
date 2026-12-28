@@ -44,7 +44,7 @@ const SORT: Array<[RecentsFilter["sortBy"], string]> = [
 
 /**
  * The sidebar's Recents: chats that aren't pinned and aren't in a pinned project, with a filter
- * menu (status, last activity, grouping, order) and "View all" for the Recents page.
+ * menu (status, last activity, grouping, order) and "View all" for the library's chats.
  */
 export function RecentsSection({ activeChatId }: { activeChatId?: string }) {
   const t = useT();
@@ -85,7 +85,7 @@ export function RecentsSection({ activeChatId }: { activeChatId?: string }) {
           )}
           {conversations.length > 0 && (
             <Link
-              to="/chats"
+              to="/library/chats"
               className="mt-px flex h-8 items-center rounded-lg px-2.5 text-sm text-fg-subtle hover:bg-hover hover:text-fg"
             >
               View all
