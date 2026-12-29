@@ -6,7 +6,7 @@ import { fakeScheduleState } from "@/test/fakeSchedule";
 import { renderApp } from "@/test/renderApp";
 import { contextCounts, fileDetails, formatSize } from "./knowledge";
 
-// Phase 54a: the project page's four rows and their windows.
+// Phase 54a: the project page's rows and their windows.
 
 // Whole apps are loaded here; the Windows machine needs longer than Vitest's 5 s.
 vi.setConfig({ testTimeout: 15_000 });
@@ -68,12 +68,17 @@ describe("the rows of a project's page", () => {
     for (const [name, action] of [
       ["Instructions", "Add instructions"],
       ["Context", "Add context"],
+      ["GitHub", "Connect to GitHub"],
       ["Scheduled", "Add scheduled task"],
       ["Permissions", "Edit permissions"],
     ] as const) {
       const buttons = within(await row(name)).getAllByRole("button");
       expect(buttons.map((b) => b.getAttribute("aria-label") ?? b.textContent)).toEqual([
-        name === "Permissions" ? "PermissionsDefault" : name,
+        name === "Permissions"
+          ? "PermissionsDefault"
+          : name === "GitHub"
+            ? "GitHubNot connected"
+            : name,
         action,
       ]);
       // A button inside a button can't be reached with the keyboard.

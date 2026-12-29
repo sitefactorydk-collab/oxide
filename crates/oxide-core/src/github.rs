@@ -32,6 +32,61 @@ pub fn github_id_of_game(game_id: &str) -> String {
     format!("{GAME_PREFIX}{game_id}")
 }
 
+/// A linked folder of a project uses the same links, as `project:<project id>/<key>`; the key
+/// is made of the folder's path, so another folder is another link.
+const PROJECT_PREFIX: &str = "project:";
+
+/// What a project's folder is called where an app's id is expected.
+pub fn github_id_of_folder(project_id: &str, path: &str) -> String {
+    let key = git_blob_sha(path.as_bytes());
+    format!("{PROJECT_PREFIX}{project_id}/{}", &key[..12])
+}
+
+/// The project's id in such a name.
+pub fn github_project(id: &str) -> Option<&str> {
+    let (project, _) = id.strip_prefix(PROJECT_PREFIX)?.split_once('/')?;
+    Some(project)
+}
+
+/// The repository a folder's own git pushes to.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitFolder {
+    /// `owner/repo` on GitHub (`None`: no remote, or one elsewhere).
+    pub repo: Option<String>,
+    pub html_url: Option<String>,
+    pub branch: Option<String>,
+}
+
+/// A linked folder of a project, and how it goes to GitHub.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectGitHubFolder {
+    /// Pass it where an app's id is expected. A game's own when the folder is a game's.
+    pub id: String,
+    pub name: String,
+    pub path: String,
+    /// `owner/repo`, when Oxide links the folder to one.
+    pub repo: Option<String>,
+    /// The folder is under git, so Oxide only shows its repository.
+    pub git: Option<GitFolder>,
+    /// The title of the game that has this folder.
+    pub game: Option<String>,
+    /// The folder isn't there.
+    pub missing: bool,
+}
+
+/// What undoing a pull did.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct GitHubUndone {
+    /// Files put back as they were.
+    pub files: u32,
+    /// Files that were changed after the pull, so they stay.
+    pub kept: Vec<String>,
+    pub status: GitHubStatus,
+}
+
 /// The game's id in such a name; `None`: a Utility App.
 pub fn github_game(id: &str) -> Option<&str> {
     id.strip_prefix(GAME_PREFIX)
@@ -233,6 +288,8 @@ pub struct GitHubStatus {
     pub from_draft: bool,
     /// Files of a game that don't go to GitHub, with why (`big.glb (larger than 25 MB)`).
     pub left_out: Vec<String>,
+    /// When the last pull into a project's folder was, while it can be undone.
+    pub undo_pull: Option<Timestamp>,
 }
 
 /// One file's last pushed version against the app's.

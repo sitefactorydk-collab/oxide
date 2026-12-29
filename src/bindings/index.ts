@@ -1113,6 +1113,28 @@ async discardBundle(stagingId: string) : Promise<Result<null, CommandError>> {
 }
 },
 /**
+ * A project's linked folders, and how each one goes to GitHub.
+ */
+async projectGithub(projectId: string) : Promise<Result<ProjectGitHubFolder[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("project_github", { projectId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Takes the last pull into a project's folder back.
+ */
+async githubUndoPull(appId: string) : Promise<Result<GitHubUndone, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("github_undo_pull", { appId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * The signed-in GitHub accounts (never their tokens).
  */
 async githubAccounts() : Promise<Result<GitHubAccount[], CommandError>> {
@@ -5976,6 +5998,14 @@ music: GenerationEndpoint }
  */
 export type GenerationTest = { ok: boolean; message: string }
 /**
+ * The repository a folder's own git pushes to.
+ */
+export type GitFolder = { 
+/**
+ * `owner/repo` on GitHub (`None`: no remote, or one elsewhere).
+ */
+repo: string | null; htmlUrl: string | null; branch: string | null }
+/**
  * A signed-in GitHub account (its token is in the keychain, never here).
  */
 export type GitHubAccount = { login: string; name: string | null; 
@@ -6180,7 +6210,11 @@ fromDraft: boolean;
 /**
  * Files of a game that don't go to GitHub, with why (`big.glb (larger than 25 MB)`).
  */
-leftOut: string[] }
+leftOut: string[]; 
+/**
+ * When the last pull into a project's folder was, while it can be undone.
+ */
+undoPull: number | null }
 /**
  * How the app and its repository compare.
  */
@@ -6209,6 +6243,18 @@ export type GitHubSyncState =
  * The link's account isn't signed in (or its token stopped working).
  */
 "signedOut"
+/**
+ * What undoing a pull did.
+ */
+export type GitHubUndone = { 
+/**
+ * Files put back as they were.
+ */
+files: number; 
+/**
+ * Files that were changed after the pull, so they stay.
+ */
+kept: string[]; status: GitHubStatus }
 /**
  * Where a grant applies, narrowest first.
  */
@@ -7261,6 +7307,30 @@ archived: boolean;
  * project isn't pinned. An archived project keeps its pin but is hidden until unarchived.
  */
 pinOrder: number | null; createdAt: number; updatedAt: number }
+/**
+ * A linked folder of a project, and how it goes to GitHub.
+ */
+export type ProjectGitHubFolder = { 
+/**
+ * Pass it where an app's id is expected. A game's own when the folder is a game's.
+ */
+id: string; name: string; path: string; 
+/**
+ * `owner/repo`, when Oxide links the folder to one.
+ */
+repo: string | null; 
+/**
+ * The folder is under git, so Oxide only shows its repository.
+ */
+git: GitFolder | null; 
+/**
+ * The title of the game that has this folder.
+ */
+game: string | null; 
+/**
+ * The folder isn't there.
+ */
+missing: boolean }
 /**
  * A project's knowledge files and how they're used.
  */

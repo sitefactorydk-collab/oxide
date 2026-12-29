@@ -120,6 +120,8 @@
     "allow-preview-bundle-settings",
     "allow-install-bundle",
     "allow-discard-bundle",
+    "allow-project-github",
+    "allow-github-undo-pull",
     "allow-github-accounts",
     "allow-github-sign-in-start",
     "allow-github-sign-in-poll",

@@ -12,7 +12,7 @@ Oxide keeps your chats, projects and settings on your own computer. There is no 
 | Let Oxide read web pages | The address, as when you open it yourself | That website |
 | Use a connector | What the task needs | That service |
 | Make pictures, video or music, or dictate | Your request, pictures or recording | The service you set up |
-| Send a bug report, or push an app or game | What you see before you send it | GitHub |
+| Send a bug report, or push an app, a game or a project's folder | What you see before you send it | GitHub |
 | Start Oxide | A question about new versions | GitHub |
 
 A few helpers use a model as well: chat titles, memory, summaries of long chats and the safety check in Auto. They normally use the provider of the chat. If you pick another model for one of them, it gets that text.

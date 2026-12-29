@@ -1,17 +1,39 @@
 //! Utility Apps on GitHub (Phase 29): sign-in (device flow or a token), linking an app to a
 //! repository, the sync status, diffs, push, pull and import. Only the main window calls
 //! these; apps and the builder's Preview never reach GitHub. Where an `app_id` is asked for,
-//! `game:<id>` is a game of Creative Studio.
+//! `game:<id>` is a game of Creative Studio, and `project:<id>/<key>` a linked folder of a
+//! project ([`project_github`] gives them).
 
 use oxide_core::{
     AppImportPreview, Game, GitHubAccount, GitHubBranch, GitHubBranchInfo, GitHubDeviceCode,
     GitHubFileDiff, GitHubGame, GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome,
-    GitHubPushRequest, GitHubRepo, GitHubSignInPoll, GitHubStatus, ImportGitHubGame,
+    GitHubPushRequest, GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubUndone, ImportGitHubGame,
+    ProjectGitHubFolder,
 };
 use tauri::{AppHandle, State};
 
 use crate::error::CmdResult;
 use crate::state::AppState;
+
+/// A project's linked folders, and how each one goes to GitHub.
+#[tauri::command]
+#[specta::specta]
+pub async fn project_github(
+    state: State<'_, AppState>,
+    project_id: String,
+) -> CmdResult<Vec<ProjectGitHubFolder>> {
+    Ok(state.github.project_folders(&project_id).await?)
+}
+
+/// Takes the last pull into a project's folder back.
+#[tauri::command]
+#[specta::specta]
+pub async fn github_undo_pull(
+    state: State<'_, AppState>,
+    app_id: String,
+) -> CmdResult<GitHubUndone> {
+    Ok(state.github.undo_pull(&app_id).await?)
+}
 
 /// The signed-in GitHub accounts (never their tokens).
 #[tauri::command]

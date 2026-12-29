@@ -150,6 +150,9 @@ pub async fn remove_project_folder(
     project_id: String,
     path: String,
 ) -> CmdResult<Vec<ChatFolder>> {
+    // Its repository stays on GitHub.
+    let id = oxide_core::github_id_of_folder(&project_id, &path);
+    state.github.unlink(&id).await?;
     Ok(state
         .store
         .remove_project_folder(&project_id, &path)

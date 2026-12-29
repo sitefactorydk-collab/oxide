@@ -90,22 +90,30 @@ fn unpack(
     Ok(out)
 }
 
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> Result<T> + Send + 'static) -> Result<T> {
+pub(super) async fn blocking<T: Send + 'static>(
+    f: impl FnOnce() -> Result<T> + Send + 'static,
+) -> Result<T> {
     tokio::task::spawn_blocking(f)
         .await
-        .map_err(|e| invalid(format!("reading the game's folder failed: {e}")))?
+        .map_err(|e| invalid(format!("reading the folder failed: {e}")))?
 }
 
 fn is_readme(path: &str) -> bool {
     path.eq_ignore_ascii_case(GITHUB_README)
 }
 
-/// The folder's files as a push sends them, and the hashes for the next time.
-fn read_folder(
+/// Why a file that could go to GitHub doesn't (the path, and where it is).
+pub(super) type Private = fn(&str, &Path) -> Option<&'static str>;
+
+/// The folder's files as a push sends them, and the hashes for the next time. `private`: a
+/// project's folder, with what stays out of its repository; a game's has none.
+pub(super) fn read_folder(
     root: &Path,
     synced: &GitHubFiles,
     known: &Hashes,
     title: String,
+    readme: String,
+    private: Option<Private>,
 ) -> Result<(LocalTree, Hashes)> {
     let ignored = {
         let mut b = ignore::gitignore::GitignoreBuilder::new(root);
@@ -120,7 +128,7 @@ fn read_folder(
         kept: BTreeSet::new(),
         left_out: Vec::new(),
         from_draft: true,
-        readme: github_game_readme(&title),
+        readme,
         name: title,
     };
     for f in scan(root).map_err(invalid)? {
@@ -154,6 +162,10 @@ fn read_folder(
             continue;
         }
         let file = root.join(&f.path);
+        if let Some(why) = private.and_then(|p| p(&f.path, &file)) {
+            leave_out(why);
+            continue;
+        }
         let sha = match known.get(&f.path) {
             Some((size, at, sha)) if (*size, *at) == (f.size, f.modified_at) => sha.clone(),
             _ => match std::fs::read(&file) {
@@ -173,15 +185,20 @@ fn read_folder(
         tree.files.insert(f.path, LocalFile { sha, content });
     }
     if !tree.files.keys().chain(&tree.kept).any(|p| is_readme(p)) {
-        let bytes = tree.readme.clone().into_bytes();
-        tree.files
-            .insert(GITHUB_README.to_owned(), LocalFile::new(bytes));
+        if private.is_some() {
+            // The repository may have one that the folder doesn't: it is left alone.
+            tree.kept.insert(GITHUB_README.to_owned());
+        } else {
+            let bytes = tree.readme.clone().into_bytes();
+            tree.files
+                .insert(GITHUB_README.to_owned(), LocalFile::new(bytes));
+        }
     }
     Ok((tree, hashes))
 }
 
 /// Windows can't have two names that differ only in case: the first stays.
-fn one_of_each_name(remote: &mut RemoteTree) {
+pub(super) fn one_of_each_name(remote: &mut RemoteTree) {
     let mut names = HashSet::new();
     let skipped = &mut remote.skipped;
     remote.files.retain(|f| {
@@ -220,7 +237,54 @@ pub(super) async fn key_hits_in(
     .await
 }
 
+/// Files that were deleted on GitHub; one the user changed since stays.
+pub(super) fn gone_from_github(
+    tree: &LocalTree,
+    synced: &GitHubFiles,
+    remote: &RemoteTree,
+    first: bool,
+) -> Vec<String> {
+    let still: HashSet<&str> = remote.files.iter().map(|f| f.path.as_str()).collect();
+    synced
+        .iter()
+        .filter(|(p, sha)| {
+            !first
+                && !still.contains(p.as_str())
+                && !remote
+                    .skipped
+                    .iter()
+                    .any(|s| s.starts_with(&format!("{p} (")))
+                && tree.files.get(*p).is_some_and(|f| f.sha == **sha)
+        })
+        .map(|(p, _)| p.clone())
+        .collect()
+}
+
 impl GitHub {
+    /// Downloads files of a commit into `dir`: each one's path, and where it is there.
+    pub(super) async fn fetch_into(
+        &self,
+        dir: &Path,
+        token: Option<&Secret>,
+        link: &GitHubLink,
+        files: &[&TreeFile],
+    ) -> Result<Vec<(String, std::path::PathBuf)>> {
+        let mut out = Vec::new();
+        for f in files {
+            let bytes = self.blob(token, &link.owner, &link.repo, &f.sha).await?;
+            if git_blob_sha(&bytes) != f.sha {
+                return Err(invalid(format!(
+                    "{} arrived damaged. Nothing was changed; pull again.",
+                    f.path
+                )));
+            }
+            let at = dir.join(git_blob_sha(f.path.as_bytes()));
+            tokio::fs::write(&at, bytes).await?;
+            out.push((f.path.clone(), at));
+        }
+        Ok(out)
+    }
+
     pub(super) fn games(&self) -> Result<&Games> {
         self.games
             .as_ref()
@@ -236,7 +300,11 @@ impl GitHub {
             .cloned()
             .unwrap_or_default();
         let synced = synced.clone();
-        let (tree, hashes) = blocking(move || read_folder(&root, &synced, &known, title)).await?;
+        let (tree, hashes) = blocking(move || {
+            let readme = github_game_readme(&title);
+            read_folder(&root, &synced, &known, title, readme, None)
+        })
+        .await?;
         lock(&self.inner.hashes).insert(id.to_owned(), hashes);
         Ok(tree)
     }
@@ -292,38 +360,12 @@ impl GitHub {
                 !same && !mine && !oxides
             })
             .collect();
-        let still: HashSet<&str> = remote.files.iter().map(|f| f.path.as_str()).collect();
-        // Deleted on GitHub; one the user changed since stays.
-        let remove: Vec<String> = synced
-            .iter()
-            .filter(|(p, sha)| {
-                !first
-                    && !still.contains(p.as_str())
-                    && !remote
-                        .skipped
-                        .iter()
-                        .any(|s| s.starts_with(&format!("{p} (")))
-                    && tree.files.get(*p).is_some_and(|f| f.sha == **sha)
-            })
-            .map(|(p, _)| p.clone())
-            .collect();
+        let remove = gone_from_github(&tree, &synced, &remote, first);
 
         let incoming = games.incoming(id)?;
-        let outcome = async {
+        let outcome: Result<_> = async {
             tokio::fs::create_dir_all(&incoming).await?;
-            let mut files = Vec::new();
-            for f in &take {
-                let bytes = self.blob(token, &link.owner, &link.repo, &f.sha).await?;
-                if git_blob_sha(&bytes) != f.sha {
-                    return Err(invalid(format!(
-                        "{} arrived damaged. Nothing was changed; pull again.",
-                        f.path
-                    )));
-                }
-                let at = incoming.join(git_blob_sha(f.path.as_bytes()));
-                tokio::fs::write(&at, bytes).await?;
-                files.push((f.path.clone(), at));
-            }
+            let files = self.fetch_into(&incoming, token, &link, &take).await?;
             if files.is_empty() && remove.is_empty() {
                 return Ok((None, Vec::new()));
             }

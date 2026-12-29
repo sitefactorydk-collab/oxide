@@ -19,6 +19,8 @@ use crate::apps::builder::{BuilderSink, NoBuilderSink};
 
 #[path = "github_games_tests.rs"]
 mod games_tests;
+#[path = "github_projects_tests.rs"]
+mod projects_tests;
 
 const MODEL: &str = "lmstudio/fake-model";
 

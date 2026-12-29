@@ -3,6 +3,7 @@ import type {
   AppImportPreview,
   CheckpointChange,
   CommandError,
+  GitFolder,
   GitHubAccount,
   GitHubKeyHit,
   GitHubLink,
@@ -41,6 +42,21 @@ interface FakeGitHubState {
   imports: Map<string, { owner: string; repo: string; account: string }>;
   /** GitHub can't be reached. */
   offline: boolean;
+  /** What is in projects' linked folders, by path. */
+  folders: Map<string, FakeFolder>;
+}
+
+interface FakeFolder {
+  files: Record<string, string>;
+  git?: GitFolder;
+  missing?: boolean;
+  /** The files before the last pull, and what was synced then. */
+  undo?: {
+    at: number;
+    files: Record<string, string>;
+    synced: Record<string, string>;
+    head: string | null;
+  };
 }
 
 let g: FakeGitHubState;
@@ -56,6 +72,7 @@ export function resetFakeGitHub(): void {
     pushes: [],
     imports: new Map(),
     offline: false,
+    folders: new Map(),
   };
 }
 resetFakeGitHub();
@@ -112,6 +129,16 @@ export function editOnGitHub(full: string, changes: Record<string, string | null
 const gameOf = (id: string) =>
   id.startsWith("game:") ? fakeGames().games.find((x) => x.id === id.slice(5)) : undefined;
 
+/** The folder behind an id like `project:p1/C:\\Sites\\x` (here the key is the path). */
+const folderOf = (id: string) => {
+  const path = /^project:[^/]+\/(.*)$/s.exec(id)?.[1];
+  if (path === undefined) return undefined;
+  const f = g.folders.get(path) ?? { files: {} };
+  g.folders.set(path, f);
+  return f;
+};
+const secret = (p: string) => p.endsWith("configuration.php");
+
 const hidden = (p: string) => p.split("/").some((s) => s.startsWith("."));
 
 function readme(name: string, full: string): string {
@@ -127,6 +154,15 @@ function localTree(appId: string, link: GitHubLink | null): Record<string, strin
       "README.md": `# ${game.title}\n`,
       ...Object.fromEntries(files.map(([p, c]) => [p, c ?? "(binary)"])),
     };
+  }
+  const folder = folderOf(appId);
+  if (folder) {
+    // A README that is only on GitHub stays there: it isn't a deleted file.
+    const own = g.links.get(appId)?.files["README.md"];
+    return Object.fromEntries([
+      ...(own === undefined ? [] : [["README.md", own]]),
+      ...Object.entries(folder.files).filter(([p]) => !hidden(p) && !secret(p)),
+    ]) as Record<string, string>;
   }
   const a = fakeApps();
   const b = a.drafts.get(appId) ?? a.apps.get(appId);
@@ -159,6 +195,10 @@ function message(appId: string, link: GitHubLink): string {
   const a = fakeApps();
   const name = (a.drafts.get(appId) ?? a.apps.get(appId))?.app.manifest.name ?? appId;
   const game = gameOf(appId);
+  if (folderOf(appId)) {
+    const folder = appId.split(/[\\/]/).at(-1);
+    return link.syncedAt === null ? `Add ${folder}` : `Update ${folder}`;
+  }
   if (game) return link.syncedAt === null ? `Add ${game.title}` : `Update ${game.title}`;
   const labels = (a.checkpoints.get(appId) ?? [])
     .filter((c) => c.kind === "model" && (link.syncedAt === null || c.createdAt >= link.syncedAt))
@@ -171,12 +211,16 @@ function message(appId: string, link: GitHubLink): string {
 
 function status(appId: string, refresh: boolean): GitHubStatus {
   const a = fakeApps();
-  const fromDraft = a.drafts.has(appId) || gameOf(appId) !== undefined;
+  const folder = folderOf(appId);
+  const fromDraft = a.drafts.has(appId) || gameOf(appId) !== undefined || folder !== undefined;
   const leftOut = gameOf(appId)
     ? [...fakeGames().files.keys()]
         .filter((p) => p.startsWith("big/"))
         .map((p) => `${p} (larger than 25 MB)`)
-    : [];
+    : Object.keys(folder?.files ?? {})
+        .filter(secret)
+        .map((p) => `${p} (it holds the site's passwords)`);
+  const undoPull = folder?.undo?.at ?? null;
   const entry = g.links.get(appId);
   if (!entry) {
     return {
@@ -189,6 +233,7 @@ function status(appId: string, refresh: boolean): GitHubStatus {
       problem: null,
       fromDraft,
       leftOut: [],
+      undoPull: null,
     };
   }
   const { link, files } = entry;
@@ -204,6 +249,7 @@ function status(appId: string, refresh: boolean): GitHubStatus {
     problem: null,
     fromDraft,
     leftOut,
+    undoPull,
   };
   if (!refresh) return base;
   if (link.account && !g.accounts.some((x) => x.login === link.account)) {
@@ -258,7 +304,7 @@ function keyHits(local: Record<string, string>): GitHubKeyHit[] {
 }
 
 export function fakeGitHubCommands(
-  all: () => Pick<C, "createGame">,
+  all: () => Pick<C, "createGame" | "projectFolders">,
 ): Pick<
   C,
   | "githubAccounts"
@@ -280,6 +326,8 @@ export function fakeGitHubCommands(
   | "githubFileDiff"
   | "githubPush"
   | "githubPull"
+  | "githubUndoPull"
+  | "projectGithub"
   | "githubImport"
   | "githubReadGame"
   | "githubImportGame"
@@ -354,6 +402,39 @@ export function fakeGitHubCommands(
       }
       return ok(g.repos.has(`${owner}/${name}`) ? `${owner}/${name} already exists.` : null);
     },
+    projectGithub: async (projectId) => {
+      const folders = await all().projectFolders(projectId);
+      if (folders.status === "error") return folders;
+      return ok(
+        folders.data.map((f) => {
+          const id = `project:${projectId}/${f.path}`;
+          const link = g.links.get(id)?.link;
+          const at = folderOf(id);
+          return {
+            id,
+            name: f.name,
+            path: f.path,
+            repo: link ? `${link.owner}/${link.repo}` : null,
+            git: at?.git ?? null,
+            game: null,
+            missing: at?.missing ?? false,
+          };
+        }),
+      );
+    },
+    githubUndoPull: (appId) => {
+      const folder = folderOf(appId);
+      const e = g.links.get(appId);
+      if (!folder?.undo || !e) return fail("There is no pull to undo.");
+      const files = Object.keys({ ...folder.files, ...folder.undo.files }).filter(
+        (p) => folder.files[p] !== folder.undo?.files[p],
+      ).length;
+      folder.files = folder.undo.files;
+      e.files = folder.undo.synced;
+      e.link.headSha = folder.undo.head;
+      delete folder.undo;
+      return ok({ files, kept: [], status: status(appId, true) });
+    },
     githubInspect: (appId, _account, owner, repo) => {
       const r = g.repos.get(`${owner}/${repo}`);
       if (!r) return fail(`Oxide can't find ${owner}/${repo}.`);
@@ -364,7 +445,11 @@ export function fakeGitHubCommands(
       } catch {
         id = null;
       }
-      const canPull = gameOf(appId) ? own.includes("index.html") : id === appId;
+      const canPull = folderOf(appId)
+        ? true
+        : gameOf(appId)
+          ? own.includes("index.html")
+          : id === appId;
       return ok({ files: own.length, appId: id, canPull, empty: own.length === 0 });
     },
     githubLinkNew: (appId, req) => {
@@ -455,6 +540,28 @@ export function fakeGitHubCommands(
           files: own.length,
           skipped: [],
           checkpoint: checkpoint.id,
+          status: status(appId, true),
+        });
+      }
+      const folder = folderOf(appId);
+      if (folder) {
+        const own = Object.fromEntries(Object.entries(repo.files).filter(([p]) => !hidden(p)));
+        const taken = Object.entries(own).filter(([p, c]) => e.files[p] !== c && !secret(p));
+        folder.undo = {
+          at: Date.now(),
+          files: { ...folder.files },
+          synced: e.files,
+          head: e.link.headSha,
+        };
+        Object.assign(folder.files, Object.fromEntries(taken));
+        e.files = own;
+        e.link.headSha = repo.head;
+        e.link.syncedAt = Date.now();
+        return ok({
+          sha: repo.head,
+          files: taken.length,
+          skipped: [],
+          checkpoint: null,
           status: status(appId, true),
         });
       }

@@ -8,6 +8,7 @@ import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { ContextAddMenu } from "./ContextAddMenu";
 import { ContextWindow } from "./ContextWindow";
+import { GitHubRow } from "./GitHubRow";
 import { contextCounts, count } from "./knowledge";
 import { PermissionsWindow } from "./PermissionsWindow";
 import { InstructionsDialog } from "./ProjectDialogs";
@@ -17,12 +18,13 @@ import { RowAction, SideRow } from "./SideRow";
 import { useContextAdd } from "./useContextAdd";
 import { usePermissionNote } from "./usePermissionNote";
 
-/** What a project has besides its chats: four quiet rows, each with a window behind it. */
+/** What a project has besides its chats: five quiet rows, each with a window behind it. */
 export function ProjectSide({ project }: { project: Project }) {
   return (
     <>
       <InstructionsRow project={project} />
       <ContextRow projectId={project.id} />
+      <GitHubRow project={project} />
       <ScheduledRow project={project} />
       <PermissionsRow projectId={project.id} />
     </>

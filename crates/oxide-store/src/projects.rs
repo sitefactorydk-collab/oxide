@@ -2,7 +2,7 @@
 //! `knowledge.rs`.
 
 use oxide_core::project::MAX_INSTRUCTIONS_CHARS;
-use oxide_core::{NewProject, Project, ProjectPatch};
+use oxide_core::{NewProject, Project, ProjectPatch, github_id_of_folder};
 
 use crate::{Result, Store, StoreError, new_id, now_ms};
 
@@ -42,6 +42,12 @@ pub(crate) fn clean_name(name: &str) -> Result<String> {
         return Err(StoreError::Invalid("project name is empty".into()));
     }
     Ok(n.chars().take(120).collect())
+}
+
+/// Every folder's id of a project in `app_github`, for `LIKE` (an id is a UUID).
+fn github_id_prefix(project_id: &str) -> String {
+    let id = github_id_of_folder(project_id, "");
+    format!("{}/%", id.rsplit_once('/').map_or(id.as_str(), |(p, _)| p))
 }
 
 impl Store {
@@ -138,6 +144,11 @@ impl Store {
         if done.rows_affected() == 0 {
             return Err(StoreError::NotFound { what: "project" });
         }
+        // The links of its folders (the repositories stay on GitHub).
+        sqlx::query("DELETE FROM app_github WHERE app_id LIKE ?")
+            .bind(github_id_prefix(id))
+            .execute(&self.pool)
+            .await?;
         Ok(())
     }
 }

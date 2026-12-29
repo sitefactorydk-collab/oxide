@@ -14,9 +14,11 @@
 //! never pushed, deleted or pulled. Tokens live in the keychain (`github:<login>`).
 //!
 //! Games of Creative Studio go to GitHub the same way, under the id `game:<id>`; what differs
-//! (their files are a folder of the user's, and can be many and large) is in [`games`].
+//! (their files are a folder of the user's, and can be many and large) is in [`games`]. So
+//! does a linked folder of a project, as `project:<project>/<key>`: see [`projects`].
 
 mod games;
+mod projects;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::io::Cursor;
@@ -31,7 +33,7 @@ use oxide_core::{
     GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest, GitHubPushed,
     GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, MAX_APP_BYTES, MAX_APP_FILE_BYTES,
     MAX_APP_FILES, git_blob_sha, github_app_path, github_commit_message, github_game,
-    github_readme, github_secret_name, parse_github_repo,
+    github_project, github_readme, github_secret_name, parse_github_repo,
 };
 use oxide_store::{Secret, SecretStore, Store, StoreError};
 use reqwest::{Method, StatusCode, header::HeaderMap};
@@ -225,6 +227,8 @@ struct LocalTree {
 pub struct GitHub {
     inner: Arc<Inner>,
     games: Option<Games>,
+    /// Where the files a pull into a project's folder changes are kept, to undo it.
+    undo: Option<std::path::PathBuf>,
 }
 
 struct Inner {
@@ -275,12 +279,19 @@ impl GitHub {
                 game_imports: Mutex::new(HashMap::new()),
             }),
             games: None,
+            undo: None,
         }
     }
 
     /// Creative Studio's games can go to GitHub too.
     pub fn with_games(mut self, games: Games) -> Self {
         self.games = Some(games);
+        self
+    }
+
+    /// A project's folder can go to GitHub too; `undo`: a folder of Oxide's own.
+    pub fn with_undo(mut self, undo: std::path::PathBuf) -> Self {
+        self.undo = Some(undo);
         self
     }
 
@@ -976,6 +987,9 @@ impl GitHub {
         if let Some(id) = github_game(app_id) {
             return self.game_tree(id, synced).await;
         }
+        if github_project(app_id).is_some() {
+            return self.folder_tree(app_id, synced).await;
+        }
         let apps = self.apps();
         let from_draft = apps.has_draft(app_id);
         let files = if from_draft {
@@ -1086,8 +1100,9 @@ impl GitHub {
                 remote_sha: None,
                 message: String::new(),
                 problem: None,
-                from_draft: github_game(app_id).is_some() || self.apps().has_draft(app_id),
+                from_draft: is_folder(app_id) || self.apps().has_draft(app_id),
                 left_out: Vec::new(),
+                undo_pull: None,
             });
         };
         let tree = self.local_tree(app_id, &link, &synced).await?;
@@ -1105,6 +1120,7 @@ impl GitHub {
             problem: None,
             from_draft: tree.from_draft,
             left_out: tree.left_out,
+            undo_pull: self.undo_of(app_id),
         };
         if !refresh {
             return Ok(status);
@@ -1157,7 +1173,9 @@ impl GitHub {
 
     /// Forgets the link (the repository stays on GitHub).
     pub async fn unlink(&self, app_id: &str) -> Result<()> {
-        Ok(self.store().delete_app_github(app_id).await?)
+        self.store().delete_app_github(app_id).await?;
+        self.forget_undo(app_id);
+        Ok(())
     }
 
     // ---- linking ----
@@ -1166,6 +1184,9 @@ impl GitHub {
         if let Some(id) = github_game(app_id) {
             self.games()?.folder(id).await?;
             return Ok(());
+        }
+        if let Some(project) = github_project(app_id) {
+            return self.check_folder(project, app_id).await;
         }
         if super::builtin::find(app_id).is_some() {
             return Err(invalid(
@@ -1291,6 +1312,14 @@ impl GitHub {
                 empty: false,
             });
         }
+        if github_project(app_id).is_some() {
+            return Ok(GitHubBranchInfo {
+                files: u32::try_from(tree.files.len()).unwrap_or(u32::MAX),
+                can_pull: true,
+                app_id: None,
+                empty: false,
+            });
+        }
         let mut found = None;
         if let Some(m) = tree.files.iter().find(|f| f.path == APP_MANIFEST)
             && let Ok(bytes) = self.blob(token.as_ref(), owner, repo, &m.sha).await
@@ -1374,7 +1403,7 @@ impl GitHub {
         let token = self.need_token(&link.account).await?;
         let tree = self.local_tree(app_id, &link, &synced).await?;
         if !req.anyway {
-            let keys = if github_game(app_id).is_some() {
+            let keys = if is_folder(app_id) {
                 games::key_hits_in(&tree, &synced).await?
             } else {
                 let mut hits = Vec::new();
@@ -1511,6 +1540,8 @@ impl GitHub {
         link.head_sha = Some(sha.clone());
         link.synced_at = Some(now_ms());
         self.store().save_app_github(&link, &local).await?;
+        // Undoing an older pull would now take back what was just pushed.
+        self.forget_undo(app_id);
         let mut status = self.status(app_id, false).await?;
         status.state = GitHubSyncState::UpToDate;
         status.remote_sha = Some(sha.clone());
@@ -1718,6 +1749,11 @@ impl GitHub {
         if let Some(id) = github_game(app_id) {
             return self
                 .pull_game(id, link, synced_before, token.as_ref(), head, remote)
+                .await;
+        }
+        if github_project(app_id).is_some() {
+            return self
+                .pull_folder(app_id, link, synced_before, token.as_ref(), head, remote)
                 .await;
         }
         let apps = self.apps();
@@ -1985,6 +2021,9 @@ impl Rules {
         if github_game(app_id).is_some() {
             return games::RULES;
         }
+        if github_project(app_id).is_some() {
+            return projects::RULES;
+        }
         Self {
             path: github_app_path,
             what: "an app",
@@ -1998,9 +2037,16 @@ impl Rules {
 fn not_linked(app_id: &str) -> GitHubError {
     invalid(if github_game(app_id).is_some() {
         "The game isn't linked to GitHub."
+    } else if github_project(app_id).is_some() {
+        "The folder isn't linked to GitHub."
     } else {
         "The app isn't linked to GitHub."
     })
+}
+
+/// Its files are a folder of the user's: a game's or a project's.
+fn is_folder(app_id: &str) -> bool {
+    github_game(app_id).is_some() || github_project(app_id).is_some()
 }
 
 /// How the app and the branch compare.

@@ -15,6 +15,7 @@ import {
 import { errorMessage, unwrap } from "@/lib/api";
 import { chatKeys, replaceConversation } from "@/features/chats/queries";
 import { capabilityKeys } from "@/features/permissions/capabilities";
+import { githubKeys } from "@/features/github/queries";
 import { toolKeys } from "@/features/tools/queries";
 import { workspaceKeys } from "@/features/workspace/queries";
 
@@ -233,6 +234,7 @@ function useProjectFolderMutation<V>(projectId: string, run: (v: V) => Promise<C
     mutationFn: run,
     onSuccess: (folders) => {
       qc.setQueryData(projectKeys.folders(projectId), folders);
+      void qc.invalidateQueries({ queryKey: githubKeys.projects() });
       // Every chat in the project sees the change.
       return qc.invalidateQueries({ queryKey: workspaceKeys.all });
     },
@@ -345,6 +347,7 @@ export function useRemoveContextItems(projectId: string) {
     onSettled: () => {
       void qc.invalidateQueries({ queryKey: projectKeys.knowledge(projectId) });
       void qc.invalidateQueries({ queryKey: projectKeys.folders(projectId) });
+      void qc.invalidateQueries({ queryKey: githubKeys.projects() });
       // Every chat in the project sees the change.
       void qc.invalidateQueries({ queryKey: workspaceKeys.all });
     },

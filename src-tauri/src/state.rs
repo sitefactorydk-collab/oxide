@@ -251,7 +251,9 @@ impl AppState {
             .with_protected(vec![dirs.config.clone(), dirs.logs.clone()]);
         let builder = AppBuilder::new(utility_apps.clone());
         let tools = tools.with_builder(builder.clone());
-        let github = GitHub::new(builder.clone(), secrets.clone()).with_games(games.clone());
+        let github = GitHub::new(builder.clone(), secrets.clone())
+            .with_games(games.clone())
+            .with_undo(data_dir.join("github-undo"));
         // Bug reports and feature requests (Phase 31): chats get `report_issue`.
         let reports = Reports::new(
             github.clone(),

@@ -40,8 +40,10 @@ export function PrivacyNote() {
           when you browse them.
         </Item>
         <Item>
-          <b className="font-medium text-fg">Bug reports, feature requests and Utility Apps</b> go
-          to GitHub only when you send or push them. Your reports are listed in{" "}
+          <b className="font-medium text-fg">
+            Bug reports, feature requests, apps, games and project folders
+          </b>{" "}
+          go to GitHub only when you send or push them. Your reports are listed in{" "}
           {link("about", "About")}.
         </Item>
         <Item>

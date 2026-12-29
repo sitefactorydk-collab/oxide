@@ -117,12 +117,13 @@ pub use generation::{
     GenerationKind, GenerationSettings, GenerationTest, ToolProgress,
 };
 pub use github::{
-    GITHUB_API_VERSION, GITHUB_README, GITHUB_SCOPES, GitHubAccount, GitHubAuthKind, GitHubBranch,
-    GitHubBranchInfo, GitHubDeviceCode, GitHubFileDiff, GitHubFiles, GitHubGame, GitHubKeyHit,
-    GitHubLink, GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome, GitHubPushRequest,
-    GitHubPushed, GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState, ImportGitHubGame,
-    MAX_GITHUB_GAME_FILE, git_blob_sha, github_app_path, github_commit_message, github_game,
-    github_game_path, github_game_readme, github_game_readme_title, github_id_of_game,
+    GITHUB_API_VERSION, GITHUB_README, GITHUB_SCOPES, GitFolder, GitHubAccount, GitHubAuthKind,
+    GitHubBranch, GitHubBranchInfo, GitHubDeviceCode, GitHubFileDiff, GitHubFiles, GitHubGame,
+    GitHubKeyHit, GitHubLink, GitHubNewRepo, GitHubOwner, GitHubPulled, GitHubPushOutcome,
+    GitHubPushRequest, GitHubPushed, GitHubRepo, GitHubSignInPoll, GitHubStatus, GitHubSyncState,
+    GitHubUndone, ImportGitHubGame, MAX_GITHUB_GAME_FILE, ProjectGitHubFolder, git_blob_sha,
+    github_app_path, github_commit_message, github_game, github_game_path, github_game_readme,
+    github_game_readme_title, github_id_of_folder, github_id_of_game, github_project,
     github_readme, github_repo_name, github_secret_name, parse_github_repo,
 };
 pub use grants::{

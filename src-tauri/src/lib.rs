@@ -180,6 +180,8 @@ fn specta_builder() -> Builder<tauri::Wry> {
             bundles::preview_bundle_settings,
             bundles::install_bundle,
             bundles::discard_bundle,
+            github::project_github,
+            github::github_undo_pull,
             github::github_accounts,
             github::github_sign_in_start,
             github::github_sign_in_poll,

@@ -17,6 +17,9 @@ export const githubKeys = {
   status: (appId: string, refresh: boolean) =>
     [...githubKeys.app(appId), "status", refresh ? "remote" : "local"] as const,
   diff: (appId: string, path: string) => [...githubKeys.app(appId), "diff", path] as const,
+  /** The folders of projects, and their repositories. */
+  projects: () => [...githubKeys.all, "project"] as const,
+  project: (projectId: string) => [...githubKeys.projects(), projectId] as const,
   owners: (account: string) => [...githubKeys.all, "owners", account] as const,
   repos: (account: string, query: string) => [...githubKeys.all, "repos", account, query] as const,
   branches: (account: string, owner: string, repo: string) =>
@@ -25,6 +28,15 @@ export const githubKeys = {
 
 /** What a game of Creative Studio is called where an app's id is expected. */
 export const githubIdOfGame = (gameId: string) => `game:${gameId}`;
+
+/** A project's linked folders, and how each one goes to GitHub. */
+export function useProjectGitHub(projectId: string) {
+  return useQuery({
+    queryKey: githubKeys.project(projectId),
+    queryFn: () => unwrap(commands.projectGithub(projectId)),
+    refetchOnMount: "always",
+  });
+}
 
 export function useGitHubAccounts() {
   return useQuery({
@@ -87,6 +99,7 @@ export function useFileDiff(appId: string, path: string) {
 export function setStatus(qc: QueryClient, appId: string, status: GitHubStatus) {
   qc.setQueryData(githubKeys.status(appId, true), status);
   void qc.invalidateQueries({ queryKey: githubKeys.status(appId, false) });
+  void qc.invalidateQueries({ queryKey: githubKeys.projects() });
   qc.removeQueries({ queryKey: [...githubKeys.app(appId), "diff"] });
 }
 
@@ -135,7 +148,10 @@ export function useUnlink(appId: string) {
   const qc = useQueryClient();
   return useMutation({
     mutationFn: () => unwrap(commands.githubUnlink(appId)),
-    onSuccess: () => qc.invalidateQueries({ queryKey: githubKeys.app(appId) }),
+    onSuccess: () => {
+      void qc.invalidateQueries({ queryKey: githubKeys.projects() });
+      return qc.invalidateQueries({ queryKey: githubKeys.app(appId) });
+    },
   });
 }
 
@@ -146,6 +162,16 @@ export function usePush(appId: string) {
     onSuccess: (out) => setStatus(qc, appId, out.status),
     // A refused push (GitHub moved) is shown with the status it found.
     onError: () => qc.invalidateQueries({ queryKey: githubKeys.status(appId, true) }),
+  });
+}
+
+/** Takes the last pull into a project's folder back. */
+export function useUndoPull(appId: string, onPulled?: () => void) {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: () => unwrap(commands.githubUndoPull(appId)),
+    onSuccess: (out) => setStatus(qc, appId, out.status),
+    onSettled: onPulled,
   });
 }
 

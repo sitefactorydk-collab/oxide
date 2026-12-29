@@ -272,10 +272,10 @@ fn kept(store: &Path) -> Vec<(PathBuf, u64)> {
 }
 
 /// A manifest's path as one inside `root`; its folder must not lead out through a link.
-fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
+pub(crate) fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
     let rel = Path::new(path);
     if path.is_empty() || !rel.components().all(|c| matches!(c, Component::Normal(_))) {
-        return Err(format!("{path}: not a path in the game's folder"));
+        return Err(format!("{path}: not a path in the folder"));
     }
     let full = root.join(rel);
     let near = full
@@ -285,13 +285,13 @@ fn inside(root: &Path, path: &str) -> Result<PathBuf, String> {
         .ok_or_else(|| format!("{path}: the folder is gone"))?;
     let real = std::fs::canonicalize(root).map_err(|e| e.to_string())?;
     if !near.starts_with(&real) {
-        return Err(format!("{path}: its folder leads out of the game's folder"));
+        return Err(format!("{path}: its folder leads out of this one"));
     }
     Ok(full)
 }
 
 /// Writes the content of `from` over a file, whole or not at all.
-fn put(root: &Path, from: &Path, path: &str) -> Result<(), String> {
+pub(crate) fn put(root: &Path, from: &Path, path: &str) -> Result<(), String> {
     let to = inside(root, path)?;
     let dir = to.parent().ok_or("no folder")?;
     let failed = |e: std::io::Error| format!("{path}: {e}");

@@ -158,6 +158,9 @@ impl Store {
             .bind(path)
             .execute(&self.pool)
             .await?;
+        // Its repository stays on GitHub.
+        self.delete_app_github(&oxide_core::github_id_of_folder(project_id, path))
+            .await?;
         self.project_folders(project_id).await
     }
 

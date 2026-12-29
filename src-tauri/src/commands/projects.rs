@@ -71,6 +71,7 @@ pub async fn reorder_pins(state: State<'_, AppState>, order: Vec<PinRef>) -> Cmd
 #[tauri::command]
 #[specta::specta]
 pub async fn delete_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
+    state.github.forget_project(&id).await?;
     Ok(state.games.delete_project(&id).await?)
 }
 

@@ -47,7 +47,7 @@ pub fn scan(root: &Path) -> Result<Vec<GameFile>, String> {
             {
                 if out.len() >= MAX_FILES {
                     return Err(format!(
-                        "There are more than {MAX_FILES} files in the game's folder."
+                        "There are more than {MAX_FILES} files in the folder."
                     ));
                 }
                 out.push(GameFile {

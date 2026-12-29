@@ -11,6 +11,7 @@ import {
   LoaderCircle,
   RefreshCw,
   TriangleAlert,
+  Undo2,
   Unlink,
   X,
 } from "lucide-react";
@@ -45,6 +46,7 @@ import {
   usePush,
   useRepos,
   useSetAccount,
+  useUndoPull,
   useUnlink,
 } from "./queries";
 import { GitHubSignIn } from "./SignIn";
@@ -60,9 +62,15 @@ function repoName(name: string): string {
   return s || "app";
 }
 
-type Kind = "app" | "game";
+type Kind = "app" | "game" | "project";
 /** Where pulled files go. */
-const PLACE: Record<Kind, string> = { app: "the builder", game: "the game's folder" };
+const PLACE: Record<Kind, string> = {
+  app: "the builder",
+  game: "the game's folder",
+  project: "the folder",
+};
+/** What is pushed. */
+const THING: Record<Kind, string> = { app: "app", game: "game", project: "folder" };
 
 /**
  * The GitHub panel of an app (Phase 29): sign in, create or link a repository, then the sync
@@ -86,6 +94,52 @@ export function GitHubPanel({
   /** A pull may have changed files. */
   onPulled?: () => void;
   onClose: () => void;
+}) {
+  return (
+    <aside
+      aria-label="GitHub"
+      className={cn(
+        "flex shrink-0 flex-col border-l border-line bg-app",
+        kind === "app"
+          ? "w-[min(400px,40%)] min-w-[320px]"
+          : // Over the game where there is no room beside the chat and the game.
+            "absolute inset-y-0 right-0 z-20 w-[min(400px,100%)] shadow-lg min-[1700px]:static min-[1700px]:shadow-none",
+      )}
+    >
+      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
+        <GitBranch className="size-4 text-fg-subtle" />
+        <h2 className="flex-1 text-md font-medium text-fg">GitHub</h2>
+        <IconButton size="sm" label="Close GitHub" onClick={onClose}>
+          <X className="size-4" />
+        </IconButton>
+      </div>
+      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-base">
+        <GitHubContent
+          appId={appId}
+          appName={appName}
+          description={description}
+          kind={kind}
+          onPulled={onPulled}
+        />
+      </div>
+    </aside>
+  );
+}
+
+/** What the panel holds; a project shows it in a window. */
+export function GitHubContent({
+  appId,
+  appName,
+  description,
+  kind = "app",
+  onPulled,
+}: {
+  /** The app's id, `githubIdOfGame`, or a folder's from `useProjectGitHub`. */
+  appId: string;
+  appName: string;
+  description: string;
+  kind?: Kind;
+  onPulled?: () => void;
 }) {
   const { data: accounts } = useGitHubAccounts();
   const status = useGitHubStatus(appId, true);
@@ -115,80 +169,62 @@ export function GitHubPanel({
   const list = accounts ?? [];
   const s = status.data;
   return (
-    <aside
-      aria-label="GitHub"
-      className={cn(
-        "flex shrink-0 flex-col border-l border-line bg-app",
-        kind === "app"
-          ? "w-[min(400px,40%)] min-w-[320px]"
-          : // Over the game where there is no room beside the chat and the game.
-            "absolute inset-y-0 right-0 z-20 w-[min(400px,100%)] shadow-lg min-[1700px]:static min-[1700px]:shadow-none",
-      )}
-    >
-      <div className="flex h-10 shrink-0 items-center gap-2 border-b border-line px-3">
-        <GitBranch className="size-4 text-fg-subtle" />
-        <h2 className="flex-1 text-md font-medium text-fg">GitHub</h2>
-        <IconButton size="sm" label="Close GitHub" onClick={onClose}>
-          <X className="size-4" />
-        </IconButton>
-      </div>
-      <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 text-base">
-        {status.error ? (
-          <p role="alert" className="text-sm text-danger">
-            {errorMessage(status.error)}
-          </p>
-        ) : !s || !accounts ? (
-          <p className="flex items-center gap-2 text-sm text-fg-muted">
-            <LoaderCircle className="size-4 animate-spin" /> Checking GitHub…
-          </p>
-        ) : s.state === "notLinked" ? (
-          list.length === 0 ? (
-            <div className="flex flex-col gap-3">
-              <p className="text-fg-muted">
-                Sign in to GitHub to keep {appName} in a repository: push its files there, and pull
-                changes made on GitHub back into {PLACE[kind]}.
-              </p>
-              <GitHubSignIn />
-            </div>
-          ) : (
-            <NotLinked
-              appId={appId}
-              appName={appName}
-              description={description}
-              accounts={list}
-              kind={kind}
-              onPulled={onPulled}
-              onReplace={() =>
-                doPush({ message: `Replace with ${appName}`, onTop: false, anyway: false })
-              }
-            />
-          )
+    <>
+      {status.error ? (
+        <p role="alert" className="text-sm text-danger">
+          {errorMessage(status.error)}
+        </p>
+      ) : !s || !accounts ? (
+        <p className="flex items-center gap-2 text-sm text-fg-muted">
+          <LoaderCircle className="size-4 animate-spin" /> Checking GitHub…
+        </p>
+      ) : s.state === "notLinked" ? (
+        list.length === 0 ? (
+          <div className="flex flex-col gap-3">
+            <p className="text-fg-muted">
+              Sign in to GitHub to keep {appName} in a repository: push its files there, and pull
+              changes made on GitHub back into {PLACE[kind]}.
+            </p>
+            <GitHubSignIn />
+          </div>
         ) : (
-          <Linked
-            // A push starts a fresh message and closes the diffs.
-            key={pushed?.sha ?? "linked"}
+          <NotLinked
             appId={appId}
-            status={s}
+            appName={appName}
+            description={description}
             accounts={list}
-            refreshing={status.isFetching}
-            onRefresh={() => void status.refetch()}
-            pushing={push.isPending}
-            onPush={doPush}
-            pushed={pushed}
             kind={kind}
             onPulled={onPulled}
+            onReplace={() =>
+              doPush({ message: `Replace with ${appName}`, onTop: false, anyway: false })
+            }
           />
-        )}
-        {keys && (
-          <KeyWarning
-            hits={keys.hits}
-            kind={kind}
-            onCancel={() => setKeys(null)}
-            onPushAnyway={() => doPush({ ...keys.request, anyway: true })}
-          />
-        )}
-      </div>
-    </aside>
+        )
+      ) : (
+        <Linked
+          // A push starts a fresh message and closes the diffs.
+          key={pushed?.sha ?? "linked"}
+          appId={appId}
+          status={s}
+          accounts={list}
+          refreshing={status.isFetching}
+          onRefresh={() => void status.refetch()}
+          pushing={push.isPending}
+          onPush={doPush}
+          pushed={pushed}
+          kind={kind}
+          onPulled={onPulled}
+        />
+      )}
+      {keys && (
+        <KeyWarning
+          hits={keys.hits}
+          kind={kind}
+          onCancel={() => setKeys(null)}
+          onPushAnyway={() => doPush({ ...keys.request, anyway: true })}
+        />
+      )}
+    </>
   );
 }
 
@@ -347,7 +383,7 @@ function CreateRepo({
           {
             onSuccess: (s) =>
               toast(
-                `Made ${s.link?.owner}/${s.link?.repo} on GitHub. Push the ${kind} when ready.`,
+                `Made ${s.link?.owner}/${s.link?.repo} on GitHub. Push the ${THING[kind]} when ready.`,
               ),
             onError: (err) => toast(errorMessage(err), "error"),
           },
@@ -539,7 +575,7 @@ function LinkExisting({
         (info.data.files === 0 ? (
           <>
             <p className="text-fg-muted">
-              The branch is empty: the first push puts the {kind} there.
+              The branch is empty: the first push puts the {THING[kind]} there.
             </p>
             <Button primary className="w-fit" disabled={busy} onClick={() => linkThen(() => {})}>
               Link
@@ -575,7 +611,7 @@ function LinkExisting({
                 </Button>
               )}
               <Button disabled={busy} onClick={() => linkThen(onReplace)}>
-                <ArrowUpFromLine /> Replace them with this {kind}
+                <ArrowUpFromLine /> Replace them with this {THING[kind]}
               </Button>
             </div>
             <p className="text-sm text-fg-subtle">
@@ -638,6 +674,7 @@ function Linked({
   const setAccount = useSetAccount(appId);
   const unlink = useUnlink(appId);
   const pull = usePull(appId, onPulled);
+  const undo = useUndoPull(appId, onPulled);
   const [confirmUnlink, setConfirmUnlink] = useState(false);
   // The suggested message follows the status until the user edits it.
   const [edited, setEdited] = useState<string | null>(null);
@@ -650,11 +687,12 @@ function Linked({
     pull.mutate(undefined, {
       onSuccess: (p) => {
         toast(
-          `Pulled ${p.sha.slice(0, 7)} from GitHub (${p.files} files).${p.checkpoint ? " Restore in Checkpoints undoes it." : ""}`,
+          `Pulled ${p.sha.slice(0, 7)} from GitHub (${p.files} ${p.files === 1 ? "file" : "files"}).${p.checkpoint ? " Restore in Checkpoints undoes it." : ""}`,
         );
         if (p.skipped.length > 0) {
           const more = p.skipped.length > 5 ? ` (and ${p.skipped.length - 5} more)` : "";
-          toast(`Not pulled (not ${kind} files): ${p.skipped.slice(0, 5).join(", ")}${more}`);
+          const why = kind === "project" ? "" : ` (not ${kind} files)`;
+          toast(`Not pulled${why}: ${p.skipped.slice(0, 5).join(", ")}${more}`);
         }
       },
       onError: (e) => toast(errorMessage(e), "error"),
@@ -782,6 +820,7 @@ function Linked({
               </li>
             ))}
           </ul>
+          {kind === "project" && <p>Hidden files such as .env are never pushed either.</p>}
         </section>
       )}
 
@@ -825,11 +864,32 @@ function Linked({
           </Button>
         ) : null}
       </div>
+      {s.undoPull !== null && (
+        <Button
+          className="w-fit"
+          disabled={busy || undo.isPending}
+          onClick={() =>
+            undo.mutate(undefined, {
+              onSuccess: (u) => {
+                toast(`Put ${u.files} ${u.files === 1 ? "file" : "files"} back.`);
+                if (u.kept.length > 0) {
+                  toast(`Changed since the pull, so they stay: ${u.kept.slice(0, 5).join(", ")}`);
+                }
+              },
+              onError: (e) => toast(errorMessage(e), "error"),
+            })
+          }
+        >
+          <Undo2 /> Undo the last pull ({formatRelative(s.undoPull)})
+        </Button>
+      )}
       {s.state === "diverged" && (
         <p className="text-sm text-fg-subtle">
-          {kind === "game"
-            ? "Pull first to get GitHub's changes: files only you changed stay, and a checkpoint keeps yours where both changed the same one. Or push yours on top: GitHub's commit stays in the history."
-            : "Pull first to get GitHub's changes (the builder keeps a checkpoint of yours), or push yours on top: GitHub's commit stays in the history."}
+          {kind === "project"
+            ? "Pull first to get GitHub's changes: files only you changed stay, and you can undo the pull. Or push yours on top: GitHub's commit stays in the history."
+            : kind === "game"
+              ? "Pull first to get GitHub's changes: files only you changed stay, and a checkpoint keeps yours where both changed the same one. Or push yours on top: GitHub's commit stays in the history."
+              : "Pull first to get GitHub's changes (the builder keeps a checkpoint of yours), or push yours on top: GitHub's commit stays in the history."}
         </p>
       )}
     </div>
@@ -902,8 +962,8 @@ function KeyWarning({
         ))}
       </ul>
       <p className="text-fg-muted">
-        Anyone who can see the repository could use them. Remove them from the {kind}, or push
-        anyway.
+        Anyone who can see the repository could use them. Remove them from the {THING[kind]}, or
+        push anyway.
       </p>
       <div className="flex gap-2">
         <Button danger onClick={onPushAnyway}>

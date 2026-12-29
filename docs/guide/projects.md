@@ -37,6 +37,27 @@ A small project's files go into every chat in full. When they are too large for 
 
 Is one file always important? Point at it in the Context window and click the pin. It then goes into every chat in full.
 
+## Keep a folder on GitHub
+
+GitHub keeps every version of your files, and you can work on them from another computer. A project can have one repository, for one of its linked folders.
+
+1. Sign in under [Settings → Accounts](app:/settings/accounts/github).
+2. On the project's page, click **Connect** beside **GitHub**. If the project has no folder yet, click **Link a folder…** first.
+3. Click **Create repository**, or link one you have. A new repository is private unless you change that.
+4. Look through the changed files and click **Push changes to GitHub**.
+
+Beside **GitHub** you see how many changes are waiting. Oxide pushes and pulls only when you click, and the AI can't do it for you.
+
+**Pull from GitHub** brings changes made on GitHub into the folder. **Undo the last pull** puts your files back as they were. You can use it until you push or pull again. A file you changed after the pull stays as it is.
+
+### What is never pushed
+
+Hidden files such as `.env`, what your `.gitignore` names, files over 25 MB, database dumps, backup archives of websites, and the settings files of Joomla (`configuration.php`) and WordPress (`wp-config.php`), because they hold passwords. The window lists what it left out.
+
+### My folder uses git already
+
+Then Oxide shows its repository and branch, and you push and pull with git as before.
+
 ## Save what a chat found out
 
 A chat often ends with something worth keeping: a decision, a fix, a list of facts.
