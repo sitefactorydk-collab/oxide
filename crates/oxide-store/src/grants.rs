@@ -166,6 +166,9 @@ impl Store {
                     .await?;
             }
         }
+        if let GrantScope::Project(id) = scope {
+            self.touch_template(id).await?;
+        }
         self.grants_changed();
         Ok(())
     }

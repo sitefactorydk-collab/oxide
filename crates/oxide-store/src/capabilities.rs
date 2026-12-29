@@ -90,6 +90,7 @@ impl Store {
                 .await?;
             }
         }
+        self.touch_template(project_id).await?;
         self.capabilities_changed();
         Ok(())
     }

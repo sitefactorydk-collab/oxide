@@ -16,10 +16,12 @@ import { Modal } from "./ProjectDialogs";
 /** The project's permissions: what its chats may use, and the tools allowed in all of them. */
 export function PermissionsWindow({
   projectId,
+  template,
   open,
   onOpenChange,
 }: {
   projectId: string;
+  template?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -29,16 +31,22 @@ export function PermissionsWindow({
       onOpenChange={onOpenChange}
       size="window"
       title="Permissions"
-      description="What chats in this project may use. A chat can still set its own."
+      description={`What chats in ${template ? "a project made from this template" : "this project"} may use. A chat can still set its own.`}
     >
       <div className="-mx-3 min-h-0 overflow-y-auto px-3">
         <ProjectCapabilities projectId={projectId} />
-        <h3 className="mb-1 mt-6 text-sm font-medium text-fg-muted">Allowed in this project</h3>
+        <h3 className="mb-1 mt-6 text-sm font-medium text-fg-muted">
+          {template ? "Allowed tools" : "Allowed in this project"}
+        </h3>
         <LevelGrantList
           level="project"
           id={projectId}
-          label="Allowed in this project"
-          empty="Nothing yet. Choose “Allow for this project” on an approval card in one of its chats."
+          label={template ? "Allowed tools" : "Allowed in this project"}
+          empty={
+            template
+              ? "Nothing. Tools allowed in a project come along when you save it as a template."
+              : "Nothing yet. Choose “Allow for this project” on an approval card in one of its chats."
+          }
         />
       </div>
     </Modal>

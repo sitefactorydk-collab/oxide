@@ -33,7 +33,14 @@ import { useApps } from "@/features/apps/queries";
 import { useGames } from "@/features/games/queries";
 import { ProjectMenuItems } from "@/features/projects/ProjectActions";
 import { useProjectActions, useProjectDialogs } from "@/features/projects/projectHooks";
-import { patchOf, useProject, useProjects, useUpdateProject } from "@/features/projects/queries";
+import {
+  patchOf,
+  TEMPLATES_PATH,
+  useProject,
+  useProjects,
+  useTemplates,
+  useUpdateProject,
+} from "@/features/projects/queries";
 import type { Conversation, ExportFormat, Project } from "@/bindings";
 import { useReference } from "@/features/reference/store";
 import { useOpenSettings } from "@/features/settings/useOpenSettings";
@@ -182,6 +189,7 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
   const chat = matchPath("/chat/:id", pagePath);
   const project = matchPath("/project/:id", pagePath);
   const { project: p } = useProject(project?.params.id);
+  const template = matchPath("/template/:id", pagePath);
   const utilityApp = matchPath("/apps/:id", pagePath);
   const building = matchPath("/apps/:id/build", pagePath);
   const { data: apps } = useApps();
@@ -243,6 +251,19 @@ function Breadcrumb({ pagePath }: { pagePath: string }) {
     );
   }
 
+  if (template?.params.id) {
+    return (
+      <Crumbs
+        links={[
+          ["/projects", "Projects"],
+          [TEMPLATES_PATH, "Templates"],
+        ]}
+      >
+        <TemplateTitle id={template.params.id} />
+      </Crumbs>
+    );
+  }
+
   const title = pagePath.startsWith("/guide")
     ? t("menu.guide")
     : PAGE_TITLES.find(([path]) => pagePath === path)?.[1];
@@ -272,6 +293,15 @@ function GameTitle({ id }: { id: string }) {
   const { data: games } = useGames();
   return (
     <span className="truncate text-fg">{games?.find((g) => g.id === id)?.title ?? "Game"}</span>
+  );
+}
+
+function TemplateTitle({ id }: { id: string }) {
+  const { data: templates } = useTemplates();
+  return (
+    <span className="truncate text-fg">
+      {templates.find((t) => t.project.id === id)?.project.name ?? "Template"}
+    </span>
   );
 }
 
@@ -386,7 +416,7 @@ function ProjectBreadcrumb({ project }: { project: Project }) {
   const update = useUpdateProject();
   const [renaming, setRenaming] = useState(false);
   const renameRequested = useRef(false);
-  const { edit, remove, dialogs } = useProjectDialogs(project);
+  const { edit, saveTemplate, remove, dialogs } = useProjectDialogs(project);
   if (renaming) {
     return (
       <InlineRename
@@ -429,6 +459,7 @@ function ProjectBreadcrumb({ project }: { project: Project }) {
               setRenaming(true);
             }}
             onEdit={edit}
+            onSaveTemplate={saveTemplate}
             onDelete={remove}
           />
         </MenuContent>

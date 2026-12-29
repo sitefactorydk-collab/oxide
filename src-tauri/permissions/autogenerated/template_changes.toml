@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-template-changes"
+description = "Enables the template_changes command without any pre-configured scope."
+commands.allow = ["template_changes"]
+
+[[permission]]
+identifier = "deny-template-changes"
+description = "Denies the template_changes command without any pre-configured scope."
+commands.deny = ["template_changes"]

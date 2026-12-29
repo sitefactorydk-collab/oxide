@@ -3,7 +3,7 @@
 use serde::{Deserialize, Serialize};
 use specta::Type;
 
-use crate::Timestamp;
+use crate::{KnowledgeChange, Timestamp};
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
 #[serde(rename_all = "camelCase")]
@@ -52,6 +52,54 @@ pub struct ProjectPatch {
     pub description: Option<String>,
     pub instructions: Option<String>,
     pub archived: Option<bool>,
+}
+
+/// What a new project can start with: instructions, permissions and files. `project` is where
+/// they are kept, and is edited like any project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct ProjectTemplate {
+    pub project: Project,
+    /// How many files it holds.
+    pub files: u32,
+    /// How many permissions differ from the defaults (levels and tools).
+    pub permissions: u32,
+}
+
+/// Makes a template of a project, or updates one.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct SaveTemplate {
+    pub project_id: String,
+    /// The template to update; `None` makes a new one.
+    pub template_id: Option<String>,
+    /// For a new template only, like the description.
+    pub name: String,
+    pub description: String,
+    /// Take the project's instructions.
+    pub instructions: bool,
+    /// Take the project's permissions.
+    pub permissions: bool,
+    /// The project's files to take, by id.
+    pub files: Vec<String>,
+}
+
+/// How a project differs from a template (what an update of the template would do).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateChanges {
+    /// The project's files, each compared with the template's file of the same name.
+    pub files: Vec<TemplateFile>,
+    /// The permissions differ.
+    pub permissions: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Type)]
+#[serde(rename_all = "camelCase")]
+pub struct TemplateFile {
+    /// The project's file.
+    pub id: String,
+    pub change: KnowledgeChange,
 }
 
 /// Longest project instructions, in characters.

@@ -1,6 +1,16 @@
-import { Archive, ArrowUpDown, Ellipsis, FolderClosed, Pin, Plus, Search, X } from "lucide-react";
+import {
+  Archive,
+  ArrowUpDown,
+  Ellipsis,
+  FolderClosed,
+  LayoutTemplate,
+  Pin,
+  Plus,
+  Search,
+  X,
+} from "lucide-react";
 import { useMemo, useState } from "react";
-import { Link } from "react-router";
+import { Link, useSearchParams } from "react-router";
 import type { Project } from "@/bindings";
 import { PrimaryButton } from "@/components/PageHeader";
 import { IconButton } from "@/components/ui/IconButton";
@@ -19,7 +29,8 @@ import { useUi, type ProjectsSort } from "@/stores/ui";
 import { NewProjectDialog } from "./NewProjectDialog";
 import { ProjectMenuItems } from "./ProjectActions";
 import { useProjectActions, useProjectDialogs } from "./projectHooks";
-import { useProjects } from "./queries";
+import { useProjects, useTemplates } from "./queries";
+import { TemplatesList } from "./TemplatesList";
 
 const SORTS: Array<[ProjectsSort, string]> = [
   ["updated", "Last updated"],
@@ -34,7 +45,12 @@ export function ProjectsPage() {
   const [q, setQ] = useState("");
   const [searching, setSearching] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [showArchived, setShowArchived] = useState(false);
+  // The templates have an address, so Back from one of them returns to them.
+  const [params, setParams] = useSearchParams();
+  const showTemplates = params.get("view") === "templates";
+  const templates = useTemplates();
+  const [archivedOpen, setArchivedOpen] = useState(false);
+  const showArchived = archivedOpen && !showTemplates;
   const archivedCount = projects.filter((p) => p.archived).length;
 
   const list = useMemo(() => {
@@ -49,6 +65,18 @@ export function ProjectsPage() {
     );
   }, [projects, q, showArchived, sort]);
 
+  const shownTemplates = useMemo(() => {
+    const needle = q.trim().toLowerCase();
+    const byId = new Map(templates.data.map((t) => [t.project.id, t]));
+    return sortProjects(
+      templates.data
+        .map((t) => t.project)
+        .filter((p) => !needle || `${p.name} ${p.description}`.toLowerCase().includes(needle)),
+      sort,
+    ).flatMap((p) => byId.get(p.id) ?? []);
+  }, [templates.data, q, sort]);
+  const what = showTemplates ? "templates" : "projects";
+
   const closeSearch = () => {
     setQ("");
     setSearching(false);
@@ -59,7 +87,7 @@ export function ProjectsPage() {
       <div className="mx-auto w-full max-w-page px-6 py-10">
         <div className="mb-8 flex items-center justify-between gap-4">
           <h1 className="font-serif text-2xl font-normal tracking-tight text-fg">
-            {showArchived ? "Archived projects" : "Projects"}
+            {showTemplates ? "Templates" : showArchived ? "Archived projects" : "Projects"}
           </h1>
           <div className="flex items-center gap-1.5">
             {searching ? (
@@ -68,8 +96,8 @@ export function ProjectsPage() {
                 <input
                   autoFocus
                   type="search"
-                  aria-label="Search projects"
-                  placeholder="Search projects…"
+                  aria-label={`Search ${what}`}
+                  placeholder={`Search ${what}…`}
                   value={q}
                   onChange={(e) => setQ(e.target.value)}
                   onKeyDown={(e) => {
@@ -82,16 +110,16 @@ export function ProjectsPage() {
                 </IconButton>
               </div>
             ) : (
-              <IconButton label="Search projects" onClick={() => setSearching(true)}>
+              <IconButton label={`Search ${what}`} onClick={() => setSearching(true)}>
                 <Search className="size-[18px]" />
               </IconButton>
             )}
             <MenuRoot>
-              <Tooltip label="Sort projects">
+              <Tooltip label={`Sort ${what}`}>
                 <MenuTrigger asChild>
                   <button
                     type="button"
-                    aria-label="Sort projects"
+                    aria-label={`Sort ${what}`}
                     className="inline-flex h-8 w-8 items-center justify-center rounded-md text-fg-muted hover:bg-hover hover:text-fg"
                   >
                     <ArrowUpDown className="size-[18px]" />
@@ -108,11 +136,28 @@ export function ProjectsPage() {
                 </MenuRadioGroup>
               </MenuContent>
             </MenuRoot>
-            {(archivedCount > 0 || showArchived) && (
+            <button
+              type="button"
+              aria-pressed={showTemplates}
+              onClick={() => {
+                closeSearch();
+                setParams(showTemplates ? {} : { view: "templates" });
+              }}
+              className={cn(
+                "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-fg-muted hover:bg-hover hover:text-fg",
+                showTemplates && "bg-active text-fg",
+              )}
+            >
+              <LayoutTemplate className="size-4" />
+              {templates.data.length > 0 && !showTemplates
+                ? `Templates (${templates.data.length})`
+                : "Templates"}
+            </button>
+            {(archivedCount > 0 || showArchived) && !showTemplates && (
               <button
                 type="button"
                 aria-pressed={showArchived}
-                onClick={() => setShowArchived((v) => !v)}
+                onClick={() => setArchivedOpen((v) => !v)}
                 className={cn(
                   "inline-flex h-8 items-center gap-1.5 rounded-md px-2 text-sm text-fg-muted hover:bg-hover hover:text-fg",
                   showArchived && "bg-active text-fg",
@@ -128,27 +173,38 @@ export function ProjectsPage() {
             </PrimaryButton>
           </div>
         </div>
-        <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
-          {list.map((p) => (
-            <ProjectCard key={p.id} project={p} />
-          ))}
-        </ul>
-        {!isPending && list.length === 0 && projects.length > 0 && (
-          <p className="text-center text-fg-muted">
-            {q.trim()
-              ? "No projects match."
-              : showArchived
-                ? "No archived projects."
-                : "No active projects."}
-          </p>
-        )}
-        {!isPending && projects.length === 0 && (
-          <div className="rounded-xl border border-dashed border-line-strong p-8 text-center">
-            <p className="text-md text-fg">No projects yet</p>
-            <p className="mt-1 text-base text-fg-muted">
-              Projects keep related chats together under shared instructions.
-            </p>
-          </div>
+        {showTemplates ? (
+          <TemplatesList
+            templates={shownTemplates}
+            loaded={!templates.isPending}
+            searching={q.trim() !== "" && templates.data.length > 0}
+            error={templates.error}
+          />
+        ) : (
+          <>
+            <ul className="grid grid-cols-1 gap-3 md:grid-cols-2">
+              {list.map((p) => (
+                <ProjectCard key={p.id} project={p} />
+              ))}
+            </ul>
+            {!isPending && list.length === 0 && projects.length > 0 && (
+              <p className="text-center text-fg-muted">
+                {q.trim()
+                  ? "No projects match."
+                  : showArchived
+                    ? "No archived projects."
+                    : "No active projects."}
+              </p>
+            )}
+            {!isPending && projects.length === 0 && (
+              <div className="rounded-xl border border-dashed border-line-strong p-8 text-center">
+                <p className="text-md text-fg">No projects yet</p>
+                <p className="mt-1 text-base text-fg-muted">
+                  Projects keep related chats together under shared instructions.
+                </p>
+              </div>
+            )}
+          </>
         )}
       </div>
       <NewProjectDialog open={creating} onOpenChange={setCreating} />
@@ -162,7 +218,7 @@ export function ProjectsPage() {
  */
 function ProjectCard({ project }: { project: Project }) {
   const { pinned, togglePin } = useProjectActions(project);
-  const { edit, remove, dialogs } = useProjectDialogs(project);
+  const { edit, saveTemplate, remove, dialogs } = useProjectDialogs(project);
   const [menuOpen, setMenuOpen] = useState(false);
   const hoverOnly = "opacity-0 focus-visible:opacity-100 group-hover:opacity-100";
   return (
@@ -206,7 +262,13 @@ function ProjectCard({ project }: { project: Project }) {
             </MenuTrigger>
           </Tooltip>
           <MenuContent align="end">
-            <ProjectMenuItems project={project} showPin onEdit={edit} onDelete={remove} />
+            <ProjectMenuItems
+              project={project}
+              showPin
+              onEdit={edit}
+              onSaveTemplate={saveTemplate}
+              onDelete={remove}
+            />
           </MenuContent>
         </MenuRoot>
         <Tooltip label={pinned ? "Unpin project" : "Pin project"}>

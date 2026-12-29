@@ -8,7 +8,8 @@ use oxide_agent::knowledge_folder::{read_folder_file, scan_folder, sort_paths};
 use oxide_core::project::knowledge_mode;
 use oxide_core::{
     AttachmentSource, FolderScan, KnowledgeFile, KnowledgeKind, KnowledgeText, NewProject, PinRef,
-    Project, ProjectKnowledge, ProjectPatch, SortedPaths, StoredKnowledge,
+    Project, ProjectKnowledge, ProjectPatch, ProjectTemplate, SaveTemplate, SortedPaths,
+    StoredKnowledge, TemplateChanges,
 };
 use oxide_store::NewKnowledgeFile;
 use tauri::{AppHandle, State};
@@ -71,6 +72,52 @@ pub async fn reorder_pins(state: State<'_, AppState>, order: Vec<PinRef>) -> Cmd
 #[specta::specta]
 pub async fn delete_project(state: State<'_, AppState>, id: String) -> CmdResult<()> {
     Ok(state.games.delete_project(&id).await?)
+}
+
+/// The project templates, by name. What a template holds is edited with the commands for
+/// projects, and it is deleted like one.
+#[tauri::command]
+#[specta::specta]
+pub async fn list_templates(state: State<'_, AppState>) -> CmdResult<Vec<ProjectTemplate>> {
+    Ok(state.store.list_templates().await?)
+}
+
+/// Makes a template of a project, or updates one with what was chosen.
+#[tauri::command]
+#[specta::specta]
+pub async fn save_template(state: State<'_, AppState>, input: SaveTemplate) -> CmdResult<Project> {
+    Ok(state.store.save_template(input).await?)
+}
+
+/// How a project differs from a template, before the template is updated from it.
+#[tauri::command]
+#[specta::specta]
+pub async fn template_changes(
+    state: State<'_, AppState>,
+    project_id: String,
+    template_id: String,
+) -> CmdResult<TemplateChanges> {
+    Ok(state
+        .store
+        .template_changes(&project_id, &template_id)
+        .await?)
+}
+
+/// A new project with a copy of what a template holds.
+#[tauri::command]
+#[specta::specta]
+pub async fn create_project_from(
+    state: State<'_, AppState>,
+    template_id: String,
+    input: NewProject,
+) -> CmdResult<Project> {
+    Ok(state.store.create_project_from(&template_id, input).await?)
+}
+
+#[tauri::command]
+#[specta::specta]
+pub async fn duplicate_template(state: State<'_, AppState>, id: String) -> CmdResult<Project> {
+    Ok(state.store.duplicate_template(&id).await?)
 }
 
 /// A project's knowledge files (without their text), their size and how chats use them.

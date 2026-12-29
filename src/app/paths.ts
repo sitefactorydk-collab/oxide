@@ -10,6 +10,7 @@ export const PAGE_PATHS = [
   "/chats",
   "/projects",
   "/project/:id",
+  "/template/:id",
   "/artifacts",
   "/benchmarks",
   "/benchmarks/runs/:id",

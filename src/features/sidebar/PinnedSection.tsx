@@ -225,7 +225,7 @@ function ProjectRow({
   const onPage = useMatch(`/project/${project.id}`) !== null;
   const [menuOpen, setMenuOpen] = useState(false);
   const reorderRequested = useRef(false);
-  const { edit, remove, dialogs } = useProjectDialogs(project);
+  const { edit, saveTemplate, remove, dialogs } = useProjectDialogs(project);
   const chats = expanded ? projectChats(conversations, project.id) : [];
 
   return (
@@ -294,6 +294,7 @@ function ProjectRow({
                 onReorder();
               }}
               onEdit={edit}
+              onSaveTemplate={saveTemplate}
               onDelete={remove}
             />
           </MenuContent>

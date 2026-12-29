@@ -4,15 +4,19 @@ import { useState } from "react";
 import { useNavigate } from "react-router";
 import { IconButton } from "@/components/ui/IconButton";
 import { errorMessage } from "@/lib/api";
-import { useCreateProject } from "./queries";
+import { useCreateProject, useTemplates } from "./queries";
+import { templateHolds } from "./templateHolds";
 
-/** Name + description, then opens the new project. */
+/** Name, description and what to start from, then opens the new project. */
 export function NewProjectDialog({
   open,
   onOpenChange,
+  templateId,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** The template that is chosen at first. */
+  templateId?: string;
 }) {
   return (
     <Dialog.Root open={open} onOpenChange={onOpenChange}>
@@ -32,16 +36,19 @@ export function NewProjectDialog({
               </IconButton>
             </Dialog.Close>
           </div>
-          {open && <NewProjectForm onDone={() => onOpenChange(false)} />}
+          {open && <NewProjectForm templateId={templateId} onDone={() => onOpenChange(false)} />}
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>
   );
 }
 
-function NewProjectForm({ onDone }: { onDone: () => void }) {
+function NewProjectForm({ templateId = "", onDone }: { templateId?: string; onDone: () => void }) {
   const create = useCreateProject();
   const navigate = useNavigate();
+  const { data: templates } = useTemplates();
+  const [startFrom, setStartFrom] = useState(templateId);
+  const template = templates.find((t) => t.project.id === startFrom);
   const [name, setName] = useState("");
   const [description, setDescription] = useState("");
   const field =
@@ -52,7 +59,7 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
       onSubmit={(e) => {
         e.preventDefault();
         create.mutate(
-          { name, description },
+          { name, description, templateId: startFrom || undefined },
           {
             onSuccess: (p) => {
               onDone();
@@ -82,6 +89,28 @@ function NewProjectForm({ onDone }: { onDone: () => void }) {
           className={`${field} resize-none py-2`}
         />
       </label>
+      {templates.length > 0 && (
+        <label className="flex flex-col gap-1.5 text-sm font-medium text-fg-muted">
+          Start from
+          <select
+            value={startFrom}
+            onChange={(e) => setStartFrom(e.target.value)}
+            className={`${field} h-10`}
+          >
+            <option value="">An empty project</option>
+            <optgroup label="Templates">
+              {templates.map((t) => (
+                <option key={t.project.id} value={t.project.id}>
+                  {t.project.name}
+                </option>
+              ))}
+            </optgroup>
+          </select>
+          {template && (
+            <span className="font-normal text-fg-subtle">Copied: {templateHolds(template)}</span>
+          )}
+        </label>
+      )}
       {create.error && (
         <p role="alert" className="text-base text-danger">
           {errorMessage(create.error)}

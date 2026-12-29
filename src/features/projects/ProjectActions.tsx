@@ -2,6 +2,7 @@ import {
   Archive,
   ArchiveRestore,
   ArrowUpDown,
+  LayoutTemplate,
   Pencil,
   Pin,
   PinOff,
@@ -13,9 +14,9 @@ import { MenuItem, MenuSeparator } from "@/components/ui/Menu";
 import { useProjectActions } from "./projectHooks";
 
 /**
- * A project's menu items. The sidebar shows Unpin, Reorder, Edit details, Archive, Delete; a
- * Projects page card Pin or Unpin, Edit details, Archive, Delete; the project page's title bar
- * Rename, Edit details, Archive, Delete.
+ * A project's menu items. The sidebar shows Unpin and Reorder, a Projects page card
+ * Pin or Unpin, the project page's title bar Rename; all of them Edit details, Save as
+ * template, Archive and Delete.
  */
 export function ProjectMenuItems({
   project,
@@ -23,6 +24,7 @@ export function ProjectMenuItems({
   onReorder,
   onRename,
   onEdit,
+  onSaveTemplate,
   onDelete,
 }: {
   project: Project;
@@ -30,6 +32,7 @@ export function ProjectMenuItems({
   onReorder?: () => void;
   onRename?: () => void;
   onEdit: () => void;
+  onSaveTemplate: () => void;
   onDelete: () => void;
 }) {
   const { pinned, togglePin, toggleArchive } = useProjectActions(project);
@@ -56,6 +59,10 @@ export function ProjectMenuItems({
       <MenuItem onSelect={onEdit}>
         <SquarePen />
         Edit details
+      </MenuItem>
+      <MenuItem onSelect={onSaveTemplate}>
+        <LayoutTemplate />
+        Save as template…
       </MenuItem>
       <MenuSeparator />
       <MenuItem onSelect={toggleArchive}>

@@ -14,6 +14,7 @@ import { LibraryPage } from "@/features/library/LibraryPage";
 import { PluginsPage } from "@/features/plugins/PluginsPage";
 import { ProjectPage } from "@/features/projects/ProjectPage";
 import { ProjectsPage } from "@/features/projects/ProjectsPage";
+import { TemplatePage } from "@/features/projects/TemplatePage";
 import { TaskPage } from "@/features/scheduled/TaskPage";
 import { StudioHome } from "@/features/studio/StudioShell";
 import { PAGE_PATHS, type PagePath } from "./paths";
@@ -27,6 +28,7 @@ const PAGES: Record<PagePath, ReactNode> = {
   "/chats": <Navigate to="/library/chats" replace />,
   "/projects": <ProjectsPage />,
   "/project/:id": <ProjectPage />,
+  "/template/:id": <TemplatePage />,
   "/artifacts": <Navigate to="/library/artifacts" replace />,
   "/benchmarks": <BenchmarksPage />,
   "/benchmarks/runs/:id": <RunDetailsPage />,

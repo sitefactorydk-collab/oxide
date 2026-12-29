@@ -5,7 +5,7 @@ A project keeps chats about the same thing together. Its chats share instruction
 ## Make a project
 
 1. Open [Projects](app:/projects) and click **New project**.
-2. Give it a name and click **Create project**.
+2. Give it a name and click **Create project**. If you have [templates](#use-a-project-again-as-a-template), you can start from one.
 3. Write your first message on the project's page. The chat belongs to the project.
 
 A chat you already have can join: click its name in the title bar and choose **Change project**.
@@ -50,6 +50,25 @@ Later chats in the project can use it. If there is a note about the same subject
 
 - **Scheduled** on the project's page lists tasks that run by themselves for this project. [Your library](library.md#scheduled-tasks) explains them.
 - **Permissions** decides what chats in this project may use. This is the place to turn on shell commands or Python for one project only. See [Permissions](permissions.md).
+
+## Use a project again as a template
+
+Do you make the same kind of project often? Save one as a template, and the next one starts with its instructions, files and permissions.
+
+1. Open the **⋯** menu beside the project's name and choose **Save as template…**.
+2. Give it a name and tick what to keep. Leave out what belongs to this one job.
+3. Click **Save template**.
+
+From then on, **New project** has **Start from**, where you choose the template. The new project gets a copy.
+
+Chats, memory, scheduled tasks and linked folders are not part of a template. If the project's permissions let the AI do things without asking, a project made from the template may do the same: untick **Permissions** when you don't want that.
+
+### Change a template
+
+- **Edit it:** open [Projects](app:/projects) and click **Templates**. Click a template to change its instructions, files and permissions. Its **⋯** menu has **Edit details**, **Duplicate** and **Delete**.
+- **Update it from a project:** choose **Save as template…** in the project and pick the template under **Save to**. You see what changes before you click **Update template**.
+
+Projects you made from a template before don't change.
 
 ## Pin, archive and delete
 

@@ -128,6 +128,8 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Phase 55** — Your library, as in Claude desktop (2026-12-27, the user's request with four pictures): **done**: committed (`phase 55: Your library`, every check green on Windows, 2026-12-28) and approved by the user in Oxide. Follow-up the same day (his find): the chat keeps 440 px beside an open artifact; done (`c51880b`, every check green on Windows; checked by the user). Details in Phase 55's section below.
 - **Release v1.0.31** (2026-12-28, prepared): Phase 55, Your library (`8fe55b0`), and the chat's minimum width beside an artifact (`c51880b`). Version bump 1.0.30 → 1.0.31 (`Cargo.toml`, `Cargo.lock`'s ten `oxide*` packages, `package.json`, `package-lock.json`, `tauri.conf.json`; the extension stays 0.1.16; no new migration). `scripts\win\release-1.0.31.cmd` commits the bump with `logs\commit-msg-release-1.0.31.txt`, merges `origin/main`, pushes `main` and the tag `v1.0.31`; release notes in `logs\release-notes-1.0.31.md`.
 - **Release v1.0.32** (2026-12-28, prepared): Phase 56, the User guide (`90eba39`, `995255c`). Version bump 1.0.31 → 1.0.32 (the same files as for v1.0.31; the extension stays 0.1.16; no new migration). `scripts\win\release-1.0.32.cmd` commits the bump with `logs\commit-msg-release-1.0.32.txt`, merges `origin/main`, pushes `main` and the tag `v1.0.32`; release notes in `logs\release-notes-1.0.32.md`. After it: follow Quick start word for word in Windows Sandbox.
+- **Phase 57** — Project templates (2026-12-29, the user's request): built, waits for the checks on Windows (`scripts\win\phase57.cmd`). Plan for it and for **Phase 58** (GitHub for a project; planned, three questions open in its section 3.6): `docs\PHASE57-58-PLAN.md`. Details in Phase 57's section below.
+- **Long button texts (2026-12-29, from the user's question about YouTube):** `read_page` cut every element's text at 100 characters. YouTube's transcript is one button a line, so a 51-minute video lost 18 % of its words (289 of 539 lines). The own text of a button, or anything else that isn't a link, now comes up to 600 characters, in the extension (**0.1.17**, `content.ts`) and in Oxide's own browser (`pagetext.py`); links stay at 100. `find` shows at most 300 of it. Checked in real Chrome, both ways. `scripts\win\transcript.cmd`; the user reloads the extension. The user's skill `youtube-transcript` (not in the repository) opens the transcript.
 - **How to add built-in Utility Apps:** a folder per app in `utility-apps/<id>/` (`oxide-app.json` + `App.tsx` and any other files, from `utility-apps/_template/`), listed with all its files in `crates/oxide-agent/src/apps/builtin.rs` (and the count there and in `apps/tests.rs`), with a test in `src/features/apps/` (`BuiltinApps.test.tsx`, or a file of its own like `CreatorApps.test.tsx`); the SDK is `src/appframe/sdk.ts` (run `npm run sdk-types` after changing it). Update the README's built-in apps table too.
 - **Repo location:** `C:\AI Apps\Oxide` (git, branch `main`)
 
@@ -158,6 +160,28 @@ The current phase and hand-off notes live here. Every phase chat reads this file
 - **Linux harness after Phase 18** (Phase 19): `logs\linux-vendor.tgz` has no `dbus-secret-service`, so in `~/oxide-linux` `crates/oxide-store` is a folder with symlinked `src` and `migrations` and a `Cargo.toml` whose `secret-service` feature is `[]`. Start without the repo's `Cargo.lock` (cargo resolves offline from the vendor folder). Mirror tarball: exclude `src-tauri/binaries`, `docs/ui-parity`, `docs/*.json` and `extension/dist` too (they are large). `src-tauri` files are formatted with `rustfmt --edition 2024 --config-path rustfmt.toml <files>`.
 - **Deleting files:** `rm` in the linked folder needs delete permission (`device_request_delete_permission`). Never run git from the Linux VM; use `commit.ps1` on Windows.
 - **Cloud container with network (from Phase 33, 2026-12-08):** crates.io, npm and Debian's apt mirrors are reachable from the cloud container now, so the whole check suite runs there before the Windows run: tar the repo on the device (exclude `node_modules`, `target`, `.git`, `logs`, `dist`, `src-tauri/binaries`, `docs/ui-parity`, `extension/dist`, `Claude outputs`; **don't** use `docs/*.json`, it also drops `docs/samples/test-marketplace/.claude-plugin/marketplace.json`), stage it, unpack to `~/oxide-mirror`, `npm ci --ignore-scripts`, and build with `CARGO_TARGET_DIR=$HOME/oxide-target-linux` from the real registry (no vendor bundle or `specta-macros` stub needed). For the app crate: `apt-get install libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libssl-dev libpipewire-0.3-dev libspa-0.2-dev libclang-dev clang libgbm-dev libxcb1-dev libxrandr-dev libdbus-1-dev`, a stub `src-tauri/binaries/uv-x86_64-unknown-linux-gnu` and a `dist/index.html`. Then `cargo clippy --workspace --all-targets -- -D warnings`, `cargo test`, `npm run bindings`, `npm run typecheck`, `npm run lint` and **Vitest** all run there. Sync edits from the device with a small tarball each time; copy formatted files back with `device_commit_files`.
+
+## Phase 57 — Project templates — 2026-12-29
+Status: **built**, not committed yet: `scripts\win\phase57.cmd` runs every check and commits when green. Plan: `docs/PHASE57-58-PLAN.md`. Five new commands, no migration.
+
+Done:
+- **Save as template…** in a project's ⋯ menu (page, card, sidebar): name, description, instructions, permissions and files from Context. Notes under “From chats” start unticked.
+- **Save to** an existing template updates it: the changed lines of the instructions, files marked New or Changed, nothing removed from the template. Permissions start unticked there.
+- **Projects → Templates** (`/projects?view=templates`): search, sort, Use, Edit details, Duplicate, Delete. `/template/:id` has the project page's rows for Instructions, Context (without linked folders) and Permissions.
+- **New project → Start from**, only when there are templates.
+- User guide (Projects) and `docs/FEATURES.md`.
+
+How it works:
+- A template is a row of `projects` with `kind = 'template'` (the column of Phase 37), so the commands and windows for projects edit it, and lists that ask for the kind `user` leave it out. **A new query that lists projects must ask for that kind too.**
+- `oxide-store/src/templates.rs`. Files are the same when the name is, and both or neither are notes. Everything is one transaction.
+- `updated_at` of a template also moves when a file goes or a permission changes (`touch_template`); a project's doesn't, as before.
+- `usePermissionNote` was taken out of `ProjectSide.tsx`, unchanged.
+
+Checked in the cloud container: fmt; clippy `-D warnings` (workspace); 1,063 Rust tests; bindings; typecheck, lint, Prettier, Vitest 948. Pictures with the fake backend in light and dark, 1300 and 860 px: the list, a template's page, New project, saving and updating.
+
+Not in this commit: the open changes to `README.md`, `eslint.config.js` and `scripts/win/README.md`, which belong to the website and code signing work.
+
+Manual check: section 2.3 of the plan.
 
 ## Phase 56b — The rest of the User guide — 2026-12-28
 Status: **done**. Committed `995255c` (every check green on Windows, 2026-12-28); the user looked at it in Oxide and said it is good. Frontend and text only: no command, permission or migration. Not in v1.0.31.

@@ -39,11 +39,15 @@ export function ContextAddMenu({ add, children }: { add: ContextAdd; children: R
           <NotebookPen />
           Add text content
         </MenuItem>
-        <MenuSeparator />
-        <MenuItem className={item} onSelect={add.linkFolder}>
-          <FolderPlus />
-          Link local folder
-        </MenuItem>
+        {add.linkFolder && (
+          <>
+            <MenuSeparator />
+            <MenuItem className={item} onSelect={add.linkFolder}>
+              <FolderPlus />
+              Link local folder
+            </MenuItem>
+          </>
+        )}
       </MenuContent>
     </MenuRoot>
   );

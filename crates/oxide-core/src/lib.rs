@@ -149,7 +149,8 @@ pub use permission::{AutoMark, MAX_ALWAYS_ASK, PermissionMode, always_ask_matche
 pub use plugin::{PluginEntry, PluginKind, PluginSource, PluginStatus};
 pub use project::{
     KnowledgeFile, KnowledgeHit, KnowledgeKind, KnowledgeMode, KnowledgeText, NewProject, PinKind,
-    PinRef, Project, ProjectKnowledge, ProjectPatch,
+    PinRef, Project, ProjectKnowledge, ProjectPatch, ProjectTemplate, SaveTemplate,
+    TemplateChanges, TemplateFile,
 };
 pub use provider::{ProviderConfig, ProviderInput, ProviderKind, ProviderTestResult, TestProvider};
 pub use python::{

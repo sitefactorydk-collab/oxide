@@ -3320,6 +3320,59 @@ async deleteProject(id: string) : Promise<Result<null, CommandError>> {
 }
 },
 /**
+ * The project templates, by name. What a template holds is edited with the commands for
+ * projects, and it is deleted like one.
+ */
+async listTemplates() : Promise<Result<ProjectTemplate[], CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("list_templates") };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * Makes a template of a project, or updates one with what was chosen.
+ */
+async saveTemplate(input: SaveTemplate) : Promise<Result<Project, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("save_template", { input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * How a project differs from a template, before the template is updated from it.
+ */
+async templateChanges(projectId: string, templateId: string) : Promise<Result<TemplateChanges, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("template_changes", { projectId, templateId }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
+ * A new project with a copy of what a template holds.
+ */
+async createProjectFrom(templateId: string, input: NewProject) : Promise<Result<Project, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("create_project_from", { templateId, input }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+async duplicateTemplate(id: string) : Promise<Result<Project, CommandError>> {
+    try {
+    return { status: "ok", data: await TAURI_INVOKE("duplicate_template", { id }) };
+} catch (e) {
+    if(e instanceof Error) throw e;
+    else return { status: "error", error: e  as any };
+}
+},
+/**
  * A project's knowledge files (without their text), their size and how chats use them.
  */
 async projectKnowledge(projectId: string) : Promise<Result<ProjectKnowledge, CommandError>> {
@@ -7230,6 +7283,19 @@ export type ProjectSettings = {
  */
 knowledgeBudget: number }
 /**
+ * What a new project can start with: instructions, permissions and files. `project` is where
+ * they are kept, and is edited like any project.
+ */
+export type ProjectTemplate = { project: Project; 
+/**
+ * How many files it holds.
+ */
+files: number; 
+/**
+ * How many permissions differ from the defaults (levels and tools).
+ */
+permissions: number }
+/**
  * A configured endpoint as the UI sees it.
  */
 export type ProviderConfig = { id: string; kind: ProviderKind; name: string; baseUrl: string; enabled: boolean; 
@@ -7939,6 +8005,30 @@ export type SandboxStorage =
  */
 "folder"
 /**
+ * Makes a template of a project, or updates one.
+ */
+export type SaveTemplate = { projectId: string; 
+/**
+ * The template to update; `None` makes a new one.
+ */
+templateId: string | null; 
+/**
+ * For a new template only, like the description.
+ */
+name: string; description: string; 
+/**
+ * Take the project's instructions.
+ */
+instructions: boolean; 
+/**
+ * Take the project's permissions.
+ */
+permissions: boolean; 
+/**
+ * The project's files to take, by id.
+ */
+files: string[] }
+/**
  * A change to a scene file made in Creative Studio.
  */
 export type SceneChange = 
@@ -8401,6 +8491,23 @@ notes: string[]; calls: number; errors: number; seconds: number | null }
  * Where a step of the task list is.
  */
 export type TaskStatus = "pending" | "inProgress" | "done"
+/**
+ * How a project differs from a template (what an update of the template would do).
+ */
+export type TemplateChanges = { 
+/**
+ * The project's files, each compared with the template's file of the same name.
+ */
+files: TemplateFile[]; 
+/**
+ * The permissions differ.
+ */
+permissions: boolean }
+export type TemplateFile = { 
+/**
+ * The project's file.
+ */
+id: string; change: KnowledgeChange }
 /**
  * Connection test request. Uses `api_key` if given, otherwise the key stored for
  * `provider_id`, so the form can be tested before or after saving.

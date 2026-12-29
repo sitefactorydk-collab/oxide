@@ -28,7 +28,8 @@ export interface ContextAdd {
   upload: () => void;
   uploadFolder: () => void;
   writeText: () => void;
-  linkFolder: () => void;
+  /** Missing in a template: a linked folder belongs to one project. */
+  linkFolder?: () => void;
   /** Dropped paths: files are added, a folder is shown first. */
   addPaths: (paths: string[]) => void;
   addFiles: (files: File[]) => void;
@@ -39,7 +40,7 @@ export interface ContextAdd {
 }
 
 /** The ways to add context, shared by the page's row and its window (`stacked`: it's open). */
-export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
+export function useContextAdd(projectId: string, stacked: boolean, canLink = true): ContextAdd {
   const { mutate, isPending } = useAddProjectFiles(projectId);
   const link = useAddProjectFolder(projectId);
   const [writing, setWriting] = useState(false);
@@ -121,7 +122,7 @@ export function useContextAdd(projectId: string, stacked: boolean): ContextAdd {
     upload,
     uploadFolder: () => void uploadFolder(),
     writeText: () => setWriting(true),
-    linkFolder: () => void linkFolder(),
+    linkFolder: canLink ? () => void linkFolder() : undefined,
     adding: isPending,
     parts: (
       <>

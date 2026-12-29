@@ -9,14 +9,19 @@ import {
   type PinRef,
   type Project,
   type ProjectPatch,
+  type ProjectTemplate,
+  type SaveTemplate,
 } from "@/bindings";
 import { errorMessage, unwrap } from "@/lib/api";
 import { chatKeys, replaceConversation } from "@/features/chats/queries";
+import { capabilityKeys } from "@/features/permissions/capabilities";
+import { toolKeys } from "@/features/tools/queries";
 import { workspaceKeys } from "@/features/workspace/queries";
 
 export const projectKeys = {
   all: ["projects"] as const,
   list: () => [...projectKeys.all, "list"] as const,
+  templates: () => [...projectKeys.all, "templates"] as const,
   allKnowledge: () => [...projectKeys.all, "knowledge"] as const,
   knowledge: (id: string) => [...projectKeys.all, "knowledge", id] as const,
   files: () => [...projectKeys.all, "file"] as const,
@@ -25,6 +30,10 @@ export const projectKeys = {
 };
 
 const NO_PROJECTS: Project[] = [];
+const NO_TEMPLATES: ProjectTemplate[] = [];
+
+/** The templates' place on the Projects page. */
+export const TEMPLATES_PATH = "/projects?view=templates";
 
 /** A patch that changes only the given fields. */
 export function patchOf(change: Partial<ProjectPatch>): ProjectPatch {
@@ -47,8 +56,55 @@ export function useProject(id: string | undefined) {
 export function useCreateProject() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (input: NewProject) => unwrap(commands.createProject(input)),
+    mutationFn: ({ templateId, ...input }: NewProject & { templateId?: string }) =>
+      unwrap(
+        templateId ? commands.createProjectFrom(templateId, input) : commands.createProject(input),
+      ),
     onSuccess: () => qc.invalidateQueries({ queryKey: projectKeys.all }),
+  });
+}
+
+/** The project templates. What they hold is edited like a project, so ask again when shown. */
+export function useTemplates() {
+  const q = useQuery({
+    queryKey: projectKeys.templates(),
+    queryFn: () => unwrap(commands.listTemplates()),
+    refetchOnMount: "always",
+  });
+  return { ...q, data: q.data ?? NO_TEMPLATES };
+}
+
+/** How a project differs from a template (asked anew each time). */
+export function useTemplateChanges(projectId: string, templateId: string | null) {
+  return useQuery({
+    queryKey: [...projectKeys.templates(), "changes", projectId, templateId],
+    queryFn: () => unwrap(commands.templateChanges(projectId, templateId ?? "")),
+    enabled: templateId !== null,
+    staleTime: 0,
+    gcTime: 0,
+    refetchOnWindowFocus: false,
+  });
+}
+
+export function useSaveTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (input: SaveTemplate) => unwrap(commands.saveTemplate(input)),
+    onSuccess: (t) => {
+      void qc.invalidateQueries({ queryKey: projectKeys.templates(), exact: true });
+      void qc.invalidateQueries({ queryKey: projectKeys.knowledge(t.id) });
+      // Its permissions may be others now.
+      void qc.invalidateQueries({ queryKey: capabilityKeys.all });
+      void qc.invalidateQueries({ queryKey: toolKeys.levelGrants("project", t.id) });
+    },
+  });
+}
+
+export function useDuplicateTemplate() {
+  const qc = useQueryClient();
+  return useMutation({
+    mutationFn: (id: string) => unwrap(commands.duplicateTemplate(id)),
+    onSuccess: () => qc.invalidateQueries({ queryKey: projectKeys.templates(), exact: true }),
   });
 }
 
@@ -61,6 +117,8 @@ export function useUpdateProject() {
       qc.setQueryData<Project[]>(projectKeys.list(), (old) =>
         old?.map((x) => (x.id === p.id ? p : x)),
       );
+      // It may be a template.
+      void qc.invalidateQueries({ queryKey: projectKeys.templates(), exact: true });
       return qc.invalidateQueries({ queryKey: projectKeys.list() });
     },
   });

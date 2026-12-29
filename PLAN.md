@@ -2007,6 +2007,9 @@ rt.start();
 3. `game_check` on a level with a walled-in item finds it.
 4. While the user plays, the model runs its own test; his game isn't touched.
 
+### Phase 57 — Project templates, and Phase 58 — GitHub for a project
+Planned in `docs/PHASE57-58-PLAN.md` (2026-12-29).
+
 ---
 
 ## 4. Phase hand-off template (append to PROGRESS.md)

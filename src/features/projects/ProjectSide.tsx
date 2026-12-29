@@ -1,16 +1,9 @@
 import { Clock, Files, ScrollText, ShieldCheck } from "lucide-react";
 import { useState } from "react";
 import type { Project } from "@/bindings";
-import {
-  CAPABILITY_LABELS,
-  CAPABILITY_SHORT,
-  LEVEL_LABELS,
-  useCapabilityRows,
-} from "@/features/permissions/capabilities";
 import { useScheduledTasks } from "@/features/scheduled/queries";
 import { describeNext, formatSoon } from "@/features/scheduled/schedule";
 import { TaskDialog } from "@/features/scheduled/TaskDialog";
-import { useLevelGrants } from "@/features/tools/queries";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { ContextAddMenu } from "./ContextAddMenu";
@@ -22,6 +15,7 @@ import { useProjectFolders, useProjectKnowledge } from "./queries";
 import { ScheduledWindow } from "./ScheduledWindow";
 import { RowAction, SideRow } from "./SideRow";
 import { useContextAdd } from "./useContextAdd";
+import { usePermissionNote } from "./usePermissionNote";
 
 /** What a project has besides its chats: four quiet rows, each with a window behind it. */
 export function ProjectSide({ project }: { project: Project }) {
@@ -35,7 +29,18 @@ export function ProjectSide({ project }: { project: Project }) {
   );
 }
 
-function InstructionsRow({ project }: { project: Project }) {
+/** What a template holds, in the same rows. */
+export function TemplateSide({ project }: { project: Project }) {
+  return (
+    <>
+      <InstructionsRow project={project} template />
+      <ContextRow projectId={project.id} template />
+      <PermissionsRow projectId={project.id} template />
+    </>
+  );
+}
+
+function InstructionsRow({ project, template }: { project: Project; template?: boolean }) {
   const [open, setOpen] = useState(false);
   const note = project.instructions.trim().split("\n", 1)[0];
   return (
@@ -54,16 +59,21 @@ function InstructionsRow({ project }: { project: Project }) {
           </RowAction>
         }
       />
-      <InstructionsDialog project={project} open={open} onOpenChange={setOpen} />
+      <InstructionsDialog
+        project={project}
+        template={template}
+        open={open}
+        onOpenChange={setOpen}
+      />
     </>
   );
 }
 
-function ContextRow({ projectId }: { projectId: string }) {
+function ContextRow({ projectId, template }: { projectId: string; template?: boolean }) {
   const knowledge = useProjectKnowledge(projectId);
   const folders = useProjectFolders(projectId);
   const [open, setOpen] = useState(false);
-  const add = useContextAdd(projectId, open);
+  const add = useContextAdd(projectId, open, !template);
   const error = knowledge.error ?? folders.error;
   const loaded = knowledge.data && !folders.isPending;
   return (
@@ -139,34 +149,17 @@ function ScheduledRow({ project }: { project: Project }) {
   );
 }
 
-function PermissionsRow({ projectId }: { projectId: string }) {
-  const rows = useCapabilityRows(undefined, projectId);
-  const grants = useLevelGrants("project", projectId);
+function PermissionsRow({ projectId, template }: { projectId: string; template?: boolean }) {
+  const permissions = usePermissionNote(projectId);
   const [open, setOpen] = useState(false);
-  const error = rows.error ?? grants.error;
-  const set = (rows.data ?? []).filter((r) => r.projectLevel !== null);
-  const say = (names: typeof CAPABILITY_LABELS) =>
-    set.map((r) => `${names[r.capability]}: ${LEVEL_LABELS[r.projectLevel ?? r.level]}`);
-  const allowed = (grants.data ?? []).filter((g) => g.state === "allowed").length;
-  const asks = (grants.data ?? []).length - allowed;
-  const tools = [
-    allowed > 0 && `${count(allowed, "tool")} allowed`,
-    asks > 0 && count(asks, "tool asks", "tools ask"),
-  ].filter(Boolean);
-  // Little fits beside the name: one level by name, and with it only how many tools.
-  const note = [
-    ...(set.length > 1 ? [`${set.length} changed`] : say(CAPABILITY_SHORT)),
-    ...(set.length > 0 && tools.length > 0 ? [count(allowed + asks, "tool")] : tools),
-  ];
-  const known = rows.data && grants.data;
   return (
     <>
       <SideRow
         icon={ShieldCheck}
         name="Permissions"
-        note={known && (note.join(" · ") || "Default")}
-        hint={known && ([...say(CAPABILITY_LABELS), ...tools].join(" · ") || "Default")}
-        error={error && errorMessage(error)}
+        note={permissions.known ? permissions.note : undefined}
+        hint={permissions.known ? permissions.hint : undefined}
+        error={permissions.error && errorMessage(permissions.error)}
         onOpen={() => setOpen(true)}
         action={
           <RowAction label="Edit permissions" onClick={() => setOpen(true)}>
@@ -174,7 +167,12 @@ function PermissionsRow({ projectId }: { projectId: string }) {
           </RowAction>
         }
       />
-      <PermissionsWindow projectId={projectId} open={open} onOpenChange={setOpen} />
+      <PermissionsWindow
+        projectId={projectId}
+        template={template}
+        open={open}
+        onOpenChange={setOpen}
+      />
     </>
   );
 }

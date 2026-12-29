@@ -4,6 +4,7 @@ import type { Project } from "@/bindings";
 import { errorMessage } from "@/lib/api";
 import { toast } from "@/lib/toast";
 import { ConfirmDialog, EditProjectDialog } from "./ProjectDialogs";
+import { SaveTemplateDialog } from "./SaveTemplateDialog";
 import { patchOf, useDeleteProject, useSetProjectPinned, useUpdateProject } from "./queries";
 
 /** Pin, unpin, archive and unarchive a project, with feedback. */
@@ -34,25 +35,29 @@ export function useProjectActions(project: Project) {
 }
 
 /**
- * The Edit details and Delete dialogs of a project. Render `dialogs` once; `edit()` and
- * `remove()` open them. Deleting the project whose page is open goes back to Projects.
+ * The Edit details, Save as template and Delete dialogs of a project. Render `dialogs` once;
+ * `edit()`, `saveTemplate()` and `remove()` open them. Deleting the project whose page is open goes back to Projects.
  */
 export function useProjectDialogs(project: Project): {
   edit: () => void;
+  saveTemplate: () => void;
   remove: () => void;
   dialogs: ReactNode;
 } {
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [confirming, setConfirming] = useState(false);
   const del = useDeleteProject();
   const navigate = useNavigate();
   const onPage = useMatch(`/project/${project.id}`) !== null;
   return {
     edit: () => setEditing(true),
+    saveTemplate: () => setSaving(true),
     remove: () => setConfirming(true),
     dialogs: (
       <>
         <EditProjectDialog project={project} open={editing} onOpenChange={setEditing} />
+        <SaveTemplateDialog project={project} open={saving} onOpenChange={setSaving} />
         <ConfirmDialog
           open={confirming}
           onOpenChange={setConfirming}

@@ -172,7 +172,7 @@ pub fn any_word_query(input: &str) -> Option<String> {
 }
 
 /// Checks a new file and gives it its record and its trimmed text.
-fn checked(project_id: &str, file: NewKnowledgeFile) -> Result<(KnowledgeFile, String)> {
+pub(crate) fn checked(project_id: &str, file: NewKnowledgeFile) -> Result<(KnowledgeFile, String)> {
     let text = file.text.trim();
     if text.is_empty() {
         return Err(StoreError::Invalid(format!(
@@ -213,7 +213,11 @@ fn checked(project_id: &str, file: NewKnowledgeFile) -> Result<(KnowledgeFile, S
 }
 
 /// Writes a file and its passages.
-async fn insert(tx: &mut SqliteConnection, record: &KnowledgeFile, text: &str) -> Result<()> {
+pub(crate) async fn insert(
+    tx: &mut SqliteConnection,
+    record: &KnowledgeFile,
+    text: &str,
+) -> Result<()> {
     let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM project_files WHERE project_id = ?")
         .bind(&record.project_id)
         .fetch_one(&mut *tx)
@@ -383,18 +387,18 @@ impl Store {
             .bind(id)
             .execute(&self.pool)
             .await?;
-        Ok(self.knowledge_file(id).await?.file)
+        let file = self.knowledge_file(id).await?.file;
+        self.touch_template(&file.project_id).await?;
+        Ok(file)
     }
 
     pub async fn delete_knowledge_file(&self, id: &str) -> Result<()> {
-        let done = sqlx::query("DELETE FROM project_files WHERE id = ?")
-            .bind(id)
-            .execute(&self.pool)
-            .await?;
-        if done.rows_affected() == 0 {
-            return Err(NOT_FOUND);
-        }
-        Ok(())
+        let project: Option<String> =
+            sqlx::query_scalar("DELETE FROM project_files WHERE id = ? RETURNING project_id")
+                .bind(id)
+                .fetch_optional(&self.pool)
+                .await?;
+        self.touch_template(&project.ok_or(NOT_FOUND)?).await
     }
 
     /// The best passages of a project's knowledge for `query` (BM25), best first.

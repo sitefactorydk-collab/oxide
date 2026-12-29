@@ -7,15 +7,15 @@ use oxide_core::{NewProject, Project, ProjectPatch};
 use crate::{Result, Store, StoreError, new_id, now_ms};
 
 #[derive(sqlx::FromRow)]
-struct ProjectRow {
-    id: String,
-    name: String,
-    description: String,
-    instructions: String,
-    archived: bool,
-    pin_order: Option<i64>,
-    created_at: i64,
-    updated_at: i64,
+pub(crate) struct ProjectRow {
+    pub(crate) id: String,
+    pub(crate) name: String,
+    pub(crate) description: String,
+    pub(crate) instructions: String,
+    pub(crate) archived: bool,
+    pub(crate) pin_order: Option<i64>,
+    pub(crate) created_at: i64,
+    pub(crate) updated_at: i64,
 }
 
 impl From<ProjectRow> for Project {
@@ -33,10 +33,10 @@ impl From<ProjectRow> for Project {
     }
 }
 
-const COLUMNS: &str =
+pub(crate) const COLUMNS: &str =
     "id, name, description, instructions, archived, pin_order, created_at, updated_at";
 
-fn clean_name(name: &str) -> Result<String> {
+pub(crate) fn clean_name(name: &str) -> Result<String> {
     let n = name.trim();
     if n.is_empty() {
         return Err(StoreError::Invalid("project name is empty".into()));

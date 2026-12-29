@@ -220,10 +220,12 @@ function EditProjectForm({ project, onDone }: { project: Project; onDone: () => 
 /** The project's instructions: what every chat in it should follow. */
 export function InstructionsDialog({
   project,
+  template,
   open,
   onOpenChange,
 }: {
   project: Project;
+  template?: boolean;
   open: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -232,8 +234,8 @@ export function InstructionsDialog({
       open={open}
       onOpenChange={onOpenChange}
       wide
-      title="Set project instructions"
-      description="Every chat in this project follows these, for example a role, a tone, or what to focus on."
+      title={template ? "Set instructions" : "Set project instructions"}
+      description={`Every chat in ${template ? "a project made from this template" : "this project"} follows these, for example a role, a tone, or what to focus on.`}
     >
       <InstructionsForm project={project} onDone={() => onOpenChange(false)} />
     </Modal>

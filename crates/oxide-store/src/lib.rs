@@ -28,6 +28,7 @@ mod schedule;
 mod search;
 pub mod secrets;
 mod settings;
+mod templates;
 mod tool_log;
 mod workspace;
 

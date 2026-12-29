@@ -126,6 +126,8 @@ export interface FakeState {
   conversations: Conversation[];
   messages: Message[];
   projects: Project[];
+  /** What new projects can start from (Phase 57). */
+  templates: Project[];
   /** Knowledge files with their text. */
   knowledge: KnowledgeText[];
   /** Folders on the disk that can be uploaded, by path. */
@@ -249,6 +251,7 @@ export function resetFakeBackend(seed: FakeSeed = {}, now = Date.now()): void {
     conversations: seed.empty ? [] : seedConversations(now),
     messages: seed.empty ? [] : seedMessages(now),
     projects: seed.empty ? [] : seedProjects(now),
+    templates: [],
     knowledge: [],
     folderScans: new Map(),
     brokenFolderFiles: new Set(),
@@ -894,13 +897,66 @@ export function learnMemory(items: Array<{ text: string; projectId?: string | nu
   void memoryChanged.emit({ added: items.length });
 }
 
+/** Templates are edited with the commands for projects. */
+function projectOrTemplate(id: string): Project | undefined {
+  return [...state.projects, ...state.templates].find((p) => p.id === id);
+}
+
+function newProject(name: string, description: string, instructions = ""): Project {
+  const now = Date.now();
+  return {
+    id: nextId("p"),
+    name: name.trim(),
+    description: description.trim(),
+    instructions,
+    archived: false,
+    pinOrder: null,
+    createdAt: now,
+    updatedAt: now,
+  };
+}
+
+const knowledgeOf = (projectId: string) =>
+  state.knowledge.filter((k) => k.file.projectId === projectId);
+
+/** The template's file that a project's file stands for. */
+const sameFile = (templateId: string, f: KnowledgeFile) =>
+  knowledgeOf(templateId).find(
+    (k) => k.file.name === f.name && (k.file.kind === "note") === (f.kind === "note"),
+  );
+
+function copyFiles(files: KnowledgeText[], to: string): void {
+  for (const k of files) {
+    const old = sameFile(to, k.file);
+    state.knowledge = state.knowledge.filter((x) => x !== old);
+    state.knowledge.push({ ...k, file: { ...k.file, id: nextId("kf"), projectId: to } });
+  }
+}
+
+function copyPermissions(from: string, to: string): void {
+  state.projectCapabilities.set(to, new Map(state.projectCapabilities.get(from)));
+  state.projectGrants.set(to, new Map(state.projectGrants.get(from)));
+}
+
+const permissionsText = (id: string) =>
+  JSON.stringify([
+    [...(state.projectCapabilities.get(id) ?? [])].sort(),
+    [...(state.projectGrants.get(id) ?? [])].sort(),
+  ]);
+
+function copyTemplate(id: string, made: Project): Project {
+  copyFiles(knowledgeOf(id), made.id);
+  copyPermissions(id, made.id);
+  return made;
+}
+
 function addKnowledge(
   projectId: string,
   name: string,
   kind: KnowledgeFile["kind"],
   text: string,
 ): Promise<Result<KnowledgeFile, CommandError>> {
-  if (!state.projects.some((p) => p.id === projectId)) return fail("notFound", "project not found");
+  if (!projectOrTemplate(projectId)) return fail("notFound", "project not found");
   if (!text.trim()) return fail("invalid", `“${name}” has no text to add`);
   const file: KnowledgeFile = {
     id: nextId("kf"),
@@ -1677,22 +1733,68 @@ export const fakeCommands: typeof RealCommands = {
   },
   createProject: (input) => {
     if (!input.name.trim()) return fail("invalid", "project name is empty");
-    const now = Date.now();
-    const p: Project = {
-      id: nextId("p"),
-      name: input.name.trim(),
-      description: input.description.trim(),
-      instructions: "",
-      archived: false,
-      pinOrder: null,
-      createdAt: now,
-      updatedAt: now,
-    };
+    const p = newProject(input.name, input.description);
     state.projects.push(p);
     return ok(p);
   },
+  listTemplates: () =>
+    ok(
+      [...state.templates]
+        .sort((a, b) => a.name.localeCompare(b.name))
+        .map((project) => ({
+          project: { ...project },
+          files: knowledgeOf(project.id).length,
+          permissions:
+            (state.projectCapabilities.get(project.id)?.size ?? 0) +
+            (state.projectGrants.get(project.id)?.size ?? 0),
+        })),
+    ),
+  saveTemplate: (input) => {
+    const from = state.projects.find((p) => p.id === input.projectId);
+    if (!from) return fail("notFound", "project not found");
+    let t = state.templates.find((x) => x.id === input.templateId);
+    if (input.templateId && !t) return fail("notFound", "template not found");
+    if (!t) {
+      if (!input.name.trim()) return fail("invalid", "project name is empty");
+      t = newProject(input.name, input.description);
+      state.templates.push(t);
+    }
+    if (input.instructions) t.instructions = from.instructions;
+    copyFiles(
+      knowledgeOf(from.id).filter((k) => input.files.includes(k.file.id)),
+      t.id,
+    );
+    if (input.permissions) copyPermissions(from.id, t.id);
+    t.updatedAt = Date.now();
+    return ok({ ...t });
+  },
+  templateChanges: (projectId, templateId) =>
+    ok({
+      files: knowledgeOf(projectId).map((k) => {
+        const old = sameFile(templateId, k.file);
+        return {
+          id: k.file.id,
+          change: !old ? "added" : old.text === k.text ? "unchanged" : "updated",
+        };
+      }),
+      permissions: permissionsText(projectId) !== permissionsText(templateId),
+    }),
+  createProjectFrom: (templateId, input) => {
+    const t = state.templates.find((x) => x.id === templateId);
+    if (!t) return fail("notFound", "template not found");
+    const made = newProject(input.name, input.description, t.instructions);
+    state.projects.push(made);
+    return ok(copyTemplate(t.id, made));
+  },
+  duplicateTemplate: (id) => {
+    const t = state.templates.find((x) => x.id === id);
+    if (!t) return fail("notFound", "template not found");
+    const made = newProject(`${t.name} (copy)`, t.description, t.instructions);
+    state.templates.push(made);
+    return ok(copyTemplate(t.id, made));
+  },
   updateProject: (id, patch) => {
-    const p = state.projects.find((x) => x.id === id);
+    const p = projectOrTemplate(id);
     if (!p) return fail("notFound", "project not found");
     if (patch.name !== null) p.name = patch.name;
     if (patch.description !== null) p.description = patch.description;
@@ -1734,6 +1836,7 @@ export const fakeCommands: typeof RealCommands = {
   },
   deleteProject: (id) => {
     state.projects = state.projects.filter((p) => p.id !== id);
+    state.templates = state.templates.filter((p) => p.id !== id);
     state.knowledge = state.knowledge.filter((k) => k.file.projectId !== id);
     state.memory = state.memory.filter((m) => m.projectId !== id);
     state.projectFolders.delete(id);
