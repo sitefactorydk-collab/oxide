@@ -226,6 +226,8 @@ class BrowserHost:
             "--no-first-run",
             "--no-default-browser-check",
             "--disable-features=Translate",
+            # A video on a page plays silently, also when the window is shown.
+            "--mute-audio",
         ]
         kwargs: dict[str, Any] = {
             "headless": self.cfg.headless,

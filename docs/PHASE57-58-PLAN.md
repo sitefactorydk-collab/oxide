@@ -1,6 +1,6 @@
 # Phases 57 and 58: project templates, and GitHub for a project
 
-**Status (2026-12-29):** Phase 57 is built and waits for the checks on Windows. Phase 58 is planned; section 3.6 has three questions for the user before it starts.
+**Status (2026-12-29):** Phase 57 is committed (`5bf0086`, every check green on Windows); the manual checks in 2.3 are open. Phase 58 is planned; section 3.6 has three questions for the user before it starts.
 
 The user, Mikkel, asked for both on 2026-12-29: a **Save as project template** button, because the instructions of one project can often be used again (PDF to Joomla with SP Page Builder), and a **GitHub** row on the project's page under Context. He said yes to a Templates view on the Projects page and to this order.
 

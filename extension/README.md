@@ -68,6 +68,12 @@ Tabs Oxide opens go into an orange **Oxide** tab group.
 - The prompt and the banner live in closed shadow roots and only react to real clicks, so a page
   can't press them for you.
 
+## Sound
+
+Tabs Oxide opens on websites are muted from the start (from 0.1.18), so a video that plays while
+a model reads its page doesn't disturb. Only the tab is muted: the site's own volume stays as it
+is. Local pages keep their sound, your own tabs are left alone, and a tab you unmute stays so.
+
 ## Overlays
 
 Before each step Oxide puts the rules in `static/overlays.css` (cookie and consent banners from

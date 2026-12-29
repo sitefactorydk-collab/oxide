@@ -351,6 +351,27 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
     let r = call(&bridge, s, "tabs_close", json!({})).await;
     assert!(!r.is_error && text(&r).contains("Closed tab"));
 
+    // Tabs Oxide opens on websites are silent; a local page keeps its sound.
+    let web = format!("http://bakery.test:{site}/");
+    let r = call(&bridge, s, "tabs_create", json!({"url": web})).await;
+    assert!(
+        !r.is_error && text(&r).contains("# Test bakery"),
+        "{}",
+        text(&r)
+    );
+    assert_eq!(d.ask("muted").await, web);
+    // Also one that a link opens.
+    let r = call(&bridge, s, "click", json!({"text": "Hours in a new tab"})).await;
+    assert!(!r.is_error, "{}", text(&r));
+    assert_eq!(d.ask("muted").await, format!("{web} {web}hours"));
+    let r = call(&bridge, s, "navigate", json!({"url": format!("{origin}/")})).await;
+    assert!(!r.is_error, "{}", text(&r));
+    assert_eq!(d.ask("muted").await, web);
+    for _ in 0..2 {
+        let r = call(&bridge, s, "tabs_close", json!({})).await;
+        assert!(!r.is_error, "{}", text(&r));
+    }
+
     // A blocked site is refused before it opens.
     assert_eq!(d.ask(&format!("block localhost:{site}")).await, "BLOCKED");
     let r = call(

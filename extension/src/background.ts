@@ -486,6 +486,7 @@ chrome.tabs.onCreated.addListener((tab) => {
         s.tabs.push(tab.id);
         s.tabId = tab.id;
         followed.set(tab.openerTabId, tab.id);
+        void quiet(s, tab.id, tab.pendingUrl || tab.url);
         void addToGroup(tab.id);
         void saveSessions();
       }
@@ -515,11 +516,38 @@ async function currentTab(s: Session): Promise<chrome.tabs.Tab> {
   );
 }
 
+/**
+ * Tabs Oxide opened are silent: a video that starts while a model reads the page would only
+ * disturb. Local pages (the user's previews and games) keep their sound, the user's own tabs
+ * are left alone, and so is a tab whose sound the user switched on or off.
+ */
+async function quiet(s: Session, tabId: number, url?: string) {
+  if (!s.tabs.includes(tabId)) return;
+  try {
+    const { mutedInfo } = await chrome.tabs.get(tabId);
+    const muted = !(url && isLocalPage(url));
+    if (mutedInfo?.reason === "user" || (mutedInfo?.muted ?? false) === muted) return;
+    await chrome.tabs.update(tabId, { muted });
+  } catch {
+    // The tab is gone.
+  }
+}
+
+// Every way to another page: an address, a link, a redirect.
+chrome.tabs.onUpdated.addListener((tabId, change) => {
+  if (!change.url) return;
+  const url = change.url;
+  void ready.then(async () => {
+    for (const s of Object.values(sessions)) await quiet(s, tabId, url);
+  });
+});
+
 async function newTab(s: Session, url?: string): Promise<chrome.tabs.Tab> {
   const tab = await chrome.tabs.create({ url: url ?? "about:blank", active: true });
   if (tab.id === undefined) throw new ToolError("Chrome didn't open a tab.");
   s.tabs.push(tab.id);
   s.tabId = tab.id;
+  await quiet(s, tab.id, url);
   await addToGroup(tab.id);
   await saveSessions();
   return tab;

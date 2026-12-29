@@ -6,6 +6,7 @@ Pairs through the extension's own popup (typing the code like a user), checks th
 per site is off, prints READY, then answers commands on stdin, one per line:
   state            the popup's link state (connected, offline, unpaired, …)
   banner           how many open pages show Oxide's banner
+  muted            the addresses of the muted tabs
   stop             presses "Stop Oxide" in the popup
   block <origin>   blocks a site in the popup
   quit
@@ -36,6 +37,9 @@ async def main() -> None:
                 "--disable-features=DisableLoadExtensionCommandLineSwitch",
                 "--no-first-run",
                 "--no-sandbox",
+                # A site that isn't local, served by the test itself.
+                "--host-resolver-rules=MAP bakery.test 127.0.0.1",
+                "--proxy-bypass-list=bakery.test",
             ],
         )
         for _ in range(100):
@@ -73,6 +77,11 @@ async def main() -> None:
                         except Exception:
                             pass
                 print(n, flush=True)
+            elif cmd == "muted":
+                urls = await popup.evaluate(
+                    "chrome.tabs.query({muted: true}).then((l) => l.map((t) => t.url).join(' '))"
+                )
+                print(urls or "none", flush=True)
             elif cmd == "stop":
                 await popup.wait_for_selector("#stop-all", state="visible", timeout=5_000)
                 await popup.click("#stop-all")

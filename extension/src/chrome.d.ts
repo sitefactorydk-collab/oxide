@@ -54,6 +54,7 @@ declare namespace chrome {
       status?: "loading" | "complete" | "unloaded";
       groupId: number;
       openerTabId?: number;
+      mutedInfo?: { muted: boolean; reason?: "user" | "capture" | "extension" };
     }
     interface ChangeInfo {
       status?: string;
@@ -67,7 +68,10 @@ declare namespace chrome {
       windowId?: number;
     }): Promise<Tab[]>;
     function create(p: { url?: string; active?: boolean; windowId?: number }): Promise<Tab>;
-    function update(tabId: number, p: { url?: string; active?: boolean }): Promise<Tab>;
+    function update(
+      tabId: number,
+      p: { url?: string; active?: boolean; muted?: boolean },
+    ): Promise<Tab>;
     function remove(tabId: number | number[]): Promise<void>;
     function goBack(tabId: number): Promise<void>;
     function goForward(tabId: number): Promise<void>;

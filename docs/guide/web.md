@@ -32,6 +32,7 @@ Then turn on **Chrome** in the menu beside the model, for the chats that need it
 - It never types into password or payment fields. You do that yourself.
 - In the extension's popup you can block sites Oxide must stay away from.
 - Tabs Oxide opened close when its reply ends. Your own stay open.
+- Websites Oxide opens are silent, so a video doesn't disturb you. To hear one, right-click its tab in Chrome and choose **Unmute site**. Your own tabs keep their sound.
 
 ## Use Oxide's own browser
 
