@@ -47,6 +47,9 @@ PAGES = {
 <form action="/search"><label for="q">Search</label><input id="q" name="q" placeholder="Find bread">
 <button type="submit">Go</button></form>
 <input type="checkbox" id="c" checked aria-label="Newsletter">
+<div role="button">0:07 I did a video not too long ago that went over an overview to give you an idea of what
+it is like and how to use it, up to the last word.</div>
+<a href="/about">A very long link A very long link A very long link A very long link A very long link A very long link A very long link A very long link A very long link A very long link </a>
 <script>document.write('')</script>""",
     "/tricky": """<!doctype html><title>Tricky</title>
 <style>@keyframes wiggle { from { transform: translateX(0) } to { transform: translateX(40px) } }
@@ -290,6 +293,10 @@ class BrowserTests(unittest.IsolatedAsyncioTestCase):
                 self.assertIn('textbox "Search"', text)
                 self.assertIn('checkbox "Newsletter" (checked)', text)
                 self.assertIn('button "Go"', text)
+                # A button's own text comes whole (each line of YouTube's transcript is a
+                # button); a link's is cut.
+                self.assertIn('how to use it, up to the last word."', text)
+                self.assertIn('A very long li…"', text)
 
                 info = await host.click(1, None)
                 self.assertTrue(info["url"].endswith("/hours"), info["url"])

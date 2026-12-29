@@ -69,14 +69,17 @@ PAGE_TEXT_JS = r"""
       el.getAttribute("title"),
       el.getAttribute("placeholder"),
     ];
-    if (!["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) parts.push(el.innerText);
+    const text = ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName) ? "" : el.innerText;
+    parts.push(text);
     if (el.tagName === "INPUT" && ["button", "submit", "reset"].includes((el.type || "").toLowerCase())) {
       parts.push(el.value);
     }
     parts.push(el.getAttribute("name"));
     for (const p of parts) {
       const c = clean(p);
-      if (c) return cut(c, 100);
+      // The own text of a button (or anything else that isn't a link) nearly whole: on some
+      // pages it is what there is to read, such as YouTube's transcript (a button per line).
+      if (c) return cut(c, p === text && !el.matches("a") ? 600 : 100);
     }
     const img = el.querySelector && el.querySelector("img[alt]");
     return img ? cut(clean(img.getAttribute("alt")), 100) : "";

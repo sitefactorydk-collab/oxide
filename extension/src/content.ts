@@ -72,6 +72,9 @@
   let labels = new Map<number, string>();
 
   const clean = (s: string | null | undefined) => (s || "").replace(/\s+/g, " ").trim();
+  /** Longest label of an element, and of one whose own text says it. */
+  const LABEL_MAX = 100;
+  const OWN_TEXT_MAX = 600;
   const cut = (s: string, n: number) => (s.length > n ? s.slice(0, n - 1) + "…" : s);
 
   const visible = (el: Element): boolean => {
@@ -117,7 +120,12 @@
     return clean(copy.textContent);
   };
 
-  const labelOf = (el: Element): string => {
+  /**
+   * What an element is called. `full` gives the own text of a button (or anything else that
+   * isn't a link) nearly whole: on some pages it is what there is to read, such as YouTube's
+   * transcript, where each line is a button.
+   */
+  const labelOf = (el: Element, full = false): string => {
     const labelled = (el.getAttribute("aria-labelledby") || "")
       .split(/\s+/)
       .map((id) => (id ? document.getElementById(id) : null))
@@ -134,19 +142,20 @@
       el.getAttribute("title"),
       el.getAttribute("placeholder"),
     ];
-    if (!["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)) {
-      parts.push((el as HTMLElement).innerText);
-    }
+    const text = ["INPUT", "SELECT", "TEXTAREA"].includes(el.tagName)
+      ? ""
+      : (el as HTMLElement).innerText;
+    parts.push(text);
     if (el instanceof HTMLInputElement && ["button", "submit", "reset"].includes(inputType(el))) {
       parts.push(el.value);
     }
     parts.push(el.getAttribute("name"));
     for (const p of parts) {
       const c = clean(p);
-      if (c) return cut(c, 100);
+      if (c) return cut(c, full && p === text && !el.matches("a") ? OWN_TEXT_MAX : LABEL_MAX);
     }
     const img = el.querySelector("img[alt]");
-    return img ? cut(clean(img.getAttribute("alt")), 100) : "";
+    return img ? cut(clean(img.getAttribute("alt")), LABEL_MAX) : "";
   };
 
   const stateOf = (el: Element): string => {
@@ -198,7 +207,7 @@
         const n = next++;
         el.setAttribute(ATTR, String(n));
         refs.set(n, new WeakRef(el));
-        const desc = `${roleOf(el)} "${labelOf(el)}"${stateOf(el)}`;
+        const desc = `${roleOf(el)} "${labelOf(el, true)}"${stateOf(el)}`;
         labels.set(n, desc);
         out.push(` [${n}] ${desc} `);
         return;
@@ -689,7 +698,7 @@
       .map((l) => cut(l, 200));
     return {
       ok: true,
-      matches: scored.slice(0, limit).map(([, n, desc]) => `[${n}] ${desc}`),
+      matches: scored.slice(0, limit).map(([, n, desc]) => `[${n}] ${cut(desc, 300)}`),
       text: lines,
       title: page.title,
       url: page.url,

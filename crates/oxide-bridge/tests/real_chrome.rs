@@ -40,6 +40,7 @@ const HOME: &str = r#"<!doctype html><html><head><title>Test bakery</title></hea
 <label>Size <select id="size"><option>Small</option><option>Large</option></select></label>
 <label><input type="checkbox" id="gift"> Gift wrap</label>
 <label>Password <input type="password" id="pw"></label>
+<div role="button">0:07 I did a video not too long ago that went over an overview to give you an idea of what it is like and how to use it, up to the last word.</div>
 <div style="height:3000px">Tall section</div><p id="end">The end of the page.</p>
 <script>console.log("bakery loaded"); console.error("oops 42");</script>
 </body></html>"#;
@@ -240,6 +241,11 @@ async fn the_extension_pairs_reads_clicks_types_and_screenshots() {
     let page = text(&r);
     assert!(!r.is_error, "{page}");
     assert!(page.contains("# Test bakery") && page.contains("link \"Opening hours\""));
+    // A button's own text comes whole (each line of YouTube's transcript is a button).
+    assert!(
+        page.contains("how to use it, up to the last word.\""),
+        "{page}"
+    );
     assert_eq!(
         d.ask("banner").await,
         "1",

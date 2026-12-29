@@ -35,7 +35,7 @@ Oxide's models get these tools (as `chrome__<tool>`) while a paired Chrome is co
 | `tabs_select` | Makes one of your tabs the one the chat works in. |
 | `tabs_close` | Closes a tab Oxide opened for this chat (never yours). |
 | `navigate` | Opens an address (or searches Google for words), or goes `back` / `forward` / `reload`. |
-| `read_page` | The page as text, with links, buttons and fields numbered `[3] button "Search"`. |
+| `read_page` | The page as text, with links, buttons and fields numbered `[3] button "Search"`. A button's own text comes up to 600 characters (from 0.1.17), a link's up to 100. |
 | `find` | Finds numbered elements matching words. |
 | `click` | Clicks an element by number, by its text, or at a spot of a screenshot. A real link (`<a href>`) that can't be clicked (covered, or the page didn't go anywhere) is opened by its address instead. |
 | `type` | Types into a field (optionally pressing Enter). |
