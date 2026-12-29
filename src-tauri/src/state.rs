@@ -181,7 +181,7 @@ impl AppState {
             },
         );
         let extensions = Extensions::new(data_dir.join("extensions"), mcp.clone(), parts.tokens);
-        let skills = Skills::new(data_dir.join("skills"));
+        let skills = Skills::new(data_dir.join("skills")).with_built_in();
         let mut python_config = PythonConfig::new(data_dir.join("python"));
         python_config.uv_dirs = uv_dirs();
         let python = PythonEnv::new(python_config, python_sink);

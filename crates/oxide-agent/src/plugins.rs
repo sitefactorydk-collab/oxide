@@ -412,12 +412,25 @@ fn skill(s: &Skill) -> PluginEntry {
     PluginEntry {
         id: PluginTarget::Skill(s.folder.clone()).id(),
         kind: PluginKind::Skill,
-        source: PluginSource::Skill,
+        source: if s.built_in {
+            PluginSource::Included
+        } else {
+            PluginSource::Skill
+        },
         name: s.name.clone(),
         description: s.description.clone(),
         enabled: s.enabled,
         status,
-        note: (s.enabled && s.always).then(|| "Always included".to_owned()),
+        note: {
+            let notes: Vec<&str> = [
+                (s.replaces_built_in, "Your version"),
+                (s.enabled && s.always, "Always included"),
+            ]
+            .into_iter()
+            .filter_map(|(on, note)| on.then_some(note))
+            .collect();
+            (!notes.is_empty()).then(|| notes.join(" · "))
+        },
         problem,
         tools: 0,
         tool_names: Vec::new(),
@@ -426,7 +439,7 @@ fn skill(s: &Skill) -> PluginEntry {
         server: None,
         folder: Some(s.folder.clone()),
         can_toggle: true,
-        removable: true,
+        removable: !s.built_in,
         registry: None,
         bundle: None,
     }

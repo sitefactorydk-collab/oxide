@@ -1,4 +1,4 @@
-import { FolderOpen, Pencil, Sparkles, Trash2 } from "lucide-react";
+import { FolderOpen, Pencil, Sparkles, Trash2, Undo2 } from "lucide-react";
 import { useId, useState } from "react";
 import { commands, type Skill, type SkillInput } from "@/bindings";
 import { ConfirmDialog, Modal } from "@/features/projects/ProjectDialogs";
@@ -30,6 +30,13 @@ export function SkillRow({ skill }: { skill: Skill }) {
         <div className="min-w-0 flex-1">
           <div className="flex flex-wrap items-baseline gap-x-2">
             <span className="font-mono text-md text-fg">{skill.name}</span>
+            {(skill.builtIn || skill.replacesBuiltIn) && (
+              <span className="text-sm text-fg-subtle">
+                {skill.builtIn
+                  ? "Comes with Oxide"
+                  : "Your version of a skill that comes with Oxide"}
+              </span>
+            )}
             {skill.files > 0 && (
               <span className="text-sm text-fg-subtle">
                 + {skill.files} file{skill.files === 1 ? "" : "s"}
@@ -59,16 +66,18 @@ export function SkillRow({ skill }: { skill: Skill }) {
           className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-fg-muted hover:bg-hover hover:text-fg"
         >
           <Pencil className="size-4" />
-          View and edit
+          {skill.builtIn ? "View and customize" : "View and edit"}
         </button>
-        <button
-          type="button"
-          onClick={() => void commands.openSkillsFolder(skill.folder)}
-          className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-fg-muted hover:bg-hover hover:text-fg"
-        >
-          <FolderOpen className="size-4" />
-          Folder
-        </button>
+        {!skill.builtIn && (
+          <button
+            type="button"
+            onClick={() => void commands.openSkillsFolder(skill.folder)}
+            className="inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-fg-muted hover:bg-hover hover:text-fg"
+          >
+            <FolderOpen className="size-4" />
+            Folder
+          </button>
+        )}
         <div
           className="ml-2 inline-flex h-8 items-center gap-2 text-sm text-fg-muted"
           title="Puts this skill's instructions into every chat, so models follow them without loading the skill first. Helps small local models; uses more of the context."
@@ -86,26 +95,40 @@ export function SkillRow({ skill }: { skill: Skill }) {
           />
           <span aria-hidden>Always include</span>
         </div>
-        <button
-          type="button"
-          onClick={() => setConfirm(true)}
-          className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-danger hover:bg-danger-soft"
-        >
-          <Trash2 className="size-4" />
-          Remove
-        </button>
+        {!skill.builtIn && (
+          <button
+            type="button"
+            onClick={() => setConfirm(true)}
+            className="ml-auto inline-flex h-8 items-center gap-1.5 rounded-lg px-2 text-sm text-danger hover:bg-danger-soft"
+          >
+            {skill.replacesBuiltIn ? <Undo2 className="size-4" /> : <Trash2 className="size-4" />}
+            {skill.replacesBuiltIn ? "Use Oxide’s version" : "Remove"}
+          </button>
+        )}
       </div>
       {editing && <SkillDialog folder={skill.folder} onClose={() => setEditing(false)} />}
       <ConfirmDialog
         open={confirm}
         onOpenChange={setConfirm}
-        title={`Remove ${skill.name}?`}
-        body="Its folder and every file in it are deleted."
-        confirmLabel="Remove"
+        title={
+          skill.replacesBuiltIn ? `Use Oxide’s version of ${skill.name}?` : `Remove ${skill.name}?`
+        }
+        body={
+          skill.replacesBuiltIn
+            ? "Your version, with its folder and every file in it, is deleted."
+            : "Its folder and every file in it are deleted."
+        }
+        confirmLabel={skill.replacesBuiltIn ? "Use Oxide’s version" : "Remove"}
         onConfirm={() =>
           remove
             .mutateAsync(skill.folder)
-            .then(() => toast(`Removed the skill “${skill.name}”.`))
+            .then(() =>
+              toast(
+                skill.replacesBuiltIn
+                  ? `Oxide’s version of “${skill.name}” is back.`
+                  : `Removed the skill “${skill.name}”.`,
+              ),
+            )
             .catch((e: unknown) => toast(errorMessage(e), "error"))
         }
       />
@@ -138,6 +161,7 @@ export function SkillDialog({ folder, onClose }: { folder: string | null; onClos
               : { name: "", description: "", body: "" }
           }
           files={detail.data?.fileList ?? []}
+          builtIn={detail.data?.skill.builtIn ?? false}
           onClose={onClose}
         />
       )}
@@ -149,11 +173,13 @@ function SkillForm({
   folder,
   initial,
   files,
+  builtIn,
   onClose,
 }: {
   folder: string | null;
   initial: SkillInput;
   files: string[];
+  builtIn: boolean;
   onClose: () => void;
 }) {
   const [input, setInput] = useState<SkillInput>(initial);
@@ -172,12 +198,24 @@ function SkillForm({
           folder === null ? create.mutateAsync(input) : update.mutateAsync({ folder, input });
         run
           .then((s) => {
-            toast(folder === null ? `Created the skill “${s.name}”.` : "Skill saved.");
+            toast(
+              folder === null
+                ? `Created the skill “${s.name}”.`
+                : builtIn
+                  ? "Saved as your version."
+                  : "Skill saved.",
+            );
             onClose();
           })
           .catch(() => {});
       }}
     >
+      {builtIn && (
+        <p className="text-base text-fg-muted">
+          This skill comes with Oxide and is updated with it. If you change it, Oxide keeps your
+          version and uses that instead. You can go back at any time.
+        </p>
+      )}
       <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
         <div>
           <label htmlFor={ids.name} className="mb-1.5 block text-sm font-medium text-fg-muted">
@@ -187,6 +225,7 @@ function SkillForm({
             id={ids.name}
             data-autofocus={folder === null ? "" : undefined}
             value={input.name}
+            readOnly={builtIn}
             onChange={(e) => setInput({ ...input, name: e.target.value })}
             placeholder="e.g. meeting-notes"
             className={`${inputClass} font-mono`}
@@ -249,7 +288,13 @@ function SkillForm({
           disabled={!ready || save.isPending}
           className="h-9 rounded-lg bg-fg px-3.5 text-base font-medium text-app transition-opacity hover:opacity-90 disabled:opacity-40"
         >
-          {save.isPending ? "Saving…" : folder === null ? "Create skill" : "Save"}
+          {save.isPending
+            ? "Saving…"
+            : folder === null
+              ? "Create skill"
+              : builtIn
+                ? "Save as my version"
+                : "Save"}
         </button>
       </div>
     </form>

@@ -2,7 +2,7 @@ import { act, fireEvent, screen, waitFor, within } from "@testing-library/react"
 import { describe, expect, it } from "vitest";
 import type { PluginEntry } from "@/bindings";
 import { fakeState } from "@/test/fakeBackend";
-import { fakeExtensionsState, fakeSkill } from "@/test/fakeExtensions";
+import { fakeBuiltInSkill, fakeExtensionsState, fakeSkill } from "@/test/fakeExtensions";
 import { fakeMcpFail, fakeMcpState } from "@/test/fakeMcp";
 import { renderApp } from "@/test/renderApp";
 import { applyFilter, droppedKind, readFilter, writeFilter } from "./filter";
@@ -113,6 +113,38 @@ describe("the Plugins page", () => {
     await waitFor(() =>
       expect(screen.queryByRole("complementary", { name: "brand details" })).toBeNull(),
     );
+  });
+
+  it("customizes a skill that comes with Oxide, and goes back to Oxide's", async () => {
+    const { client } = renderApp("/plugins");
+    fakeBuiltInSkill("youtube-transcript", "Reads a video", "Open the transcript.");
+    await act(() => client.invalidateQueries());
+    const r = await row("Your plugins", "youtube-transcript");
+    expect(within(r).getByText("Included")).toBeInTheDocument();
+    fireEvent.click(within(r).getByRole("button", { name: "Show youtube-transcript" }));
+    const panel = within(
+      await screen.findByRole("complementary", { name: "youtube-transcript details" }),
+    );
+    expect(await panel.findByText("Comes with Oxide")).toBeInTheDocument();
+    // It has no folder, and can't be removed.
+    expect(panel.queryByRole("button", { name: "Folder" })).toBeNull();
+    expect(panel.queryByRole("button", { name: "Remove" })).toBeNull();
+
+    fireEvent.click(panel.getByRole("button", { name: "View and customize" }));
+    const dialog = within(await screen.findByRole("dialog", { name: "youtube-transcript" }));
+    fireEvent.change(dialog.getByLabelText("Instructions (Markdown)"), {
+      target: { value: "Only the times." },
+    });
+    fireEvent.click(dialog.getByRole("button", { name: "Save as my version" }));
+    expect(await panel.findByText("Only the times.")).toBeInTheDocument();
+    expect(panel.getByText(/^Your version of a skill/)).toBeInTheDocument();
+
+    fireEvent.click(panel.getByRole("button", { name: "Use Oxide’s version" }));
+    const confirm = within(
+      await screen.findByRole("dialog", { name: "Use Oxide’s version of youtube-transcript?" }),
+    );
+    fireEvent.click(confirm.getByRole("button", { name: "Use Oxide’s version" }));
+    expect(await panel.findByText("Open the transcript.")).toBeInTheDocument();
   });
 
   it("turns Chrome on from its row and asks to pair it", async () => {

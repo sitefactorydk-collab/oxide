@@ -192,13 +192,17 @@ function skill(s: Skill): PluginEntry {
   return {
     ...base(`skill:${s.folder}`),
     kind: "skill",
-    source: "skill",
+    source: s.builtIn ? "included" : "skill",
+    removable: !s.builtIn,
     name: s.name,
     description: s.description,
     enabled: s.enabled,
     status,
     problem: s.enabled ? s.problem : null,
-    note: s.enabled && s.always ? "Always included" : null,
+    note:
+      [s.replacesBuiltIn && "Your version", s.enabled && s.always && "Always included"]
+        .filter(Boolean)
+        .join(" · ") || null,
     folder: s.folder,
   };
 }

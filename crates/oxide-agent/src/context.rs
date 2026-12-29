@@ -628,7 +628,7 @@ pub fn system_prompt(ctx: &PromptContext<'_>) -> String {
     }
     if let Some(list) = ctx.skills.map(str::trim).filter(|l| !l.is_empty()) {
         s.push_str(&format!(
-            "\n\n<skills>\n{list}\n</skills>\nThese are skills the user installed: instructions for \
+            "\n\n<skills>\n{list}\n</skills>\nThese are skills: instructions for \
              particular kinds of tasks. When a request matches a skill's description, call \
              load_skill with its name before you start and follow what it says (it may point \
              to more files to read). Don't load skills that don't apply."

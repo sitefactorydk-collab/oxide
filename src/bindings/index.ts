@@ -8166,7 +8166,15 @@ files: number;
 /**
  * Why it can't be used (no `SKILL.md`, no description, …).
  */
-problem: string | null; updatedAt: number }
+problem: string | null; updatedAt: number; 
+/**
+ * Comes with Oxide, and has no folder of its own.
+ */
+builtIn: boolean; 
+/**
+ * The user's own skill in place of the one with this name that comes with Oxide.
+ */
+replacesBuiltIn: boolean }
 /**
  * A skill with its instructions, for viewing and editing.
  */

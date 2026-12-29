@@ -88,6 +88,8 @@ fn skill(folder: &str, enabled: bool) -> Skill {
         files: 0,
         problem: None,
         updated_at: 0,
+        built_in: false,
+        replaces_built_in: false,
     }
 }
 

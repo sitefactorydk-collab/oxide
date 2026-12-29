@@ -5,6 +5,11 @@
 //! built-in `load_skill` tool to read a skill's instructions (and then its files) when a task
 //! matches. Skills can be written in Settings, copied from a folder or unpacked from a zip
 //! (`.zip` / `.skill`).
+//!
+//! A few come with Oxide ([`BUILT_IN`]): compiled in, so they are updated with it. They are
+//! listed with the user's own and can be switched off, but not removed. A skill of the user's
+//! with the same name takes their place, also when it is switched off; changing a built-in
+//! skill makes such a copy, and removing the copy brings Oxide's back.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,6 +45,18 @@ pub const MAX_SAVE_SKILL_MD: usize = 200_000;
 const MAX_SAVE_LISTED: usize = 100;
 /// Characters of a file's content shown on the approval card.
 const MAX_PREVIEW_CHARS: usize = 20_000;
+
+/// The skills that come with Oxide: folder name and `SKILL.md`.
+const BUILT_IN: [(&str, &str); 2] = [
+    (
+        "web-research",
+        include_str!("../skills/web-research/SKILL.md"),
+    ),
+    (
+        "youtube-transcript",
+        include_str!("../skills/youtube-transcript/SKILL.md"),
+    ),
+];
 
 /// Front matter fields Oxide uses.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -302,15 +319,45 @@ fn walk(dir: &Path) -> Vec<(String, u64)> {
     out
 }
 
+/// Whether a skill of the user's takes the place of the one with this name.
+fn stands_for(skill: &Skill, built_in: &str) -> bool {
+    skill.folder.eq_ignore_ascii_case(built_in) || skill_slug(&skill.name) == built_in
+}
+
 /// The skills folder.
 #[derive(Debug, Clone)]
 pub struct Skills {
     root: PathBuf,
+    /// [`BUILT_IN`], or nothing.
+    built_in: &'static [(&'static str, &'static str)],
 }
 
 impl Skills {
     pub fn new(root: PathBuf) -> Self {
-        Self { root }
+        Self {
+            root,
+            built_in: &[],
+        }
+    }
+
+    /// With the skills that come with Oxide.
+    pub fn with_built_in(mut self) -> Self {
+        self.built_in = &BUILT_IN;
+        self
+    }
+
+    /// The `SKILL.md` of a skill that comes with Oxide, unless the user's own is in its place.
+    fn built_in_text(&self, folder: &str) -> Option<&'static str> {
+        let (_, text) = self.built_in.iter().find(|(name, _)| *name == folder)?;
+        (!self.root.join(folder).exists()).then_some(*text)
+    }
+
+    /// A skill's `SKILL.md`.
+    fn text_of(&self, folder: &str) -> std::io::Result<String> {
+        match self.built_in_text(folder) {
+            Some(text) => Ok(text.to_owned()),
+            None => std::fs::read_to_string(self.root.join(folder).join(SKILL_FILE)),
+        }
     }
 
     pub fn root(&self) -> &Path {
@@ -351,8 +398,13 @@ impl Skills {
             files: u32::try_from(files).unwrap_or(u32::MAX),
             problem: None,
             updated_at: meta.as_ref().map(|m| ms(m.modified())).unwrap_or_default(),
+            built_in: self.built_in_text(folder).is_some(),
+            replaces_built_in: false,
         };
-        let text = match std::fs::read_to_string(&file) {
+        if skill.built_in {
+            skill.path.clear();
+        }
+        let text = match self.text_of(folder) {
             Ok(t) => t,
             Err(_) => {
                 skill.problem = Some(format!("The folder has no {SKILL_FILE}."));
@@ -373,22 +425,28 @@ impl Skills {
                 ));
             }
         }
+        skill.replaces_built_in =
+            !skill.built_in && self.built_in.iter().any(|(b, _)| stands_for(&skill, b));
         skill
     }
 
-    /// Every folder in the skills folder, by name.
+    /// Every folder in the skills folder and the skills that come with Oxide, by name.
     pub fn list(&self) -> Vec<Skill> {
         let state = self.state();
-        let Ok(rd) = std::fs::read_dir(&self.root) else {
-            return Vec::new();
-        };
-        let mut out: Vec<Skill> = rd
+        let mut out: Vec<Skill> = std::fs::read_dir(&self.root)
+            .into_iter()
+            .flatten()
             .flatten()
             .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
             .map(|e| e.file_name().to_string_lossy().into_owned())
             .filter(|n| !n.starts_with('.'))
             .map(|n| self.read_skill(&n, &state))
             .collect();
+        for (folder, _) in self.built_in {
+            if !out.iter().any(|s| stands_for(s, folder)) {
+                out.push(self.read_skill(folder, &state));
+            }
+        }
         out.sort_by_key(|s| s.name.to_lowercase());
         out
     }
@@ -415,10 +473,19 @@ impl Skills {
         }
     }
 
+    /// That there is a skill in this folder, or one that comes with Oxide.
+    fn known(&self, folder: &str) -> SkillResult<()> {
+        if self.built_in_text(folder).is_some() {
+            return Ok(());
+        }
+        self.folder_of(folder).map(|_| ())
+    }
+
     pub fn detail(&self, folder: &str) -> SkillResult<SkillDetail> {
-        let dir = self.folder_of(folder)?;
+        self.known(folder)?;
+        let dir = self.root.join(folder);
         let skill = self.read_skill(folder, &self.state());
-        let text = std::fs::read_to_string(dir.join(SKILL_FILE)).unwrap_or_default();
+        let text = self.text_of(folder).unwrap_or_default();
         let (_, body) = parse_skill_md(&text);
         Ok(SkillDetail {
             skill,
@@ -480,12 +547,15 @@ impl Skills {
         Ok(self.read_skill(&slug, &self.state()))
     }
 
-    /// Rewrites a skill's `SKILL.md` (its other files stay). The folder keeps its name.
+    /// Rewrites a skill's `SKILL.md` (its other files stay). The folder keeps its name. A
+    /// skill that comes with Oxide becomes the user's own copy.
     pub fn update(&self, folder: &str, input: &SkillInput) -> SkillResult<Skill> {
-        let dir = self.folder_of(folder)?;
+        self.known(folder)?;
+        let dir = self.root.join(folder);
         let (slug, description) = Self::check_input(input)?;
-        let old = std::fs::read_to_string(dir.join(SKILL_FILE)).unwrap_or_default();
+        let old = self.text_of(folder).unwrap_or_default();
         let (front, _) = parse_skill_md(&old);
+        std::fs::create_dir_all(&dir).map_err(|e| format!("couldn't create the skill: {e}"))?;
         std::fs::write(
             dir.join(SKILL_FILE),
             skill_md(&slug, &description, front.license.as_deref(), &input.body),
@@ -495,7 +565,7 @@ impl Skills {
     }
 
     pub fn set_enabled(&self, folder: &str, enabled: bool) -> SkillResult<()> {
-        self.folder_of(folder)?;
+        self.known(folder)?;
         let mut state = self.state();
         state.disabled.retain(|d| d != folder);
         if !enabled {
@@ -506,7 +576,7 @@ impl Skills {
 
     /// Sets "Always include": the skill's instructions go into every chat's system prompt.
     pub fn set_always(&self, folder: &str, always: bool) -> SkillResult<()> {
-        self.folder_of(folder)?;
+        self.known(folder)?;
         let mut state = self.state();
         state.always.retain(|d| d != folder);
         if always {
@@ -532,6 +602,11 @@ impl Skills {
     }
 
     pub fn remove(&self, folder: &str) -> SkillResult<()> {
+        if self.built_in_text(folder).is_some() {
+            return Err(format!(
+                "\"{folder}\" comes with Oxide; switch it off instead"
+            ));
+        }
         let dir = self.folder_of(folder)?;
         std::fs::remove_dir_all(&dir).map_err(|e| format!("couldn't remove the skill: {e}"))?;
         let mut state = self.state();
@@ -749,7 +824,8 @@ impl Skills {
             .filter(|p| !p.is_empty() && *p != SKILL_FILE)
         {
             None => {
-                let text = std::fs::read_to_string(dir.join(SKILL_FILE))
+                let text = self
+                    .text_of(&skill.folder)
                     .map_err(|e| format!("couldn't read the skill: {e}"))?;
                 let (_, body) = parse_skill_md(&text);
                 let mut out = format!(
@@ -848,8 +924,7 @@ impl Skills {
         };
         let (old_text, old_front, old_body) = match &existing {
             Some(s) => {
-                let t = std::fs::read_to_string(self.root.join(&s.folder).join(SKILL_FILE))
-                    .unwrap_or_default();
+                let t = self.text_of(&s.folder).unwrap_or_default();
                 let (f, b) = parse_skill_md(&t);
                 (Some(t), f, b)
             }
@@ -953,6 +1028,11 @@ impl Skills {
                         .to_owned(),
                 ),
                 Some(_) => {}
+                None if s.built_in => notes.push(
+                    "This skill comes with Oxide. Saving makes your own copy of it, which is \
+                     used instead; remove the copy to go back to Oxide's."
+                        .to_owned(),
+                ),
                 None if s.license.is_some() || s.files > 0 => notes.push(format!(
                     "This skill may have been added from a folder or zip{}. Saving changes \
                      Oxide's copy in the skills folder.",
@@ -1003,6 +1083,7 @@ impl Skills {
             preview,
             folder,
             is_new: existing.is_none(),
+            new_folder: existing.as_ref().is_none_or(|s| s.built_in),
             skill_md: skill_md_text,
             files: files.into_iter().map(|f| (f.path, f.content)).collect(),
         })
@@ -1102,7 +1183,7 @@ impl Skills {
     /// Writes what [`Skills::plan_save`] worked out (after the user allowed it).
     pub fn apply_save(&self, plan: &SavePlan) -> SkillResult<Skill> {
         let dir = self.root.join(&plan.folder);
-        if plan.is_new {
+        if plan.new_folder {
             if dir.exists() {
                 return Err(format!(
                     "a skill called \"{}\" appeared in the meantime; nothing was saved",
@@ -1140,12 +1221,12 @@ impl Skills {
                 .map_err(|e| format!("couldn't write {SKILL_FILE}: {e}"))
         };
         if let Err(e) = write() {
-            if plan.is_new {
+            if plan.new_folder {
                 let _ = std::fs::remove_dir_all(&dir);
             }
             return Err(e);
         }
-        if plan.is_new {
+        if plan.new_folder {
             self.set_origin(&plan.folder, "chat");
         }
         Ok(self.read_skill(&plan.folder, &self.state()))
@@ -1159,6 +1240,8 @@ pub struct SavePlan {
     pub preview: SkillSavePreview,
     folder: String,
     is_new: bool,
+    /// It has no folder yet: it is new, or comes with Oxide.
+    new_folder: bool,
     skill_md: String,
     /// Extra files: relative path and content.
     files: Vec<(String, String)>,
@@ -1978,5 +2061,116 @@ mod tests {
                 .as_deref(),
             Some("- a: does A\n- b: does B")
         );
+    }
+
+    #[test]
+    fn the_skills_that_come_with_oxide_are_complete() {
+        for (folder, text) in BUILT_IN {
+            let (front, body) = parse_skill_md(text);
+            assert_eq!(front.name.as_deref(), Some(folder));
+            let description = front.description.expect("a description");
+            assert!(
+                description.chars().count() <= 400,
+                "{folder}: every chat has it"
+            );
+            assert!(body.starts_with("# "), "{folder}");
+        }
+    }
+
+    #[test]
+    fn built_in_skills_are_listed_and_switched_off_but_not_removed() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let s = Skills::new(dir.path().join("skills")).with_built_in();
+        let names = |l: Vec<Skill>| l.into_iter().map(|s| s.name).collect::<Vec<_>>();
+        assert_eq!(names(s.list()), ["web-research", "youtube-transcript"]);
+        assert!(s.list().iter().all(|k| k.built_in && k.path.is_empty()));
+        assert!(
+            s.load("youtube-transcript", None)
+                .expect("loads")
+                .contains("Show transcript")
+        );
+        assert!(
+            s.detail("web-research")
+                .expect("there")
+                .body
+                .contains("# Web research")
+        );
+        assert!(s.load("web-research", Some("notes.md")).is_err());
+        assert!(
+            s.remove("web-research")
+                .expect_err("stays")
+                .contains("comes with Oxide")
+        );
+
+        s.set_enabled("web-research", false).expect("off");
+        assert_eq!(names(s.usable()), ["youtube-transcript"]);
+        s.set_always("youtube-transcript", true).expect("always");
+        assert_eq!(s.always_blocks().len(), 1);
+        assert!(s.set_enabled("nothing", false).is_err());
+    }
+
+    #[test]
+    fn the_users_own_skill_takes_the_place_of_a_built_in_one() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let s = Skills::new(dir.path().join("skills")).with_built_in();
+        let input = SkillInput {
+            name: "web-research".into(),
+            description: "Mine".into(),
+            body: "Ask me first.".into(),
+        };
+        // Changing it makes a copy.
+        let own = s.update("web-research", &input).expect("copies");
+        assert!(!own.built_in && own.replaces_built_in);
+        assert_eq!(s.list().len(), 2);
+        assert!(
+            s.load("web-research", None)
+                .expect("loads")
+                .contains("Ask me first.")
+        );
+        // Switched off, it doesn't let Oxide's in.
+        s.set_enabled("web-research", false).expect("off");
+        assert_eq!(s.usable().len(), 1);
+        // Without it Oxide's is back, and on.
+        s.remove("web-research").expect("removes");
+        let back = s.detail("web-research").expect("there");
+        assert!(back.skill.built_in && back.skill.enabled);
+        // One with the name in another folder counts too.
+        std::fs::create_dir_all(s.root().join("my-research")).expect("dir");
+        std::fs::write(
+            s.root().join("my-research").join(SKILL_FILE),
+            skill_md("Web Research", "Mine", None, "Mine."),
+        )
+        .expect("writes");
+        assert_eq!(s.list().len(), 2);
+        assert!(
+            s.list()
+                .iter()
+                .any(|k| k.folder == "my-research" && k.replaces_built_in)
+        );
+    }
+
+    #[test]
+    fn a_model_changes_a_built_in_skill_by_making_a_copy() {
+        let dir = tempfile::tempdir().expect("temp dir");
+        let s = Skills::new(dir.path().join("skills")).with_built_in();
+        let plan = s
+            .plan_save(&json!({
+                "skill": "youtube-transcript",
+                "instructions": "Only the times."
+            }))
+            .expect("plans");
+        assert!(!plan.is_new() && plan.preview.diff.is_some());
+        assert!(
+            plan.preview.notes[0].contains("comes with Oxide"),
+            "{:?}",
+            plan.preview.notes
+        );
+        assert!(
+            s.list().iter().all(|k| k.built_in),
+            "nothing is written yet"
+        );
+        let saved = s.apply_save(&plan).expect("saves");
+        assert!(saved.replaces_built_in && !saved.built_in);
+        assert!(saved.description.contains("YouTube"));
     }
 }

@@ -214,6 +214,10 @@ pub struct Skill {
     /// Why it can't be used (no `SKILL.md`, no description, …).
     pub problem: Option<String>,
     pub updated_at: Timestamp,
+    /// Comes with Oxide, and has no folder of its own.
+    pub built_in: bool,
+    /// The user's own skill in place of the one with this name that comes with Oxide.
+    pub replaces_built_in: bool,
 }
 
 /// A skill with its instructions, for viewing and editing.

@@ -17,6 +17,7 @@ import type {
 type Values = Partial<Record<string, ExtensionValue>>;
 
 interface FakeSkill {
+  original?: FakeSkill;
   skill: Skill;
   body: string;
   files: string[];
@@ -204,6 +205,8 @@ function skillOf(folder: string, name: string, description: string, files: strin
     files: files.length,
     problem: null,
     updatedAt: 1,
+    builtIn: false,
+    replacesBuiltIn: false,
   };
 }
 
@@ -215,6 +218,14 @@ export function fakeSkill(
 ) {
   const folder = name.toLowerCase().replace(/[^a-z0-9]+/g, "-");
   ext.skills.push({ skill: skillOf(folder, name, description, files), body, files });
+}
+
+/** A skill that comes with Oxide; changing it makes the user's own, removing that brings it back. */
+export function fakeBuiltInSkill(name: string, description: string, body: string) {
+  fakeSkill(name, description, body);
+  const s = ext.skills[ext.skills.length - 1] as FakeSkill;
+  s.skill = { ...s.skill, builtIn: true, path: "" };
+  s.original = { ...s, skill: s.skill };
 }
 
 type Cmds = typeof RealCommands;
@@ -349,6 +360,7 @@ export const fakeExtensionCommands: Pick<
     if (!s) return fail("notFound", "skill not found");
     s.skill = { ...s.skill, name: input.name.trim(), description: input.description.trim() };
     s.body = input.body;
+    if (s.original) s.skill = { ...s.skill, builtIn: false, replacesBuiltIn: true };
     return ok(s.skill);
   },
   addSkill: (path) => {
@@ -374,7 +386,9 @@ export const fakeExtensionCommands: Pick<
     return ok(null);
   },
   removeSkill: (folder) => {
-    ext.skills = ext.skills.filter((s) => s.skill.folder !== folder);
+    ext.skills = ext.skills.flatMap((s) =>
+      s.skill.folder !== folder ? [s] : s.original ? [{ ...s.original, original: s.original }] : [],
+    );
     return ok(null);
   },
   openSkillsFolder: (folder) => {

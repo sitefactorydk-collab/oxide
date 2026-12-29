@@ -43,6 +43,19 @@ You need no code for this.
 
 Models see each skill's name and description, and read the rest when a task fits. So the description matters most: it should say when to use the skill.
 
+### Skills that come with Oxide
+
+Two are there from the start, tagged **Included**:
+
+- **web-research** looks things up, reads real sources and lists them.
+- **youtube-transcript** answers questions about a YouTube video from its transcript. Turn on **Chrome** in the menu beside the model, and paste the link.
+
+They are updated with Oxide. You can switch them off, but not remove them. To change one, open it and click **View and customize**. Oxide then uses your version, and **Use Oxide's version** brings the original back.
+
+If you already have a skill with the same name, yours is used.
+
+### When a model forgets a skill
+
 Does a small model keep forgetting a skill? Open the skill on the Plugins page and tick **Always include**. It then goes into every chat, and takes up some room in each.
 
 ## Get plugins from a marketplace
