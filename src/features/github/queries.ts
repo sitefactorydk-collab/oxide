@@ -49,12 +49,17 @@ export function useGitHubAccounts() {
  * The app's sync status. `refresh` asks GitHub (the panel); without it only the app's own
  * changes are listed (the builder's dot), with no network.
  */
-export function useGitHubStatus(appId: string, refresh: boolean, enabled = true) {
+export function useGitHubStatus(
+  appId: string,
+  refresh: boolean,
+  enabled = true,
+  staleTime = refresh ? 0 : 30_000,
+) {
   return useQuery({
     queryKey: githubKeys.status(appId, refresh),
     queryFn: () => unwrap(commands.githubStatus(appId, refresh)),
     enabled: enabled && appId !== "",
-    staleTime: refresh ? 0 : 30_000,
+    staleTime,
     retry: false,
   });
 }

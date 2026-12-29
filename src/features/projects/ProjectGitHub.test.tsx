@@ -59,7 +59,7 @@ describe("a project on GitHub", () => {
     // The row behind the window says it too.
     await waitFor(() =>
       expect(screen.getByRole("region", { name: "GitHub", hidden: true })).toHaveTextContent(
-        `${full} · 1 to push`,
+        `1 to push · ${full.split("/")[1]}`,
       ),
     );
     fireEvent.click(w.getByRole("button", { name: "Push changes to GitHub" }));
@@ -109,7 +109,7 @@ describe("a project on GitHub", () => {
         },
       },
     });
-    expect(await within(await row()).findByText("octo/joomla6")).toBeInTheDocument();
+    expect(await within(await row()).findByText("joomla6")).toBeInTheDocument();
     const w = await openWindow();
     expect(await w.findByText(/Push and pull with git/)).toBeInTheDocument();
     expect(w.getByRole("button", { name: "Open on GitHub" })).toBeInTheDocument();

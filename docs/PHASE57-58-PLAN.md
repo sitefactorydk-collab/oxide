@@ -1,6 +1,6 @@
 # Phases 57 and 58: project templates, and GitHub for a project
 
-**Status (2026-12-29):** Phase 57 is committed (`5bf0086`, every check green on Windows); the manual checks in 2.3 are open. Phase 58 is built; it waits for `scripts\win\phase58.cmd` and the manual checks in 3.7. The user said yes to all three recommendations in 3.6.
+**Status (2026-12-29):** Phase 57 is committed (`5bf0086`, every check green on Windows); the manual checks in 2.3 are open. Phase 58 is committed (`5f00b52`); 3.7 was gone through in Oxide on Windows the same day, except two folders in one project. The user said yes to all three recommendations in 3.6.
 
 The user, Mikkel, asked for both on 2026-12-29: a **Save as project template** button, because the instructions of one project can often be used again (PDF to Joomla with SP Page Builder), and a **GitHub** row on the project's page under Context. He said yes to a Templates view on the Projects page and to this order.
 
@@ -72,7 +72,7 @@ Oxide's push goes through the API, so a local `.git` wouldn't know the new commi
 3. **Offer “Create a repository” in New project?** *Recommended: no.* The row is one click away, and a new project has no folder yet.
 
 **Decided (2026-12-29):** yes to all three. Small changes while building:
-- The row says “2 to push” in words, not a dot.
+- The row says “2 to push” in words, not a dot, before the name of the repository without its owner (long names hid it in the first test on Windows).
 - `*.sql` is told by its content: a dump stays out, an extension's `install.sql` goes along.
 - Only the last pull can be undone, until the next push or pull. The copies are in `<data>/github-undo`. No migration.
 

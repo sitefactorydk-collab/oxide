@@ -27,11 +27,12 @@ export function GitHubRow({ project }: { project: Project }) {
   const main = folders && mainFolder(folders);
   const linked = main?.repo && !main.git && !main.missing ? main : undefined;
   // Worked out without asking GitHub.
-  const { data: status } = useGitHubStatus(linked?.id ?? "", false);
+  const { data: status } = useGitHubStatus(linked?.id ?? "", false, true, 0);
   const changes = linked ? (status?.changes.length ?? 0) : 0;
   const repo = main?.git ? (main.git.repo ?? "Under git") : main?.repo;
+  // The row is narrow: what waits comes first, and the window has the owner's name.
   const note = repo
-    ? [repo, changes > 0 && `${changes} to push`].filter(Boolean).join(" · ")
+    ? [changes > 0 && `${changes} to push`, repo.split("/").at(-1)].filter(Boolean).join(" · ")
     : folders && "Not connected";
   return (
     <>
@@ -157,8 +158,8 @@ function FolderOnGitHub({ project, folder }: { project: Project; folder: Project
     <>
       {folder.game && (
         <p className="text-fg-muted">
-          This is the folder of the game {folder.game}. It has one repository, here and on the
-          game’s page.
+          This folder belongs to a game: “{folder.game}”. The repository here and on the game’s page
+          is the same.
         </p>
       )}
       <GitHubContent
