@@ -115,7 +115,7 @@ function Folders({ project, folders }: { project: Project; folders: ProjectGitHu
       )}
       {folder && (
         <>
-          <p className="-mb-2 truncate text-sm text-fg-subtle" title={folder.path}>
+          <p className="-mb-2 shrink-0 truncate text-sm text-fg-subtle" title={folder.path}>
             Folder: {folder.path}
           </p>
           <FolderOnGitHub key={folder.id} project={project} folder={folder} />
