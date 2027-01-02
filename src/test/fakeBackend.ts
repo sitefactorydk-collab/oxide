@@ -1122,6 +1122,9 @@ function saveReply(
       reviewInputTokens: 0,
       reviewOutputTokens: 0,
       reviewMs: 0,
+      ttftMs: 12_000,
+      prefillTokens: 6_100,
+      prefillMs: 61_000,
     },
     feedback: null,
   };

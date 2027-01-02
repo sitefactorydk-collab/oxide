@@ -5989,7 +5989,7 @@ struct ReplyBuilder {
     step_starts: Vec<usize>,
     /// (block index, length) of the text last checked for repetition.
     repeat_checked: (usize, usize),
-    /// When the step being streamed was requested, and how long until its first event.
+    /// When the step being streamed was requested, and how long until its first output.
     step_began: Option<Instant>,
     step_first_event: Option<std::time::Duration>,
     /// Model time of finished steps (only the timing fields are set).
@@ -6126,6 +6126,9 @@ fn add_usage(a: Option<Usage>, b: Option<Usage>) -> Option<Usage> {
                 .review_output_tokens
                 .saturating_add(b.review_output_tokens),
             review_ms: a.review_ms.saturating_add(b.review_ms),
+            ttft_ms: if a.ttft_ms > 0 { a.ttft_ms } else { b.ttft_ms },
+            prefill_tokens: a.prefill_tokens.saturating_add(b.prefill_tokens),
+            prefill_ms: a.prefill_ms.saturating_add(b.prefill_ms),
         }),
     }
 }
@@ -6282,8 +6285,20 @@ impl ReplyBuilder {
         };
         self.last_activity = Some(Instant::now());
         let took = millis(began.elapsed());
-        let first = self.step_first_event.take().map_or(took, millis);
+        let output = self.step_first_event.take().map(millis);
+        let first = output.unwrap_or(took);
         let t = &mut self.timing;
+        if let Some(first) = output {
+            if t.steps == 0 {
+                t.ttft_ms = first;
+            }
+            if self.usage_step.is_some_and(|u| u.prefill_tokens > 0) {
+                t.prefill_ms = t.prefill_ms.saturating_add(first);
+            }
+        } else if let Some(u) = &mut self.usage_step {
+            // It never wrote anything: no time to set these tokens against.
+            u.prefill_tokens = 0;
+        }
         t.steps += 1;
         t.model_ms = t.model_ms.saturating_add(took);
         t.first_token_ms = t.first_token_ms.saturating_add(first);
@@ -6308,8 +6323,10 @@ impl ReplyBuilder {
     /// Applies an event. Text is buffered (see `flush`); other events the UI shows are
     /// returned to be sent straight away.
     fn apply(&mut self, event: ChatEvent) -> Vec<StreamEvent> {
+        // Token counts can come before the model has read the prompt (Anthropic's first event).
         if let Some(began) = self.step_began
             && self.step_first_event.is_none()
+            && !matches!(event, ChatEvent::Usage(_))
         {
             self.step_first_event = Some(began.elapsed());
         }
@@ -14636,6 +14653,60 @@ mod playtest_nudge_tests {
         assert!(
             u.slowest_step_ms >= 30 && u.slowest_step_ms <= u.model_ms,
             "{u:?}"
+        );
+    }
+
+    #[test]
+    fn the_first_token_and_the_prefill_are_timed() {
+        let pause = || std::thread::sleep(std::time::Duration::from_millis(15));
+        let counts = |prefill_tokens| {
+            ChatEvent::Usage(Usage {
+                input_tokens: 500,
+                prefill_tokens,
+                ..Usage::default()
+            })
+        };
+        let hi = || ChatEvent::TextDelta("hi".into());
+        let mut reply = ReplyBuilder::default();
+        // Counts that come first aren't the model's first token.
+        reply.begin_step();
+        reply.apply(counts(400));
+        pause();
+        reply.apply(hi());
+        reply.end_step_timing();
+        let one = reply.total_usage().expect("timed");
+        assert!(one.ttft_ms >= 15, "{one:?}");
+        assert_eq!(one.ttft_ms, one.first_token_ms);
+        assert_eq!((one.prefill_tokens, one.prefill_ms), (400, one.ttft_ms));
+
+        // A step whose server doesn't tell cached tokens apart leaves the prefill as it was.
+        reply.begin_step();
+        pause();
+        reply.apply(hi());
+        reply.apply(counts(0));
+        reply.end_step_timing();
+        let two = reply.total_usage().expect("timed");
+        assert_eq!(two.ttft_ms, one.ttft_ms, "only the first step's");
+        assert!(two.first_token_ms > one.first_token_ms, "{two:?}");
+        assert_eq!((two.prefill_tokens, two.prefill_ms), (400, one.prefill_ms));
+
+        // One that is known adds up; one stopped before it wrote anything doesn't.
+        reply.begin_step();
+        pause();
+        reply.apply(hi());
+        reply.apply(counts(50));
+        reply.end_step_timing();
+        let three = reply.total_usage().expect("timed");
+        assert_eq!(three.prefill_tokens, 450);
+        assert!(three.prefill_ms >= one.prefill_ms + 15, "{three:?}");
+        reply.begin_step();
+        reply.apply(counts(300));
+        pause();
+        reply.end_step_timing();
+        let four = reply.total_usage().expect("timed");
+        assert_eq!(
+            (four.prefill_tokens, four.prefill_ms),
+            (450, three.prefill_ms)
         );
     }
 

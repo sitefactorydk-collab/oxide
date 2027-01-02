@@ -596,6 +596,8 @@ fn usage_of(v: &Value) -> Usage {
         output_tokens: n("output_tokens"),
         cache_read_tokens: n("cache_read_input_tokens"),
         cache_write_tokens: n("cache_creation_input_tokens"),
+        // `input_tokens` leaves out what was read from or written to the cache.
+        prefill_tokens: n("input_tokens").saturating_add(n("cache_creation_input_tokens")),
         ..Default::default()
     }
 }
@@ -892,6 +894,7 @@ mod tests {
                     output_tokens: 1,
                     cache_read_tokens: 3,
                     cache_write_tokens: 0,
+                    prefill_tokens: 25,
                     ..Default::default()
                 }),
                 ChatEvent::ThinkingDelta("Let me think".into()),
@@ -918,6 +921,7 @@ mod tests {
                     output_tokens: 42,
                     cache_read_tokens: 3,
                     cache_write_tokens: 0,
+                    prefill_tokens: 25,
                     ..Default::default()
                 }),
                 ChatEvent::Stop(StopReason::ToolUse),

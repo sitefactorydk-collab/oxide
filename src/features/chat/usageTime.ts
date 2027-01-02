@@ -35,6 +35,29 @@ export function tokensPerSecond(usage: Usage, stopReason: StopReason | null): nu
   return usage.outputTokens / (writing / 1000);
 }
 
+/** With less than this to read, the time is mostly the request itself: no speed to measure. */
+const MIN_PREFILL_TOKENS = 256;
+
+/**
+ * Prompt tokens read per second until the first token (the prefill), without those from the
+ * cache. Null when the server doesn't tell them apart, for replies saved before Oxide kept them,
+ * and when there was hardly anything to read.
+ */
+export function prefillPerSecond(usage: Usage): number | null {
+  if (usage.prefillTokens < MIN_PREFILL_TOKENS || !usage.prefillMs) return null;
+  return usage.prefillTokens / (usage.prefillMs / 1000);
+}
+
+/**
+ * Time to first token: the first step's wait, in ms. Replies saved before Oxide kept it have it
+ * only when they took one step (and wrote something).
+ */
+export function timeToFirstToken(usage: Usage): number | null {
+  if (usage.ttftMs) return usage.ttftMs;
+  if (usage.steps === 1 && usage.firstTokenMs < usage.modelMs) return usage.firstTokenMs;
+  return null;
+}
+
 /** "49.7 tok/s", "128 tok/s". */
 export function formatSpeed(perSecond: number): string {
   return `${perSecond < 99.95 ? perSecond.toFixed(1) : number.format(Math.round(perSecond))} tok/s`;
@@ -52,9 +75,16 @@ export function usageSections(usage: Usage, stopReason: StopReason | null): Usag
   if (usage.cacheWriteTokens)
     tokens.push({ label: "Written to cache", value: number.format(usage.cacheWriteTokens) });
   tokens.push({ label: "Output", value: number.format(usage.outputTokens) });
-  const speed = tokensPerSecond(usage, stopReason);
-  if (speed !== null) tokens.push({ label: "Output speed", value: formatSpeed(speed) });
   const sections: UsageSection[] = [{ title: "Tokens", rows: tokens }];
+
+  const speed: UsageRow[] = [];
+  const ttft = timeToFirstToken(usage);
+  if (ttft !== null) speed.push({ label: "Time to first token", value: short(ttft) });
+  const prefill = prefillPerSecond(usage);
+  if (prefill !== null) speed.push({ label: "Prefill", value: formatSpeed(prefill) });
+  const output = tokensPerSecond(usage, stopReason);
+  if (output !== null) speed.push({ label: "Output", value: formatSpeed(output) });
+  if (speed.length > 0) sections.push({ title: "Speed", rows: speed });
 
   const time: UsageRow[] = [];
   if (usage.replyMs > 0) time.push({ label: "Total", value: short(usage.replyMs) });

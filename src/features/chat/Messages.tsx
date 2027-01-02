@@ -108,8 +108,9 @@ function UsageInfo({
   const text = (model ? `${label}. ` : "") + usageText(sections);
   return (
     <Tooltip
+      pinnable
       label={
-        <div className="w-64 py-1.5 font-normal">
+        <div className="w-64 select-text py-1.5 font-normal">
           {model && <div className="break-words font-medium">{label}</div>}
           {sections.map((section) => (
             <section
@@ -135,7 +136,7 @@ function UsageInfo({
       <button
         type="button"
         aria-label={`Token usage: ${text}`}
-        className="inline-flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg"
+        className="inline-flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg aria-expanded:bg-hover aria-expanded:text-fg"
       >
         <Info className="size-4" />
       </button>

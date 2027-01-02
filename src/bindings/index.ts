@@ -9005,7 +9005,7 @@ steps: number;
  */
 modelMs: number; 
 /**
- * Of that, the time until each step's first streamed event, summed: mostly the model
+ * Of that, the time until each step's first output, summed: mostly the model
  * reading the prompt (images included) before it writes anything.
  */
 firstTokenMs: number; 
@@ -9035,7 +9035,17 @@ prepareMs: number;
  * The claim reviewer's request (Phase 47), counted apart from the reply's own: tokens and
  * how long it took. 0 when there was no review.
  */
-reviewInputTokens: number; reviewOutputTokens: number; reviewMs: number }
+reviewInputTokens: number; reviewOutputTokens: number; reviewMs: number; 
+/**
+ * Time to the first token: from the reply's first request until the model wrote anything,
+ * in ms (0 when it never did, and in replies saved before Oxide measured it).
+ */
+ttftMs: number; 
+/**
+ * Prompt tokens the model had to read, without those from the cache, in the steps whose
+ * provider told the two apart; and those steps' time until the first token, in ms.
+ */
+prefillTokens: number; prefillMs: number }
 export type UsageByModel = { providerId: string; 
 /**
  * The provider's model id.

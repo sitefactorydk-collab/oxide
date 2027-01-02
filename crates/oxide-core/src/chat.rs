@@ -95,7 +95,7 @@ pub struct Usage {
     pub steps: u32,
     /// Time spent waiting for the model, all steps together (tools not included), in ms.
     pub model_ms: u32,
-    /// Of that, the time until each step's first streamed event, summed: mostly the model
+    /// Of that, the time until each step's first output, summed: mostly the model
     /// reading the prompt (images included) before it writes anything.
     pub first_token_ms: u32,
     /// The longest single step, in ms.
@@ -115,6 +115,13 @@ pub struct Usage {
     pub review_input_tokens: u32,
     pub review_output_tokens: u32,
     pub review_ms: u32,
+    /// Time to the first token: from the reply's first request until the model wrote anything,
+    /// in ms (0 when it never did, and in replies saved before Oxide measured it).
+    pub ttft_ms: u32,
+    /// Prompt tokens the model had to read, without those from the cache, in the steps whose
+    /// provider told the two apart; and those steps' time until the first token, in ms.
+    pub prefill_tokens: u32,
+    pub prefill_ms: u32,
 }
 
 impl Usage {
@@ -141,6 +148,9 @@ impl Usage {
         pick(&mut self.review_input_tokens, other.review_input_tokens);
         pick(&mut self.review_output_tokens, other.review_output_tokens);
         pick(&mut self.review_ms, other.review_ms);
+        pick(&mut self.ttft_ms, other.ttft_ms);
+        pick(&mut self.prefill_tokens, other.prefill_tokens);
+        pick(&mut self.prefill_ms, other.prefill_ms);
     }
 }
 
@@ -404,6 +414,7 @@ mod tests {
             (old.reply_ms, old.tool_ms, old.approval_ms, old.prepare_ms),
             (0, 0, 0, 0)
         );
+        assert_eq!((old.ttft_ms, old.prefill_tokens, old.prefill_ms), (0, 0, 0));
         let new = Usage {
             reply_ms: 5000,
             tool_ms: 800,

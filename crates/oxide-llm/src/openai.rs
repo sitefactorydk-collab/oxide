@@ -670,17 +670,24 @@ impl Decoder for OpenAiDecoder {
             return true;
         }
         if let Some(u) = v.get("usage").filter(|u| u.is_object()) {
-            let n = |p: &str| {
-                u.pointer(p)
+            let count = |v: &Value, p: &str| {
+                v.pointer(p)
                     .and_then(Value::as_u64)
                     .map(|x| u32::try_from(x).unwrap_or(u32::MAX))
-                    .unwrap_or(0)
             };
+            let n = |p: &str| count(u, p).unwrap_or(0);
+            // `prompt_tokens` includes the cached ones. When a server doesn't say how many those
+            // were, how much the model read is unknown (llama.cpp's `timings` tell it too).
+            let prefill_tokens = count(u, "/prompt_tokens_details/cached_tokens")
+                .map(|cached| n("/prompt_tokens").saturating_sub(cached))
+                .or_else(|| count(&v, "/timings/prompt_n"))
+                .unwrap_or(0);
             out.push_back(Ok(ChatEvent::Usage(Usage {
                 input_tokens: n("/prompt_tokens"),
                 output_tokens: n("/completion_tokens"),
                 cache_read_tokens: n("/prompt_tokens_details/cached_tokens"),
                 cache_write_tokens: 0,
+                prefill_tokens,
                 ..Default::default()
             })));
         }
@@ -783,6 +790,35 @@ mod tests {
         format!("data: {v}\n\n")
     }
 
+    #[test]
+    fn the_prefill_is_known_only_when_the_server_tells_it() {
+        let prefill = |data: Value| {
+            let mut out = Out::new();
+            OpenAiDecoder::default().event(
+                SseEvent {
+                    event: None,
+                    data: data.to_string(),
+                },
+                &mut out,
+            );
+            match out.pop_front() {
+                Some(Ok(ChatEvent::Usage(u))) => u.prefill_tokens,
+                other => panic!("usage: {other:?}"),
+            }
+        };
+        let usage = json!({"prompt_tokens": 900, "completion_tokens": 7});
+        assert_eq!(prefill(json!({"usage": usage})), 0);
+        assert_eq!(
+            prefill(json!({"usage": usage, "timings": {"prompt_n": 120}})),
+            120
+        );
+        assert_eq!(
+            prefill(json!({"usage": {"prompt_tokens": 900,
+                "prompt_tokens_details": {"cached_tokens": 0}}})),
+            900
+        );
+    }
+
     #[tokio::test]
     async fn streams_text_reasoning_parallel_tool_calls_and_usage() {
         let body = [
@@ -845,6 +881,7 @@ mod tests {
                     output_tokens: 7,
                     cache_read_tokens: 2,
                     cache_write_tokens: 0,
+                    prefill_tokens: 9,
                     ..Default::default()
                 }),
                 ChatEvent::ToolUseEnd {
