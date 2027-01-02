@@ -146,6 +146,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 **Compact tool history**
 - A reply's tool calls fold into one quiet summary line, which opens to compact rows.
 - While a reply runs, a single status line shows the current step and the elapsed time.
+- The info button under a reply lists its tokens, output speed (output tokens, thinking and tool calls included, per second of writing; time before the first words doesn't count) and where its time went. There is no speed for a reply that was stopped or failed, or that came in one piece.
 
 **Media generation**
 - Images, video and music from chats, through OpenAI-compatible endpoints, with a default model for each kind. Songs can be up to 10 minutes, with tempo, key, time signature and the lyrics' language set on their own. Images in a chat (yours or ones Oxide made) can be edited, with up to 10 images per edit ("put the dog from image 2 on the sofa in image 1").

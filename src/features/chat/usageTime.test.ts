@@ -1,7 +1,7 @@
-// The usage tooltip's time split (Phase 46f).
+// What a reply's info button shows: tokens, speed and the time split (Phase 46f).
 import { describe, expect, it } from "vitest";
 import type { Usage } from "@/bindings";
-import { usageTimeText } from "./usageTime";
+import { formatSpeed, tokensPerSecond, usageSections, usageText } from "./usageTime";
 
 const usage = (u: Partial<Usage>): Usage => ({
   inputTokens: 0,
@@ -22,31 +22,108 @@ const usage = (u: Partial<Usage>): Usage => ({
   ...u,
 });
 
+const rows = (u: Partial<Usage>, title: string) =>
+  usageSections(usage(u), "endTurn")
+    .find((s) => s.title === title)
+    ?.rows.map((r) => `${r.part ? "- " : ""}${r.label}: ${r.value}`);
+
+describe("output speed", () => {
+  const reply = usage({ outputTokens: 1_093, modelMs: 222_000, firstTokenMs: 200_000 });
+  it("counts only the time the model was writing", () => {
+    expect(tokensPerSecond(reply, "endTurn")).toBeCloseTo(49.68, 2);
+  });
+  it("is left out when it can't be told", () => {
+    // Cut short: the last step's tokens were never reported.
+    expect(tokensPerSecond(reply, "stopped")).toBeNull();
+    expect(tokensPerSecond(reply, "error")).toBeNull();
+    // Saved before Oxide timed replies.
+    expect(tokensPerSecond(usage({ steps: 0, outputTokens: 50 }), "endTurn")).toBeNull();
+    // The whole answer came in one piece.
+    expect(
+      tokensPerSecond(usage({ outputTokens: 500, modelMs: 9_000, firstTokenMs: 8_990 }), "endTurn"),
+    ).toBeNull();
+    expect(tokensPerSecond(usage({ modelMs: 9_000, firstTokenMs: 1_000 }), "endTurn")).toBeNull();
+  });
+  it("has a decimal below 100", () => {
+    expect(formatSpeed(7.04)).toBe("7.0 tok/s");
+    expect(formatSpeed(99.96)).toBe("100 tok/s");
+    expect(formatSpeed(1_234.5)).toBe("1,235 tok/s");
+  });
+});
+
+describe("a reply's tokens", () => {
+  it("names the cache only when it was used", () => {
+    expect(rows({ inputTokens: 1_200, outputTokens: 30 }, "Tokens")).toEqual([
+      "Input: 1,200",
+      "Output: 30",
+    ]);
+    expect(
+      rows(
+        { inputTokens: 1_200, outputTokens: 30, cacheReadTokens: 900, cacheWriteTokens: 100 },
+        "Tokens",
+      ),
+    ).toEqual(["Input: 1,200", "Read from cache: 900", "Written to cache: 100", "Output: 30"]);
+  });
+});
+
 describe("where a reply's time went", () => {
   it("names every part, with other when it's over a tenth of the reply", () => {
     expect(
-      usageTimeText(
-        usage({
+      rows(
+        {
           replyMs: 1_080_000,
           modelMs: 522_000,
+          firstTokenMs: 400_000,
+          slowestStepMs: 90_000,
           toolMs: 50_000,
           approvalMs: 120_000,
           prepareMs: 60_000,
-        }),
+        },
+        "Time",
       ),
-    ).toBe(
-      "18 min in all: 8 min 42 s model, 50 s tools, 2 min waiting for approval, 1 min preparing requests, 5 min 28 s other",
-    );
+    ).toEqual([
+      "Total: 18 min",
+      "Model, 10 steps: 8 min 42 s",
+      "- Before the first words: 6 min 40 s",
+      "- Writing: 2 min 2 s",
+      "- Slowest step: 1 min 30 s",
+      "Tools: 50 s",
+      "Waiting for approval: 2 min",
+      "Preparing requests: 1 min",
+      "Other: 5 min 28 s",
+    ]);
   });
-  it("leaves out other at a tenth or less, and approval and preparation when there were none", () => {
-    expect(usageTimeText(usage({ replyMs: 100_000, modelMs: 80_000, toolMs: 10_000 }))).toBe(
-      "1 min 40 s in all: 1 min 20 s model, 10 s tools",
-    );
+  it("leaves out what there was none of, and the slowest of one step", () => {
     expect(
-      usageTimeText(usage({ replyMs: 100_000, modelMs: 79_000, toolMs: 10_000, prepareMs: 50 })),
-    ).toBe("1 min 40 s in all: 1 min 19 s model, 10 s tools, 11 s other");
+      rows(
+        { steps: 1, replyMs: 90_000, modelMs: 85_000, firstTokenMs: 60_000, prepareMs: 50 },
+        "Time",
+      ),
+    ).toEqual([
+      "Total: 1 min 30 s",
+      "Model: 1 min 25 s",
+      "- Before the first words: 1 min",
+      "- Writing: 25 s",
+    ]);
   });
-  it("says nothing for replies saved before the split", () => {
-    expect(usageTimeText(usage({ modelMs: 5_000 }))).toBeNull();
+  it("says nothing for replies saved before Oxide timed them", () => {
+    expect(rows({ steps: 0 }, "Time")).toBeUndefined();
   });
+});
+
+it("has the claim check apart, and reads out in one line", () => {
+  const sections = usageSections(
+    usage({
+      steps: 0,
+      inputTokens: 10,
+      outputTokens: 5,
+      reviewInputTokens: 2_000,
+      reviewOutputTokens: 40,
+      reviewMs: 3_000,
+    }),
+    null,
+  );
+  expect(usageText(sections)).toBe(
+    "Tokens: Input 10, Output 5. Claim check: Input 2,000, Output 40, Time 3.0 s",
+  );
 });

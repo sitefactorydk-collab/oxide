@@ -10,7 +10,7 @@ import {
   ThumbsUp,
 } from "lucide-react";
 import { memo, useEffect, useState, type ReactNode } from "react";
-import type { Compaction, Feedback, Message, Rating, Usage } from "@/bindings";
+import type { Compaction, Feedback, Message, Rating, StopReason, Usage } from "@/bindings";
 import { Markdown } from "@/components/markdown/Markdown";
 import { IconButton } from "@/components/ui/IconButton";
 import { Tooltip } from "@/components/ui/Tooltip";
@@ -18,7 +18,6 @@ import { MessageAttachments } from "@/features/attachments/MessageAttachments";
 import { CompactionDivider } from "@/features/context/CompactionDivider";
 import { useModelLabel } from "@/features/models/queries";
 import { cn } from "@/lib/cn";
-import { formatDuration } from "@/lib/time";
 import { useCopy } from "@/lib/useCopy";
 import { ToolCallBlock } from "@/features/tools/ToolCallBlock";
 import { ToolGroup } from "@/features/tools/ToolGroup";
@@ -34,7 +33,7 @@ import {
 import { replySegments } from "@/features/tools/toolView";
 import { ClaimCheckBlock } from "./ClaimCheck";
 import { ReadNote } from "./Notes";
-import { usageTimeText } from "./usageTime";
+import { usageSections, usageText } from "./usageTime";
 import { useStreams } from "./streams";
 import { attachmentsOf, messageText, thinkingOf, type ThinkingInfo } from "./thread";
 
@@ -94,41 +93,45 @@ function BranchNav({
   );
 }
 
-const number = new Intl.NumberFormat("en-US");
-
-function usageText(usage: Usage, modelLabel: string | null): string {
-  const parts = [
-    `${number.format(usage.inputTokens)} input`,
-    `${number.format(usage.outputTokens)} output tokens`,
-  ];
-  if (usage.cacheReadTokens) parts.push(`${number.format(usage.cacheReadTokens)} read from cache`);
-  if (usage.cacheWriteTokens) parts.push(`${number.format(usage.cacheWriteTokens)} cached`);
-  // How long the reply waited for the model (replies saved before Oxide timed it have 0).
-  if (usage.steps > 0) {
-    parts.push(
-      `${usage.steps} model step${usage.steps === 1 ? "" : "s"}, ` +
-        `${formatDuration(usage.modelMs)} waiting for the model ` +
-        `(${formatDuration(usage.firstTokenMs)} before the first words, ` +
-        `slowest step ${formatDuration(usage.slowestStepMs)})`,
-    );
-  }
-  // Where the reply's time went (Phase 46f).
-  const time = usageTimeText(usage);
-  if (time) parts.push(time);
-  // The claim reviewer's own request (Phase 47).
-  if (usage.reviewMs > 0)
-    parts.push(
-      `claim check: ${number.format(usage.reviewInputTokens)} input, ` +
-        `${number.format(usage.reviewOutputTokens)} output tokens, ${formatDuration(usage.reviewMs)}`,
-    );
-  return (modelLabel ? `${modelLabel} · ` : "") + parts.join(" · ");
-}
-
-function UsageInfo({ usage, model }: { usage: Usage; model: string | null }) {
+/** The info button under a reply: its model, tokens, speed and where its time went. */
+function UsageInfo({
+  usage,
+  model,
+  stopReason,
+}: {
+  usage: Usage;
+  model: string | null;
+  stopReason: StopReason | null;
+}) {
   const label = useModelLabel(model ?? "");
-  const text = usageText(usage, model ? label : null);
+  const sections = usageSections(usage, stopReason);
+  const text = (model ? `${label}. ` : "") + usageText(sections);
   return (
-    <Tooltip label={<span className="max-w-80 font-normal">{text}</span>}>
+    <Tooltip
+      label={
+        <div className="w-64 py-1.5 font-normal">
+          {model && <div className="break-words font-medium">{label}</div>}
+          {sections.map((section) => (
+            <section
+              key={section.title}
+              className="mt-2 border-t border-current/15 pt-2 first:mt-0 first:border-0 first:pt-0"
+            >
+              <div className="mb-0.5 opacity-60">{section.title}</div>
+              <dl>
+                {section.rows.map((row) => (
+                  <div key={row.label} className="flex justify-between gap-4 leading-5">
+                    <dt className={cn(row.part && "pl-3 opacity-70")}>{row.label}</dt>
+                    <dd className={cn("shrink-0 tabular-nums", row.part && "opacity-70")}>
+                      {row.value}
+                    </dd>
+                  </div>
+                ))}
+              </dl>
+            </section>
+          ))}
+        </div>
+      }
+    >
       <button
         type="button"
         aria-label={`Token usage: ${text}`}
@@ -389,7 +392,13 @@ export const AssistantMessage = memo(function AssistantMessage({
             feedback={message.feedback}
             onRate={(feedback) => onRate(message, feedback)}
           />
-          {message.usage && <UsageInfo usage={message.usage} model={message.model} />}
+          {message.usage && (
+            <UsageInfo
+              usage={message.usage}
+              model={message.model}
+              stopReason={message.stopReason}
+            />
+          )}
         </Actions>
       </div>
     </article>

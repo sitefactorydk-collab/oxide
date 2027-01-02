@@ -30,6 +30,7 @@ A note counts more than the model's own plan: *stop, use the other file* works.
 
 - While it works, one line shows the current step. Afterwards the steps fold into one line. Click it to see them all.
 - **Show chat details**, at the right end of the title bar, opens a panel with the steps of a longer task, the shared folders, and the tools and files the chat used.
+- Point at the **ⓘ** below a reply to see its tokens, how fast the model wrote (tokens per second) and where the time went.
 
 ## Long chats
 
