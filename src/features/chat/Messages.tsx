@@ -9,7 +9,8 @@ import {
   ThumbsDown,
   ThumbsUp,
 } from "lucide-react";
-import { memo, useEffect, useState, type ReactNode } from "react";
+import { Popover as P } from "radix-ui";
+import { memo, useEffect, useRef, useState, type ReactNode } from "react";
 import type { Compaction, Feedback, Message, Rating, StopReason, Usage } from "@/bindings";
 import { Markdown } from "@/components/markdown/Markdown";
 import { IconButton } from "@/components/ui/IconButton";
@@ -33,7 +34,7 @@ import {
 import { replySegments } from "@/features/tools/toolView";
 import { ClaimCheckBlock } from "./ClaimCheck";
 import { ReadNote } from "./Notes";
-import { usageSections, usageText } from "./usageTime";
+import { usageSections } from "./usageTime";
 import { useStreams } from "./streams";
 import { attachmentsOf, messageText, thinkingOf, type ThinkingInfo } from "./thread";
 
@@ -93,7 +94,7 @@ function BranchNav({
   );
 }
 
-/** The info button under a reply: its model, tokens, speed and where its time went. */
+/** The info button under a reply: a click shows its model, tokens, speed and where its time went. */
 function UsageInfo({
   usage,
   model,
@@ -104,15 +105,51 @@ function UsageInfo({
   stopReason: StopReason | null;
 }) {
   const label = useModelLabel(model ?? "");
-  const sections = usageSections(usage, stopReason);
-  const text = (model ? `${label}. ` : "") + usageText(sections);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const returning = useRef(false);
+  const outside = useRef(false);
   return (
-    <Tooltip
-      pinnable
-      label={
-        <div className="w-64 select-text py-1.5 font-normal">
+    <P.Root open={open} onOpenChange={setOpen}>
+      <Tooltip label="Click to view stats…" hidden={open}>
+        <P.Trigger asChild>
+          <button
+            ref={button}
+            type="button"
+            aria-label="Reply stats"
+            // The focus that comes back from the closed panel doesn't bring up the hint.
+            onFocus={(e) => {
+              if (returning.current) e.preventDefault();
+            }}
+            className="inline-flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg aria-expanded:bg-hover aria-expanded:text-fg"
+          >
+            <Info className="size-4" />
+          </button>
+        </P.Trigger>
+      </Tooltip>
+      <P.Portal>
+        <P.Content
+          side="bottom"
+          sideOffset={6}
+          collisionPadding={8}
+          aria-label="Reply stats"
+          onInteractOutside={() => {
+            outside.current = true;
+          }}
+          onCloseAutoFocus={(e) => {
+            e.preventDefault();
+            // After a press elsewhere, the focus stays there.
+            if (!outside.current) {
+              returning.current = true;
+              button.current?.focus();
+              returning.current = false;
+            }
+            outside.current = false;
+          }}
+          className="ox-pop z-50 w-68 select-text rounded-md bg-tooltip px-2 py-2.5 text-xs text-tooltip-fg shadow-md outline-none"
+        >
           {model && <div className="break-words font-medium">{label}</div>}
-          {sections.map((section) => (
+          {usageSections(usage, stopReason).map((section) => (
             <section
               key={section.title}
               className="mt-2 border-t border-current/15 pt-2 first:mt-0 first:border-0 first:pt-0"
@@ -130,17 +167,9 @@ function UsageInfo({
               </dl>
             </section>
           ))}
-        </div>
-      }
-    >
-      <button
-        type="button"
-        aria-label={`Token usage: ${text}`}
-        className="inline-flex size-7 items-center justify-center rounded-md text-fg-subtle hover:bg-hover hover:text-fg aria-expanded:bg-hover aria-expanded:text-fg"
-      >
-        <Info className="size-4" />
-      </button>
-    </Tooltip>
+        </P.Content>
+      </P.Portal>
+    </P.Root>
   );
 }
 

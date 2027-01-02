@@ -126,10 +126,3 @@ export function usageSections(usage: Usage, stopReason: StopReason | null): Usag
     });
   return sections;
 }
-
-/** The same in one line, for screen readers. */
-export function usageText(sections: UsageSection[]): string {
-  return sections
-    .map((s) => `${s.title}: ${s.rows.map((r) => `${r.label} ${r.value}`).join(", ")}`)
-    .join(". ");
-}

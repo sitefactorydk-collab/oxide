@@ -7,7 +7,6 @@ import {
   timeToFirstToken,
   tokensPerSecond,
   usageSections,
-  usageText,
 } from "./usageTime";
 
 const usage = (u: Partial<Usage>): Usage => ({
@@ -157,19 +156,9 @@ describe("where a reply's time went", () => {
   });
 });
 
-it("has the claim check apart, and reads out in one line", () => {
-  const sections = usageSections(
-    usage({
-      steps: 0,
-      inputTokens: 10,
-      outputTokens: 5,
-      reviewInputTokens: 2_000,
-      reviewOutputTokens: 40,
-      reviewMs: 3_000,
-    }),
-    null,
-  );
-  expect(usageText(sections)).toBe(
-    "Tokens: Input 10, Output 5. Claim check: Input 2,000, Output 40, Time 3.0 s",
-  );
+it("has the claim check apart", () => {
+  expect(
+    rows({ reviewInputTokens: 2_000, reviewOutputTokens: 40, reviewMs: 3_000 }, "Claim check"),
+  ).toEqual(["Input: 2,000", "Output: 40", "Time: 3.0 s"]);
+  expect(rows({}, "Claim check")).toBeUndefined();
 });

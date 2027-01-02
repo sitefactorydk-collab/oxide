@@ -86,57 +86,50 @@ describe("message actions", () => {
     );
   });
 
-  it("shows token usage for replies that report it", async () => {
+  it("shows a hint over the info button, and the reply's stats after a click", async () => {
     renderApp("/chat/c2", { backend: { replies: "auto" } });
     await screen.findByText(/warm neutral palette/);
     await send("Short answer");
     await screen.findByText("Reply to: Short answer");
-    expect(
-      screen.getByRole("button", {
-        name: /Token usage: .*Tokens: Input 10, Output 5\. Speed: Time to first token 12 s, Prefill 100 tok\/s, Output 0\.1 tok\/s\. Time: Total 2 min 20 s, Model, 2 steps 1 min 35 s, Before the first words 1 min 1 s, Writing 34 s, Slowest step 1 min 10 s, Tools 20 s, Preparing requests 3\.0 s, Other 22 s$/,
-      }),
-    ).toBeInTheDocument();
-  });
+    const info = screen.getByRole("button", { name: "Reply stats" });
+    const panel = () => screen.queryByRole("dialog", { name: "Reply stats" });
 
-  it("keeps the token usage open after a click, until the next click, Escape or one elsewhere", async () => {
-    renderApp("/chat/c2", { backend: { replies: "auto" } });
-    await screen.findByText(/warm neutral palette/);
-    await send("Short answer");
-    await screen.findByText("Reply to: Short answer");
-    const info = screen.getByRole("button", { name: /Token usage/ });
-    // A mouse press, as the browser sends it.
-    const press = (el: Element) => {
-      fireEvent.pointerDown(el);
-      fireEvent.pointerUp(el);
-      fireEvent.click(el);
-    };
-    const closed = () => waitFor(() => expect(screen.queryByRole("tooltip")).toBeNull());
+    fireEvent.focus(info);
+    expect(await screen.findByRole("tooltip")).toHaveTextContent("Click to view stats…");
+    expect(panel()).toBeNull();
 
-    press(info);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Time to first token");
-    expect(info).toHaveAttribute("aria-expanded", "true");
-    // The mouse leaves and moves far away (jsdom's own pointer events have no coordinates).
-    fireEvent(info, new MouseEvent("pointerleave", { clientX: 0, clientY: 0 }));
-    fireEvent(
-      document.body,
-      new MouseEvent("pointermove", { bubbles: true, clientX: 900, clientY: 900 }),
-    );
-    expect(screen.getByRole("tooltip")).toBeInTheDocument();
-    press(info);
-    await closed();
+    fireEvent.click(info);
+    const stats = await screen.findByRole("dialog", { name: "Reply stats" });
+    expect(screen.queryByRole("tooltip")).toBeNull();
+    const rows = within(stats)
+      .getAllByRole("term")
+      .map((t) => `${t.textContent}: ${t.nextElementSibling?.textContent}`);
+    expect(rows).toEqual([
+      "Input: 10",
+      "Output: 5",
+      "Time to first token: 12 s",
+      "Prefill: 100 tok/s",
+      "Output: 0.1 tok/s",
+      "Total: 2 min 20 s",
+      "Model, 2 steps: 1 min 35 s",
+      "Before the first words: 1 min 1 s",
+      "Writing: 34 s",
+      "Slowest step: 1 min 10 s",
+      "Tools: 20 s",
+      "Preparing requests: 3.0 s",
+      "Other: 22 s",
+    ]);
 
-    press(info);
-    await screen.findByRole("tooltip");
-    fireEvent.keyDown(document.body, { key: "Escape" });
-    await closed();
-
-    press(info);
-    await screen.findByRole("tooltip");
-    // Radix starts listening for presses elsewhere a tick after it opens.
-    await new Promise((r) => setTimeout(r, 0));
-    press(screen.getByText("Reply to: Short answer"));
-    await closed();
-    expect(info).toHaveAttribute("aria-expanded", "false");
+    fireEvent.click(info);
+    await waitFor(() => expect(panel()).toBeNull());
+    fireEvent.click(info);
+    fireEvent.keyDown(await screen.findByRole("dialog", { name: "Reply stats" }), {
+      key: "Escape",
+    });
+    await waitFor(() => expect(panel()).toBeNull());
+    // The focus is back on the button, without the hint.
+    await waitFor(() => expect(info).toHaveFocus());
+    expect(screen.queryByRole("tooltip")).toBeNull();
   });
 
   it("exports a chat as Markdown from the title bar menu", async () => {
