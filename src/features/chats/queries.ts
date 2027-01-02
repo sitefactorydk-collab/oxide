@@ -16,6 +16,7 @@ import {
   type StartConversation,
 } from "@/bindings";
 import { unwrap } from "@/lib/api";
+import { stopReply } from "@/features/chat/stopReply";
 import { applyDraftChatTools, draftChatTools } from "@/features/mcp/chatTools";
 import { useDraftFolders } from "@/features/workspace/store";
 import { applyDraftPermissionMode } from "@/features/permissions/queries";
@@ -246,10 +247,21 @@ export function useSendMessage() {
   );
 }
 
-/** Edits a message as a new branch and answers the edited version. */
+/**
+ * Edits a message as a new branch and answers the edited version. With `stopFirst`, a reply
+ * that is still being written in the chat is stopped first (what it wrote is kept).
+ */
 export function useEditAndResend() {
-  return useMessageMutation((v: { messageId: string; text: string; options: GenerateOptions }) =>
-    unwrap(commands.editAndResend(v.messageId, v.text, v.options)),
+  const qc = useQueryClient();
+  return useMessageMutation(
+    async (v: { message: Message; text: string; options: GenerateOptions; stopFirst: boolean }) => {
+      const { id, conversationId } = v.message;
+      if (v.stopFirst) await stopReply(conversationId);
+      const edited = await unwrap(commands.editAndResend(id, v.text, v.options));
+      // The messages being fetched since the stopped reply ended may not have this one yet.
+      if (v.stopFirst) void qc.invalidateQueries({ queryKey: chatKeys.messages(conversationId) });
+      return edited;
+    },
   );
 }
 

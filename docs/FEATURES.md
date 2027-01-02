@@ -87,7 +87,7 @@ Oxide treats a model on your own computer as an equal to a cloud model, not a fa
 ## Features
 
 **Chat**
-- Streaming replies, stop, retry, edit and resend with branches (‹ 1/3 ›), copy, pin, rename, archive, search, export to Markdown, JSON or HTML.
+- Streaming replies, stop, retry, edit and resend with branches (‹ 1/3 ›; while a reply runs, **Stop and answer this** stops it first and keeps what it wrote), copy, pin, rename, archive, search, export to Markdown, JSON or HTML.
 - Extended thinking with an effort control, where the model supports it.
 - Attachments: images, PDFs, text and code files, by drag and drop or paste.
 - Markdown with tables, maths (KaTeX) and highlighted code.

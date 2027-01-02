@@ -103,6 +103,8 @@ describe("app shell", () => {
     const editor = screen.getByRole("textbox", { name: "Edit message" });
     fireEvent.change(editor, { target: { value: "Suggest a cool palette." } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    // The editor stays until the new version is accepted.
+    await waitFor(() => expect(editor).not.toBeInTheDocument());
     expect(await screen.findByText("Suggest a cool palette.")).toBeInTheDocument();
     expect(await screen.findByText("Reply to: Suggest a cool palette.")).toBeInTheDocument();
     // The old branch (and its reply) is hidden, but kept.

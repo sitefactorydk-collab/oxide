@@ -1420,6 +1420,9 @@ export const fakeCommands: typeof RealCommands = {
   editAndResend: (messageId, text, options) => {
     const original = state.messages.find((m) => m.id === messageId);
     if (!original) return fail("notFound", "message not found");
+    if (state.held.has(original.conversationId)) {
+      return fail("invalid", "a reply is already being written in this chat");
+    }
     const kept = original.content.filter((b) => b.type === "image" || b.type === "document");
     const m = newMessage(original.conversationId, original.parentId, text.trim());
     m.content = [...kept, ...m.content];

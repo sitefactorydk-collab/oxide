@@ -178,20 +178,32 @@ export const UserMessage = memo(function UserMessage({
   versions,
   onSelectVersion,
   onEdit,
+  replying = false,
 }: {
   message: Message;
   versions: Versions | null;
   onSelectVersion: (message: Message, index: number) => void;
-  onEdit: (message: Message, text: string) => void;
+  /** Sends the edited text, stopping the running reply first if asked. False when it failed. */
+  onEdit: (message: Message, text: string, stopFirst: boolean) => Promise<boolean>;
+  /** A reply is being written in this chat. */
+  replying?: boolean;
 }) {
   const [copied, copy] = useCopy();
   const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState<"saving" | "stopping" | null>(null);
   const [draft, setDraft] = useState("");
   const text = messageText(message);
   const files = attachmentsOf(message);
 
   if (editing) {
-    const canSave = draft.trim() !== "" || files.length > 0;
+    const canSave = !saving && (draft.trim() !== "" || files.length > 0);
+    const stopFirst = saving ? saving === "stopping" : replying;
+    const save = async () => {
+      setSaving(replying ? "stopping" : "saving");
+      const sent = await onEdit(message, draft.trim(), replying);
+      setSaving(null);
+      if (sent) setEditing(false);
+    };
     return (
       <div className="flex flex-col items-end gap-2">
         <MessageAttachments blocks={files} />
@@ -200,31 +212,35 @@ export const UserMessage = memo(function UserMessage({
             aria-label="Edit message"
             autoFocus
             value={draft}
+            readOnly={saving !== null}
             onChange={(e) => setDraft(e.target.value)}
             onKeyDown={(e) => {
-              if (e.key === "Escape") setEditing(false);
+              if (e.key === "Escape" && !saving) setEditing(false);
             }}
             rows={Math.min(8, draft.split("\n").length + 1)}
             className="block w-full resize-none bg-transparent text-md leading-6 outline-none"
           />
-          <div className="mt-2 flex justify-end gap-2">
+          <div className="mt-2 flex flex-wrap items-center justify-end gap-2">
+            {stopFirst && (
+              <p role="status" className="flex-1 basis-52 text-sm text-fg-muted">
+                {saving ? "Stopping the running reply…" : "Oxide is still answering your message."}
+              </p>
+            )}
             <button
               type="button"
+              disabled={saving !== null}
               onClick={() => setEditing(false)}
-              className="h-8 rounded-lg px-3 text-sm text-fg-muted hover:bg-hover"
+              className="h-8 shrink-0 rounded-lg px-3 text-sm text-fg-muted hover:bg-hover disabled:opacity-40"
             >
               Cancel
             </button>
             <button
               type="button"
               disabled={!canSave}
-              onClick={() => {
-                onEdit(message, draft.trim());
-                setEditing(false);
-              }}
-              className="h-8 rounded-lg bg-fg px-3 text-sm font-medium text-app disabled:opacity-40"
+              onClick={() => void save()}
+              className="h-8 shrink-0 rounded-lg bg-fg px-3 text-sm font-medium text-app disabled:opacity-40"
             >
-              Save
+              {stopFirst ? "Stop and answer this" : "Save"}
             </button>
           </div>
         </div>

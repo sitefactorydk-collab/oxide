@@ -15,7 +15,7 @@ Drag files into the window, paste them, or click **+** and **Add files or photos
 ## Change your mind
 
 - **Stop a reply:** click the square button. What has arrived stays.
-- **Change a question:** point at your message, click **Edit**, change it and click **Save**. The model answers the new version.
+- **Change a question:** point at your message, click **Edit**, change it and click **Save**. The model answers the new version. While a reply is running, the button is **Stop and answer this**: it stops that reply and answers your new text.
 - **Ask for another answer:** click **Retry** below the reply.
 
 Nothing is lost when you do this. Small arrows, such as **‹ 1/2 ›**, take you between the versions.

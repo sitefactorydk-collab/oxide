@@ -201,14 +201,21 @@ export function ChatView({
         follow();
         regenerate.mutate({ messageId: m.id, options: o }, { onSuccess: () => clearLeaf(cid) });
       },
-      edit: (m: Message, text: string) => {
+      edit: async (m: Message, text: string, stopFirst: boolean) => {
         const { id: cid, options: o } = latest.current;
         follow();
-        edit.mutate({ messageId: m.id, text, options: o }, { onSuccess: () => clearLeaf(cid) });
+        try {
+          await edit.mutateAsync({ message: m, text, options: o, stopFirst });
+        } catch {
+          // Shown below the messages; the editor keeps the text.
+          return false;
+        }
+        clearLeaf(cid);
+        return true;
       },
       rate: (m: Message, feedback: Feedback | null) => rate.mutate({ message: m, feedback }),
     }),
-    // The mutation objects' `mutate` functions are stable.
+    // The mutation objects' `mutate` and `mutateAsync` functions are stable.
     // eslint-disable-next-line react-hooks/exhaustive-deps
     [setLeaf, clearFailure, clearLeaf, follow],
   );
@@ -297,6 +304,7 @@ export function ChatView({
                       versions={versions.get(m.id) ?? null}
                       onSelectVersion={handlers.selectVersion}
                       onEdit={handlers.edit}
+                      replying={isLive}
                     />
                   ) : (
                     <AssistantMessage
